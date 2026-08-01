@@ -1,0 +1,459 @@
+/* =====================================================
+   RESET
+===================================================== */
+
+*{
+
+    margin:0;
+
+    padding:0;
+
+    box-sizing:border-box;
+
+    font-family:"Segoe UI",sans-serif;
+
+}
+
+html,
+body{
+
+    width:100%;
+
+    height:100%;
+
+    background:#111111;
+
+    color:#ffffff;
+
+}
+
+body{
+
+    overflow:hidden;
+
+}
+
+/* =====================================================
+   DASHBOARD
+===================================================== */
+
+.dashboard{
+
+    width:100%;
+
+    height:100vh;
+
+    display:flex;
+
+    background:#171717;
+
+}
+
+/* =====================================================
+   SIDEBAR
+===================================================== */
+
+.sidebar{
+
+    width:260px;
+
+    background:#1f1f1f;
+
+    border-right:1px solid #303030;
+
+    display:flex;
+
+    flex-direction:column;
+
+    padding:25px 18px;
+
+}
+
+.logo{
+
+    font-size:24px;
+
+    font-weight:700;
+
+    margin-bottom:40px;
+
+    text-align:center;
+
+}
+
+/* =====================================================
+   MENU
+===================================================== */
+
+.sidebar nav{
+
+    display:flex;
+
+    flex-direction:column;
+
+    gap:10px;
+
+}
+
+.sidebar nav a{
+
+    height:50px;
+
+    display:flex;
+
+    align-items:center;
+
+    gap:14px;
+
+    padding:0 18px;
+
+    color:#d5d5d5;
+
+    text-decoration:none;
+
+    border-radius:12px;
+
+    transition:.25s;
+
+    cursor:pointer;
+
+}
+
+.sidebar nav a:hover{
+
+    background:#2f2f2f;
+
+}
+
+.sidebar nav a.active{
+
+    background:#10A37F;
+
+    color:#ffffff;
+
+}
+/* =====================================================
+   MAIN CONTENT
+===================================================== */
+
+.content{
+
+    flex:1;
+
+    padding:40px;
+
+    overflow-y:auto;
+
+}
+
+.content h1{
+
+    font-size:36px;
+
+    margin-bottom:10px;
+
+}
+
+.content p{
+
+    color:#a8a8a8;
+
+    margin-bottom:35px;
+
+    font-size:16px;
+
+}
+
+/* =====================================================
+   CARDS
+===================================================== */
+
+.cards{
+
+    display:grid;
+
+    grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+
+    gap:22px;
+
+    margin-bottom:35px;
+
+}
+
+.card{
+
+    background:#202020;
+
+    border:1px solid #303030;
+
+    border-radius:18px;
+
+    padding:24px;
+
+    display:flex;
+
+    align-items:center;
+
+    gap:18px;
+
+    transition:.25s;
+
+    cursor:pointer;
+
+}
+
+.card:hover{
+
+    transform:translateY(-6px);
+
+    border-color:#10A37F;
+
+    box-shadow:0 10px 30px rgba(16,163,127,.15);
+
+}
+
+.card-icon{
+
+    width:60px;
+
+    height:60px;
+
+    border-radius:16px;
+
+    background:#10A37F;
+
+    display:flex;
+
+    justify-content:center;
+
+    align-items:center;
+
+    font-size:24px;
+
+    color:#fff;
+
+}
+
+.card-info h2{
+
+    font-size:28px;
+
+    margin-bottom:6px;
+
+}
+
+.card-info p{
+
+    margin:0;
+
+    color:#a0a0a0;
+
+    font-size:14px;
+
+}
+
+/* =====================================================
+   RECENT ACTIVITY
+===================================================== */
+
+.recent-box{
+
+    background:#202020;
+
+    border:1px solid #303030;
+
+    border-radius:18px;
+
+    padding:24px;
+
+}
+
+.recent-box h2{
+
+    margin-bottom:20px;
+
+    font-size:22px;
+
+}
+
+.activity-item{
+
+    padding:14px 16px;
+
+    border-radius:12px;
+
+    background:#2a2a2a;
+
+    margin-bottom:12px;
+
+    color:#d8d8d8;
+
+    transition:.2s;
+
+}
+
+.activity-item:hover{
+
+    background:#333333;
+
+}
+/* =====================================================
+   FOOTER
+===================================================== */
+
+.dashboard-footer{
+
+    margin-top:35px;
+
+    padding-top:20px;
+
+    border-top:1px solid #303030;
+
+    display:flex;
+
+    justify-content:space-between;
+
+    align-items:center;
+
+    color:#9b9b9b;
+
+    font-size:14px;
+
+}
+
+/* =====================================================
+   SCROLLBAR
+===================================================== */
+
+.content::-webkit-scrollbar{
+
+    width:8px;
+
+}
+
+.content::-webkit-scrollbar-track{
+
+    background:#171717;
+
+}
+
+.content::-webkit-scrollbar-thumb{
+
+    background:#3a3a3a;
+
+    border-radius:999px;
+
+}
+
+.content::-webkit-scrollbar-thumb:hover{
+
+    background:#4b4b4b;
+
+}
+
+/* =====================================================
+   RESPONSIVE
+===================================================== */
+
+@media (max-width:900px){
+
+    .dashboard{
+
+        flex-direction:column;
+
+    }
+
+    .sidebar{
+
+        width:100%;
+
+        height:auto;
+
+        border-right:none;
+
+        border-bottom:1px solid #303030;
+
+        padding:15px;
+
+    }
+
+    .logo{
+
+        margin-bottom:20px;
+
+        text-align:left;
+
+    }
+
+    .sidebar nav{
+
+        flex-direction:row;
+
+        flex-wrap:wrap;
+
+        gap:10px;
+
+    }
+
+    .sidebar nav a{
+
+        flex:1;
+
+        justify-content:center;
+
+        min-width:140px;
+
+    }
+
+    .content{
+
+        padding:20px;
+
+    }
+
+    .cards{
+
+        grid-template-columns:1fr;
+
+    }
+
+    .dashboard-footer{
+
+        flex-direction:column;
+
+        gap:10px;
+
+        text-align:center;
+
+    }
+
+}
+
+/* =====================================================
+   ANIMATION
+===================================================== */
+
+@keyframes fadeInUp{
+
+    from{
+
+        opacity:0;
+
+        transform:translateY(20px);
+
+    }
+
+    to{
+
+        opacity:1;
+
+        transform:translateY(0);
+
+    }
+
+}
+
+.card{
+
+    animation:fadeInUp .4s ease;
+}

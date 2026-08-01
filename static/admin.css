@@ -1,0 +1,615 @@
+/* =====================================================
+   RESET
+===================================================== */
+
+*{
+
+    margin:0;
+
+    padding:0;
+
+    box-sizing:border-box;
+
+    font-family:"Segoe UI",sans-serif;
+
+}
+
+html,
+body{
+
+    width:100%;
+
+    height:100%;
+
+    background:#111111;
+
+    color:#ffffff;
+
+}
+
+body{
+
+    overflow:hidden;
+
+}
+
+/* =====================================================
+   ADMIN LAYOUT
+===================================================== */
+
+.admin{
+
+    display:flex;
+
+    width:100%;
+
+    height:100vh;
+
+    background:#171717;
+
+}
+
+/* =====================================================
+   SIDEBAR
+===================================================== */
+
+.sidebar{
+
+    width:270px;
+
+    background:#1f1f1f;
+
+    border-right:1px solid #303030;
+
+    display:flex;
+
+    flex-direction:column;
+
+    padding:24px 18px;
+
+}
+
+.logo{
+
+    font-size:24px;
+
+    font-weight:700;
+
+    text-align:center;
+
+    margin-bottom:40px;
+
+}
+
+/* =====================================================
+   MENU
+===================================================== */
+
+.sidebar nav{
+
+    display:flex;
+
+    flex-direction:column;
+
+    gap:10px;
+
+}
+
+.sidebar nav a{
+
+    height:50px;
+
+    display:flex;
+
+    align-items:center;
+
+    gap:14px;
+
+    padding:0 18px;
+
+    border-radius:12px;
+
+    color:#d5d5d5;
+
+    text-decoration:none;
+
+    transition:.25s;
+
+}
+
+.sidebar nav a:hover{
+
+    background:#2d2d2d;
+
+}
+
+.sidebar nav a.active{
+
+    background:#10A37F;
+
+    color:#ffffff;
+
+}
+/* =====================================================
+   MAIN CONTENT
+===================================================== */
+
+.content{
+
+    flex:1;
+
+    padding:35px;
+
+    overflow-y:auto;
+
+}
+
+/* =====================================================
+   TOPBAR
+===================================================== */
+
+.topbar{
+
+    display:flex;
+
+    justify-content:space-between;
+
+    align-items:center;
+
+    margin-bottom:30px;
+
+}
+
+.topbar h1{
+
+    font-size:34px;
+
+    font-weight:700;
+
+}
+
+#refreshBtn{
+
+    border:none;
+
+    background:#10A37F;
+
+    color:#fff;
+
+    padding:12px 22px;
+
+    border-radius:12px;
+
+    cursor:pointer;
+
+    font-size:15px;
+
+    transition:.25s;
+
+}
+
+#refreshBtn:hover{
+
+    background:#0d8d6d;
+
+    transform:translateY(-2px);
+
+}
+
+/* =====================================================
+   DASHBOARD CARDS
+===================================================== */
+
+.cards{
+
+    display:grid;
+
+    grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+
+    gap:22px;
+
+    margin-bottom:35px;
+
+}
+
+.card{
+
+    background:#202020;
+
+    border:1px solid #303030;
+
+    border-radius:18px;
+
+    padding:22px;
+
+    display:flex;
+
+    align-items:center;
+
+    gap:18px;
+
+    transition:.25s;
+
+    cursor:pointer;
+
+}
+
+.card:hover{
+
+    transform:translateY(-6px);
+
+    border-color:#10A37F;
+
+    box-shadow:0 10px 28px rgba(16,163,127,.15);
+
+}
+
+.card-icon{
+
+    width:62px;
+
+    height:62px;
+
+    border-radius:16px;
+
+    background:#10A37F;
+
+    display:flex;
+
+    justify-content:center;
+
+    align-items:center;
+
+    color:#fff;
+
+    font-size:24px;
+
+}
+
+.card-info h2{
+
+    font-size:30px;
+
+    margin-bottom:6px;
+
+}
+
+.card-info p{
+
+    color:#a0a0a0;
+
+    font-size:14px;
+
+}
+/* =====================================================
+   TABLE
+===================================================== */
+
+.table-box{
+
+    background:#202020;
+
+    border:1px solid #303030;
+
+    border-radius:18px;
+
+    padding:24px;
+
+    margin-bottom:30px;
+
+}
+
+.table-header{
+
+    display:flex;
+
+    justify-content:space-between;
+
+    align-items:center;
+
+    margin-bottom:20px;
+
+}
+
+.table-header h2{
+
+    font-size:24px;
+
+}
+
+#addUserBtn{
+
+    background:#10A37F;
+
+    color:#fff;
+
+    border:none;
+
+    padding:10px 18px;
+
+    border-radius:10px;
+
+    cursor:pointer;
+
+    transition:.25s;
+
+}
+
+#addUserBtn:hover{
+
+    background:#0d8d6d;
+
+}
+
+table{
+
+    width:100%;
+
+    border-collapse:collapse;
+
+}
+
+thead{
+
+    background:#2a2a2a;
+
+}
+
+th,
+td{
+
+    padding:16px;
+
+    text-align:left;
+
+    border-bottom:1px solid #303030;
+
+}
+
+tbody tr{
+
+    transition:.2s;
+
+}
+
+tbody tr:hover{
+
+    background:#292929;
+
+}
+
+/* =====================================================
+   ANALYTICS
+===================================================== */
+
+.analytics-grid{
+
+    display:grid;
+
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+
+    gap:20px;
+
+}
+
+.analytics-card{
+
+    background:#292929;
+
+    border:1px solid #363636;
+
+    border-radius:16px;
+
+    padding:22px;
+
+    transition:.25s;
+
+}
+
+.analytics-card:hover{
+
+    border-color:#10A37F;
+
+    transform:translateY(-5px);
+
+}
+
+.analytics-card h3{
+
+    font-size:18px;
+
+    margin-bottom:12px;
+
+}
+
+.analytics-card p{
+
+    font-size:32px;
+
+    font-weight:700;
+
+    color:#10A37F;
+
+}
+
+/* =====================================================
+   SETTINGS
+===================================================== */
+
+.settings-list{
+
+    display:grid;
+
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+
+    gap:16px;
+
+}
+
+.setting-btn{
+
+    height:52px;
+
+    background:#292929;
+
+    color:#fff;
+
+    border:1px solid #373737;
+
+    border-radius:12px;
+
+    cursor:pointer;
+
+    transition:.25s;
+
+}
+
+.setting-btn:hover{
+
+    background:#333333;
+
+    border-color:#10A37F;
+
+}
+
+/* =====================================================
+   FOOTER
+===================================================== */
+
+.dashboard-footer{
+
+    margin-top:30px;
+
+    padding-top:20px;
+
+    border-top:1px solid #303030;
+
+    display:flex;
+
+    justify-content:space-between;
+
+    color:#9b9b9b;
+
+    font-size:14px;
+
+}
+
+/* =====================================================
+   SCROLLBAR
+===================================================== */
+
+.content::-webkit-scrollbar{
+
+    width:8px;
+
+}
+
+.content::-webkit-scrollbar-thumb{
+
+    background:#3a3a3a;
+
+    border-radius:999px;
+
+}
+
+.content::-webkit-scrollbar-thumb:hover{
+
+    background:#555555;
+
+}
+
+/* =====================================================
+   RESPONSIVE
+===================================================== */
+
+@media(max-width:900px){
+
+    .admin{
+
+        flex-direction:column;
+
+    }
+
+    .sidebar{
+
+        width:100%;
+
+        border-right:none;
+
+        border-bottom:1px solid #303030;
+
+    }
+
+    .sidebar nav{
+
+        flex-direction:row;
+
+        flex-wrap:wrap;
+
+    }
+
+    .content{
+
+        padding:20px;
+
+    }
+
+    .cards,
+    .analytics-grid,
+    .settings-list{
+
+        grid-template-columns:1fr;
+
+    }
+
+    table{
+
+        display:block;
+
+        overflow-x:auto;
+
+    }
+
+    .dashboard-footer{
+
+        flex-direction:column;
+
+        gap:10px;
+
+        text-align:center;
+
+    }
+
+}
+
+/* =====================================================
+   ANIMATION
+===================================================== */
+
+@keyframes fadeUp{
+
+    from{
+
+        opacity:0;
+
+        transform:translateY(20px);
+
+    }
+
+    to{
+
+        opacity:1;
+
+        transform:translateY(0);
+
+    }
+
+}
+
+.card,
+.table-box,
+.analytics-card{
+
+    animation:fadeUp .4s ease;
+
+}

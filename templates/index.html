@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>AI Website</title>
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <link rel="icon"
+          href="{{ url_for('static', filename='favicon.ico') }}">
+
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- ================= SIDEBAR ================= -->
+
+    <aside class="sidebar">
+
+        <div class="sidebar-top">
+
+            <div class="sidebar-header">
+
+                <div class="sidebar-title">
+                    AI Website
+                </div>
+
+                <div class="sidebar-actions">
+
+                    <button id="searchToggle" class="icon-btn">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                    </button>
+
+                    <button id="sidebarToggle" class="icon-btn">
+                        <i class="fa-solid fa-bars"></i>
+                    </button>
+
+                </div>
+
+            </div>
+
+            <button id="newChatBtn" class="new-chat-btn">
+
+                <i class="fa-solid fa-plus"></i>
+
+                <span>New Chat</span>
+
+            </button>
+
+            <nav class="sidebar-menu">
+
+                <button class="menu-item active">
+
+                    <i class="fa-regular fa-comments"></i>
+
+                    <span>Chats</span>
+
+                </button>
+
+                <button class="menu-item">
+
+                    <i class="fa-solid fa-gear"></i>
+
+                    <span>Settings</span>
+
+                </button>
+
+            </nav>
+
+        </div>
+
+        <div class="recent-section">
+
+            <div class="recent-header">
+
+                <span>Recent Chats</span>
+
+                <i class="fa-solid fa-list"></i>
+
+            </div>
+
+            <div id="recentChats">
+
+            </div>
+
+        </div>
+
+        <div class="sidebar-bottom">
+
+            <button class="profile-btn">
+
+                <i class="fa-regular fa-user"></i>
+
+                <span>User</span>
+
+            </button>
+
+        </div>
+
+    </aside>
+
+    <!-- ================= MAIN ================= -->
+
+    <div class="main-content">
+                <!-- ================= TOP BAR ================= -->
+
+        <header class="topbar">
+
+            <div class="topbar-left">
+
+                <h2 class="page-title">
+                    AI Website
+                </h2>
+
+            </div>
+
+            <div class="topbar-right">
+
+                <div class="status">
+
+                    <span class="status-dot"></span>
+
+                    <span>Online</span>
+
+                </div>
+
+                <button class="theme-btn">
+
+                    <i class="fa-regular fa-moon"></i>
+
+                </button>
+
+            </div>
+
+        </header>
+
+        <!-- ================= CHAT ================= -->
+
+        <main id="chat" class="chat">
+
+            <div id="welcomeScreen" class="welcome-screen">
+
+                <div class="welcome-logo">
+
+                    ✨
+
+                </div>
+
+                <h1>
+
+                    AI Website
+
+                </h1>
+
+                <p>
+
+                    What would you like to do today?
+
+                </p>
+
+                <div class="quick-actions">
+
+                    <button class="quick-card">
+
+                        💻 Code
+
+                    </button>
+
+                    <button class="quick-card">
+
+                        🌐 Search
+
+                    </button>
+
+                    <button class="quick-card">
+
+                        📄 PDF
+
+                    </button>
+
+                    <button class="quick-card">
+
+                        🖼 Image
+
+                    </button>
+
+                </div>
+
+                <div class="suggestion-row">
+
+                    <button class="suggestion-chip">
+
+                        🚀 Build a website
+
+                    </button>
+
+                    <button class="suggestion-chip">
+
+                        ✍️ Write content
+
+                    </button>
+
+                    <button class="suggestion-chip">
+
+                        🧠 Solve coding problem
+
+                    </button>
+
+                </div>
+
+            </div>
+
+            <!-- Messages JS add karega -->
+
+        </main>
+
+        <div id="typing"
+
+             class="typing"
+
+             style="display:none;">
+
+            🤖 AI is typing...
+
+        </div>
+                <!-- ================= INPUT ================= -->
+
+        <footer class="bottom">
+
+            <div class="input-top">
+
+                <button id="modelBtn" class="model-btn">
+
+                    ⚡ Smart Mode
+
+                    <i class="fa-solid fa-chevron-down"></i>
+
+                </button>
+
+            </div>
+
+            <div class="input-area">
+
+                <input
+                    id="message"
+                    type="text"
+                    placeholder="Type your message..."
+                    autocomplete="off"
+                >
+
+                <input
+                    id="imageInput"
+                    type="file"
+                    accept="image/*"
+                    hidden
+                >
+
+                <button
+                    id="imageBtn"
+                    type="button"
+                    title="Upload Image"
+                    onclick="document.getElementById('imageInput').click()"
+                >
+                    <i class="fa-regular fa-image"></i>
+                </button>
+
+                <button
+                    id="micBtn"
+                    type="button"
+                    title="Voice Input"
+                >
+                    <i class="fa-solid fa-microphone"></i>
+                </button>
+
+                <button
+                    id="sendBtn"
+                    type="button"
+                    title="Send"
+                >
+                    <i class="fa-solid fa-paper-plane"></i>
+                </button>
+
+            </div>
+
+        </footer>
+
+    </div>
+
+</div>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+
+</body>
+
+</html>

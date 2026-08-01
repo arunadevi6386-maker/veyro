@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Dashboard | AI Website</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='dashboard.css') }}">
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+</head>
+
+<body>
+
+<div class="dashboard">
+
+    <!-- ================= SIDEBAR ================= -->
+
+    <aside class="sidebar">
+
+        <div class="logo">
+
+            ✨ AI Website
+
+        </div>
+
+        <nav>
+
+            <a class="active">
+
+                <i class="fa-solid fa-house"></i>
+
+                Dashboard
+
+            </a>
+
+            <a href="/">
+
+                <i class="fa-solid fa-comments"></i>
+
+                AI Chat
+
+            </a>
+
+            <a href="/logout">
+
+                <i class="fa-solid fa-right-from-bracket"></i>
+
+                Logout
+
+            </a>
+
+        </nav>
+
+    </aside>
+
+    <!-- ================= MAIN ================= -->
+
+    <main class="content">
+
+        <h1>
+
+            Welcome 👋
+
+        </h1>
+
+        <p>
+
+            Manage your AI account from here.
+
+        </p>
+
+        <div class="cards">
+                        <div class="card">
+
+                <div class="card-icon">
+
+                    <i class="fa-solid fa-comments"></i>
+
+                </div>
+
+                <div class="card-info">
+
+                    <h2 id="totalChats">
+
+                        0
+
+                    </h2>
+
+                    <p>
+
+                        Total Chats
+
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div class="card">
+
+                <div class="card-icon">
+
+                    <i class="fa-solid fa-robot"></i>
+
+                </div>
+
+                <div class="card-info">
+
+                    <h2>
+
+                        DeepSeek V3
+
+                    </h2>
+
+                    <p>
+
+                        Current AI Model
+
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div class="card">
+
+                <div class="card-icon">
+
+                    <i class="fa-solid fa-user-check"></i>
+
+                </div>
+
+                <div class="card-info">
+
+                    <h2>
+
+                        Active
+
+                    </h2>
+
+                    <p>
+
+                        Account Status
+
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div class="card">
+
+                <div class="card-icon">
+
+                    <i class="fa-solid fa-clock-rotate-left"></i>
+
+                </div>
+
+                <div class="card-info">
+
+                    <h2 id="lastLogin">
+
+                        Today
+
+                    </h2>
+
+                    <p>
+
+                        Last Login
+
+                    </p>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="recent-box">
+
+            <h2>
+
+                Recent Activity
+
+            </h2>
+
+            <div id="activityList">
+
+                <div class="activity-item">
+
+                    Login successful.
+
+                </div>
+
+            </div>
+
+        </div>
+                <div class="dashboard-footer">
+
+            <span>
+
+                AI Website © 2026
+
+            </span>
+
+            <span id="dashboardVersion">
+
+                Version 2.0
+
+            </span>
+
+        </div>
+
+    </main>
+
+</div>
+
+<script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+
+</body>
+
+</html>

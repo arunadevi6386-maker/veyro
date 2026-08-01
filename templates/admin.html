@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Admin Dashboard | AI Website</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='admin.css') }}">
+
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+</head>
+
+<body>
+
+<div class="admin">
+
+    <!-- ================= SIDEBAR ================= -->
+
+    <aside class="sidebar">
+
+        <div class="logo">
+
+            🛡️ AI Admin
+
+        </div>
+
+        <nav>
+
+            <a class="active">
+
+                <i class="fa-solid fa-chart-line"></i>
+
+                Dashboard
+
+            </a>
+
+            <a href="#users">
+
+                <i class="fa-solid fa-users"></i>
+
+                Users
+
+            </a>
+
+            <a href="#analytics">
+
+                <i class="fa-solid fa-chart-pie"></i>
+
+                Analytics
+
+            </a>
+
+            <a href="#settings">
+
+                <i class="fa-solid fa-gear"></i>
+
+                Settings
+
+            </a>
+
+            <a href="/">
+
+                <i class="fa-solid fa-comments"></i>
+
+                AI Chat
+
+            </a>
+
+            <a href="/logout">
+
+                <i class="fa-solid fa-right-from-bracket"></i>
+
+                Logout
+
+            </a>
+
+        </nav>
+
+    </aside>
+
+    <!-- ================= MAIN ================= -->
+
+    <main class="content">
+
+        <div class="topbar">
+
+            <h1>
+
+                Admin Dashboard
+
+            </h1>
+
+            <button id="refreshBtn">
+
+                <i class="fa-solid fa-rotate"></i>
+
+                Refresh
+
+            </button>
+
+        </div>
+
+        <div class="cards">
+                        <div class="card">
+
+                <div class="card-icon">
+
+                    <i class="fa-solid fa-users"></i>
+
+                </div>
+
+                <div class="card-info">
+
+                    <h2 id="totalUsers">
+
+                        0
+
+                    </h2>
+
+                    <p>
+
+                        Total Users
+
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div class="card">
+
+                <div class="card-icon">
+
+                    <i class="fa-solid fa-comments"></i>
+
+                </div>
+
+                <div class="card-info">
+
+                    <h2 id="totalChats">
+
+                        0
+
+                    </h2>
+
+                    <p>
+
+                        Total Chats
+
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div class="card">
+
+                <div class="card-icon">
+
+                    <i class="fa-solid fa-robot"></i>
+
+                </div>
+
+                <div class="card-info">
+
+                    <h2 id="totalRequests">
+
+                        0
+
+                    </h2>
+
+                    <p>
+
+                        AI Requests
+
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div class="card">
+
+                <div class="card-icon">
+
+                    <i class="fa-solid fa-circle-check"></i>
+
+                </div>
+
+                <div class="card-info">
+
+                    <h2 id="onlineUsers">
+
+                        0
+
+                    </h2>
+
+                    <p>
+
+                        Online Users
+
+                    </p>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <!-- ================= USERS ================= -->
+
+        <div class="table-box" id="users">
+
+            <div class="table-header">
+
+                <h2>
+
+                    User Management
+
+                </h2>
+
+                <button id="addUserBtn">
+
+                    <i class="fa-solid fa-user-plus"></i>
+
+                    Add User
+
+                </button>
+
+            </div>
+
+            <table>
+
+                <thead>
+
+                    <tr>
+
+                        <th>ID</th>
+
+                        <th>Username</th>
+
+                        <th>Email</th>
+
+                        <th>Role</th>
+
+                        <th>Status</th>
+
+                        <th>Actions</th>
+
+                    </tr>
+
+                </thead>
+
+                <tbody id="userTable">
+
+                </tbody>
+
+            </table>
+
+        </div>
+                <!-- ================= ANALYTICS ================= -->
+
+        <section class="table-box" id="analytics">
+
+            <div class="table-header">
+
+                <h2>
+
+                    Analytics
+
+                </h2>
+
+            </div>
+
+            <div class="analytics-grid">
+
+                <div class="analytics-card">
+
+                    <h3>
+
+                        Daily Requests
+
+                    </h3>
+
+                    <p id="dailyRequests">
+
+                        0
+
+                    </p>
+
+                </div>
+
+                <div class="analytics-card">
+
+                    <h3>
+
+                        New Users Today
+
+                    </h3>
+
+                    <p id="newUsersToday">
+
+                        0
+
+                    </p>
+
+                </div>
+
+                <div class="analytics-card">
+
+                    <h3>
+
+                        Active Sessions
+
+                    </h3>
+
+                    <p id="activeSessions">
+
+                        0
+
+                    </p>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- ================= SETTINGS ================= -->
+
+        <section class="table-box" id="settings">
+
+            <div class="table-header">
+
+                <h2>
+
+                    Settings
+
+                </h2>
+
+            </div>
+
+            <div class="settings-list">
+
+                <button class="setting-btn">
+
+                    Change AI Model
+
+                </button>
+
+                <button class="setting-btn">
+
+                    Backup Database
+
+                </button>
+
+                <button class="setting-btn">
+
+                    Export Users
+
+                </button>
+
+                <button class="setting-btn">
+
+                    System Logs
+
+                </button>
+
+            </div>
+
+        </section>
+
+        <!-- ================= FOOTER ================= -->
+
+        <footer class="dashboard-footer">
+
+            <span>
+
+                AI Website Admin Panel © 2026
+
+            </span>
+
+            <span id="adminVersion">
+
+                Version 2.0
+
+            </span>
+
+        </footer>
+
+    </main>
+
+</div>
+
+<script src="{{ url_for('static', filename='admin.js') }}"></script>
+
+</body>
+
+</html>
