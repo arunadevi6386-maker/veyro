@@ -60,6 +60,10 @@ client = OpenAI(
 gemini_client = genai.Client(
     api_key=os.getenv("GEMINI_API_KEY")
 )
+print("===== AVAILABLE GEMINI MODELS =====")
+for model in gemini_client.models.list():
+    print(model.name)
+print("===================================")
 key = os.getenv("OPENROUTER_API_KEY")
 
 print("KEY EXISTS:", key is not None)
