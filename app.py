@@ -65,7 +65,7 @@ print("OPENROUTER_API_KEY =", os.getenv("OPENROUTER_API_KEY"))
 MODEL_NAME = "deepseek/deepseek-chat-v3"
 TEXT_MODEL = "deepseek/deepseek-chat-v3"
 
-TEXT_MODEL = "deepseek/deepseek-chat-v3"
+VISION_MODEL = "google/gemini-2.5-flash-image"
 
 SYSTEM_PROMPT = {
 
@@ -628,23 +628,12 @@ User Question:
 
             reply = response.choices[0].message.content
 
-        import traceback   # <-- isko file ke top imports me add karo
-
-@app.route("/ask", methods=["POST"])
-def ask():
-
-    global current_conversation_id
-    global chat_history
-
-    try:
-
-        # ... tumhara poora code ...
-
-        return jsonify({
+                return jsonify({
             "reply": reply
         })
 
     except Exception as e:
+
         traceback.print_exc()
 
         return jsonify({
