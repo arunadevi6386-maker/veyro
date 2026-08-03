@@ -9,6 +9,7 @@ from flask import (
 
 from dotenv import load_dotenv
 from openai import OpenAI
+from google import genai
 
 import os
 import base64
@@ -54,6 +55,9 @@ client = OpenAI(
 
     api_key=os.getenv("OPENROUTER_API_KEY")
 
+)
+gemini_client = genai.Client(
+    api_key=os.getenv("GEMINI_API_KEY")
 )
 key = os.getenv("OPENROUTER_API_KEY")
 
@@ -583,52 +587,28 @@ User Question:
 
         else:
 
-            image_base64 = base64.b64encode(
-                image.read()
-            ).decode("utf-8")
+            image_bytes = image.read()
+
             print("Image received successfully")
 
-            response = client.chat.completions.create(
+            response = gemini_client.models.generate_content(
 
-                model=VISION_MODEL,
+                model="gemini-2.5-flash",
 
-                messages=[
+                contents=[
+
+                    message if message else "Describe this image.",
 
                     {
-
-                        "role": "user",
-
-                        "content": [
-
-                            {
-
-                                "type": "text",
-
-                                "text": message if message else "Describe this image."
-
-                            },
-
-                            {
-
-                                "type": "image_url",
-
-                                "image_url": {
-
-                                    "url": f"data:image/jpeg;base64,{image_base64}"
-
-                                }
-
-                            }
-
-                        ]
-
+                        "mime_type": image.mimetype,
+                        "data": image_bytes
                     }
 
                 ]
 
             )
 
-            reply = response.choices[0].message.content
+            reply = response.text
 
         return jsonify({
             "reply": reply
