@@ -55,6 +55,11 @@ client = OpenAI(
     api_key=os.getenv("OPENROUTER_API_KEY")
 
 )
+key = os.getenv("OPENROUTER_API_KEY")
+
+print("KEY EXISTS:", key is not None)
+print("KEY LENGTH:", len(key) if key else 0)
+print("KEY START:", key[:15] if key else "None")
 print("OPENROUTER_API_KEY =", os.getenv("OPENROUTER_API_KEY"))
 
 MODEL_NAME = "deepseek/deepseek-chat-v3"
