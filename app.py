@@ -10,6 +10,7 @@ from flask import (
 from dotenv import load_dotenv
 from openai import OpenAI
 from google import genai
+from google.genai import types
 
 import os
 import base64
@@ -589,8 +590,6 @@ User Question:
 
             image_bytes = image.read()
 
-            print("Image received successfully")
-
             response = gemini_client.models.generate_content(
 
                 model="gemini-2.5-flash",
@@ -599,10 +598,10 @@ User Question:
 
                     message if message else "Describe this image.",
 
-                    {
-                        "mime_type": image.mimetype,
-                        "data": image_bytes
-                    }
+                    types.Part.from_bytes(
+                        data=image_bytes,
+                        mime_type=image.mimetype
+                    )
 
                 ]
 
