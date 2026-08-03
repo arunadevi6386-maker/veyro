@@ -61,8 +61,13 @@ gemini_client = genai.Client(
     api_key=os.getenv("GEMINI_API_KEY")
 )
 print("===== AVAILABLE GEMINI MODELS =====")
-for model in gemini_client.models.list():
-    print(model.name)
+
+try:
+    for model in gemini_client.models.list():
+        print(model.name)
+except Exception as e:
+    print("MODEL LIST ERROR:", e)
+
 print("===================================")
 key = os.getenv("OPENROUTER_API_KEY")
 
