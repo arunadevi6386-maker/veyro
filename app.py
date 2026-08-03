@@ -628,7 +628,7 @@ User Question:
 
             reply = response.choices[0].message.content
 
-                return jsonify({
+        return jsonify({
             "reply": reply
         })
 
