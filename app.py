@@ -61,16 +61,12 @@ print("KEY EXISTS:", key is not None)
 print("KEY LENGTH:", len(key) if key else 0)
 print("KEY START:", key[:15] if key else "None")
 print("OPENROUTER_API_KEY =", os.getenv("OPENROUTER_API_KEY"))
-try:
-    test = client.models.list()
-    print("MODELS OK")
-except Exception as e:
-    print("MODEL ERROR:", repr(e))
+
 
 MODEL_NAME = "deepseek/deepseek-chat-v3"
 TEXT_MODEL = "deepseek/deepseek-chat-v3"
 
-VISION_MODEL = "google/gemini-2.5-flash-image"
+VISION_MODEL = "google/gemini-2.5-flash"
 
 SYSTEM_PROMPT = {
 
@@ -590,6 +586,7 @@ User Question:
             image_base64 = base64.b64encode(
                 image.read()
             ).decode("utf-8")
+            print("Image received successfully")
 
             response = client.chat.completions.create(
 
