@@ -305,6 +305,7 @@ async function sendMessage() {
         : cameraInput && cameraInput.files.length
         ? cameraInput.files[0]
         : null;
+        console.log("IMAGE =", image);
 
     if (message === "" && !image) return;
 

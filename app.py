@@ -66,7 +66,7 @@ print("OPENROUTER_API_KEY =", os.getenv("OPENROUTER_API_KEY"))
 MODEL_NAME = "deepseek/deepseek-chat-v3"
 TEXT_MODEL = "deepseek/deepseek-chat-v3"
 
-VISION_MODEL = "google/gemini-2.5-flash"
+VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct:free"
 
 SYSTEM_PROMPT = {
 
