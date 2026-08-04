@@ -60,6 +60,18 @@ client = OpenAI(
 gemini_client = genai.Client(
     api_key=os.getenv("GEMINI_API_KEY")
 )
+print("===== AVAILABLE OPENROUTER MODELS =====")
+
+try:
+    models = client.models.list()
+
+    for model in models.data:
+        print(model.id)
+
+except Exception as e:
+    print("MODEL LIST ERROR:", e)
+
+print("=======================================")
 print("===== AVAILABLE GEMINI MODELS =====")
 
 try:
