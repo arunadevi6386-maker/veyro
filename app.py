@@ -592,13 +592,19 @@ User Question:
                 reply
 
             )
-                # ==================================================
+               # ==================================================
         # IMAGE CHAT
         # ==================================================
 
         else:
             image_bytes = image.read()
             image_base64 = base64.b64encode(image_bytes).decode("utf-8")
+
+            print("======================================")
+            print("VISION MODEL :", VISION_MODEL)
+            print("IMAGE TYPE   :", image.mimetype)
+            print("IMAGE SIZE   :", len(image_bytes))
+            print("======================================")
 
             response = client.chat.completions.create(
                 model=VISION_MODEL,
@@ -622,6 +628,10 @@ User Question:
                 max_tokens=1024
             )
 
+            print("========== RESPONSE ==========")
+            print(response)
+            print("==============================")
+
             reply = response.choices[0].message.content
 
         return jsonify({
@@ -631,10 +641,14 @@ User Question:
     except Exception as e:
         traceback.print_exc()
 
+        print("========== ERROR ==========")
+        print(type(e))
+        print(repr(e))
+        print("===========================")
+
         return jsonify({
             "error": str(e)
         }), 500
-
 
 # ==========================================================
 # RENAME CHAT
