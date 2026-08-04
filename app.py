@@ -309,10 +309,9 @@ def logout():
 def home():
 
     if "user_id" not in session:
-
         return redirect("/login")
 
-    return "VERSION TEST 123"
+    return render_template("index_v2.html")
 
 
 # ==========================================================
