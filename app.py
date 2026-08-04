@@ -312,7 +312,7 @@ def home():
 
         return redirect("/login")
 
-    return render_template("index_v2.html")
+    return "VERSION TEST 123"
 
 
 # ==========================================================
@@ -448,6 +448,9 @@ def read_document(file):
 
 @app.route("/ask", methods=["POST"])
 def ask():
+    raise Exception("APP.PY IS RUNNING")
+    print("ASK ROUTE VERSION = V2 OPENROUTER")
+    print("===== NEW ASK ROUTE RUNNING =====")
 
     global current_conversation_id
     global chat_history
@@ -591,39 +594,43 @@ User Question:
                 reply
 
             )
-        # ==================================================
+                # ==================================================
         # IMAGE CHAT
         # ==================================================
 
         else:
-
             image_bytes = image.read()
+            image_base64 = base64.b64encode(image_bytes).decode("utf-8")
 
-            response = gemini_client.models.generate_content(
-
-                model="gemini-2.5-flash-lite",
-
-                contents=[
-
-                    message if message else "Describe this image.",
-
-                    types.Part.from_bytes(
-                        data=image_bytes,
-                        mime_type=image.mimetype
-                    )
-
-                ]
-
+            response = client.chat.completions.create(
+                model=VISION_MODEL,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": message if message else "Describe this image."
+                            },
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:{image.mimetype};base64,{image_base64}"
+                                }
+                            }
+                        ]
+                    }
+                ],
+                max_tokens=1024
             )
 
-            reply = response.text
+            reply = response.choices[0].message.content
 
         return jsonify({
             "reply": reply
         })
 
     except Exception as e:
-
         traceback.print_exc()
 
         return jsonify({
