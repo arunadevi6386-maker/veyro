@@ -14,7 +14,9 @@ from google.genai import types
 
 import os
 import base64
+import requests
 import traceback
+
 from pypdf import PdfReader
 from docx import Document
 
@@ -39,6 +41,10 @@ from services.internet import internet_search
 from services.admin import admin
 
 load_dotenv()
+CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
+
+CLOUDFLARE_VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 
 app = Flask(__name__)
 
@@ -87,12 +93,13 @@ print("KEY EXISTS:", key is not None)
 print("KEY LENGTH:", len(key) if key else 0)
 print("KEY START:", key[:15] if key else "None")
 print("OPENROUTER_API_KEY =", os.getenv("OPENROUTER_API_KEY"))
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 
 
 MODEL_NAME = "deepseek/deepseek-chat-v3"
 TEXT_MODEL = "deepseek/deepseek-chat-v3"
 
-VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct:free"
+VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct"
 
 SYSTEM_PROMPT = {
 
@@ -453,12 +460,124 @@ def read_document(file):
         return text
 
     return ""
-# ==========================================================
+def cloudflare_vision(prompt, image_base64, mime_type):
+
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_VISION_MODEL}"
+    )
+
+    headers = {
+        "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+        "Content-Type": "application/json"
+    }
+
+    payload = {
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": prompt
+                    },
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": mime_type,
+                            "data": image_base64
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+
+    response = requests.post(
+        url,
+        headers=headers,
+        json=payload,
+        timeout=120
+    )
+
+    print(response.text)
+
+    response.raise_for_status()
+
+    result = response.json()
+
+    return result["result"]["response"]
+
+
+# =====================================
+# NVIDIA VISION
+# =====================================
+def nvidia_vision(prompt, image_base64, mime_type):
+
+
+
+
+    print("######## NVIDIA FUNCTION ENTERED ########")
+
+    url = "https://integrate.api.nvidia.com/v1/chat/completions"
+
+    headers = {
+        "Authorization": f"Bearer {NVIDIA_API_KEY}",
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+    }
+
+    payload = {
+        "model": "meta/llama-3.2-11b-vision-instruct",
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": prompt
+                    },
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:{mime_type};base64,{image_base64}"
+                        }
+                    }
+                ]
+            }
+        ],
+        "max_tokens": 512,
+        "temperature": 1,
+        "top_p": 1,
+        "stream": False
+    }
+
+    response = requests.post(
+        url,
+        headers=headers,
+        json=payload,
+        timeout=120
+    )
+
+    print("========== NVIDIA RESPONSE ==========")
+    print(response.text)
+    print("=====================================")
+
+    response.raise_for_status()
+
+    result = response.json()
+
+    return result["choices"][0]["message"]["content"]
+
+
+# =====================================
 # ASK AI
-# ==========================================================
+# =====================================
 
 @app.route("/ask", methods=["POST"])
 def ask():
+
     print("ASK ROUTE VERSION = V2 OPENROUTER")
     print("===== NEW ASK ROUTE RUNNING =====")
 
@@ -574,77 +693,44 @@ User Question:
                 )
 
             response = client.chat.completions.create(
-
                 model=TEXT_MODEL,
-
                 messages=chat_history[-10:],
-
                 temperature=0.3,
-
-               max_tokens=1024 
-
+                max_tokens=1024
             )
 
             reply = response.choices[0].message.content
 
             chat_history.append({
-
                 "role": "assistant",
-
                 "content": reply
-
             })
 
             save_message(
-
                 current_conversation_id,
-
                 "assistant",
-
                 reply
-
             )
                # ==================================================
         # IMAGE CHAT
-        # ==================================================
+        # =========================================================
 
         else:
+            print("######## IMAGE BLOCK ########")
+
             image_bytes = image.read()
             image_base64 = base64.b64encode(image_bytes).decode("utf-8")
 
             print("======================================")
-            print("VISION MODEL :", VISION_MODEL)
-            print("IMAGE TYPE   :", image.mimetype)
-            print("IMAGE SIZE   :", len(image_bytes))
+            print("IMAGE TYPE :", image.mimetype)
+            print("IMAGE SIZE :", len(image_bytes))
             print("======================================")
 
-            response = client.chat.completions.create(
-                model=VISION_MODEL,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": message if message else "Describe this image."
-                            },
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:{image.mimetype};base64,{image_base64}"
-                                }
-                            }
-                        ]
-                    }
-                ],
-                max_tokens=1024
+            reply = nvidia_vision(
+                prompt=message if message else "Describe this image.",
+                image_base64=image_base64,
+                mime_type=image.mimetype
             )
-
-            print("========== RESPONSE ==========")
-            print(response)
-            print("==============================")
-
-            reply = response.choices[0].message.content
 
         return jsonify({
             "reply": reply
