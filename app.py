@@ -478,9 +478,19 @@ def cloudflare_vision(prompt, image_base64, mime_type):
                 "role": "user",
                 "content": [
                     {
-                        "type": "text",
-                        "text": prompt
-                    },
+    "type": "text",
+    "text": f"""
+User question:
+{prompt}
+
+Instructions:
+- Answer only in the same language as the user's question.
+- If the user asks in Hindi, answer only in Hindi.
+- Analyze the image carefully.
+- Read any visible text exactly.
+- If you are unsure, say you are unsure instead of guessing.
+"""
+},
                     {
                         "type": "image",
                         "source": {
@@ -529,27 +539,38 @@ def nvidia_vision(prompt, image_base64, mime_type):
     }
 
     payload = {
-        "model": "meta/llama-3.2-11b-vision-instruct",
         "messages": [
+    {
+        "role": "system",
+        "content": (
+            "You are an expert vision AI assistant. "
+            "Always answer in the same language as the user's question. "
+            "If the user asks in Hindi, reply only in Hindi. "
+            "If the user asks in English, reply only in English. "
+            "Carefully analyze the image. "
+            "Do not guess or invent information. "
+            "If text is visible, read it exactly."
+        )
+    },
+    {
+        "role": "user",
+        "content": [
             {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": prompt
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime_type};base64,{image_base64}"
-                        }
-                    }
-                ]
+                "type": "text",
+                "text": prompt
+            },
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:{mime_type};base64,{image_base64}"
+                }
             }
-        ],
+        ]
+    }
+],
         "max_tokens": 512,
-        "temperature": 1,
-        "top_p": 1,
+        "temperature": 0.2,
+        "top_p": 0.8,
         "stream": False
     }
 
