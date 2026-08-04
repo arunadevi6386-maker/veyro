@@ -448,7 +448,6 @@ def read_document(file):
 
 @app.route("/ask", methods=["POST"])
 def ask():
-    raise Exception("APP.PY IS RUNNING")
     print("ASK ROUTE VERSION = V2 OPENROUTER")
     print("===== NEW ASK ROUTE RUNNING =====")
 
