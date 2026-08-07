@@ -511,13 +511,43 @@ Instructions:
         timeout=120
     )
 
+    print("STATUS CODE:", response.status_code)
+    print("========== NVIDIA RESPONSE ==========")
     print(response.text)
+    print("=====================================")
 
     response.raise_for_status()
 
     result = response.json()
 
-    return result["result"]["response"]
+    vision_reply = result["choices"][0]["message"]["content"]
+
+    import re
+
+    is_hindi = bool(re.search(r'[\u0900-\u097F]', prompt))
+
+    if is_hindi:
+        translate_response = client.chat.completions.create(
+            model=TEXT_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Translate the following text into natural Hindi. "
+                        "Do not add, remove, or change any information."
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": vision_reply
+                }
+            ],
+            temperature=0
+        )
+
+        return translate_response.choices[0].message.content
+
+    return vision_reply
 
 
 # =====================================
@@ -539,36 +569,52 @@ def nvidia_vision(prompt, image_base64, mime_type):
     }
 
     payload = {
+        "model": "meta/llama-3.2-90b-vision-instruct",
         "messages": [
-    {
-        "role": "system",
-        "content": (
-            "You are an expert vision AI assistant. "
-            "Always answer in the same language as the user's question. "
-            "If the user asks in Hindi, reply only in Hindi. "
-            "If the user asks in English, reply only in English. "
-            "Carefully analyze the image. "
-            "Do not guess or invent information. "
-            "If text is visible, read it exactly."
-        )
-    },
-    {
-        "role": "user",
-        "content": [
             {
-                "type": "text",
-                "text": prompt
-            },
+    "role": "system",
+    "content": (
+    "You are an advanced vision AI assistant. "
+    "Understand both the user's question and the uploaded image. "
+    "If the user asks about the image, answer normally. "
+    "If the user asks to read text, perform OCR accurately. "
+    "If the user asks about objects, logos, products or designs, explain them and their uses. "
+    "Never invent information. "
+    "Reply in the same language as the user's question."
+)
+},
             {
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:{mime_type};base64,{image_base64}"
-                }
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": (
+    f"User question: {prompt}\n\n"
+    "Answer the user's question about the image.\n"
+    "If the user asks what the image is, explain it.\n"
+    "If the user asks for its uses, explain its uses.\n"
+    "If the user asks about the purpose or uses of an object, logo, product or design, answer that question directly.\n"
+    "Do not only describe the image.\n"
+    "Give practical uses as bullet points whenever the user asks for uses.\n"
+    "If the user asks to read text, extract the text exactly.\n"
+    "If the image contains code, documents or screenshots, perform OCR accurately.\n"
+    "Do not make assumptions beyond what is visible in the image.\n"
+    "If any text is a placeholder (such as 'xyz', 'sample', or 'lorem ipsum'), clearly mention that it is placeholder text.\n"
+    "Only infer information that is directly supported by the image.\n"
+    "Do not invent information.\n"
+    "Reply only in the same language as the user's question."
+)
+                    },
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:{mime_type};base64,{image_base64}"
+                        }
+                    }
+                ]
             }
-        ]
-    }
-],
-        "max_tokens": 512,
+        ],
+        "max_tokens": 2048,
         "temperature": 0.2,
         "top_p": 0.8,
         "stream": False
@@ -581,6 +627,7 @@ def nvidia_vision(prompt, image_base64, mime_type):
         timeout=120
     )
 
+    print("STATUS CODE:", response.status_code)
     print("========== NVIDIA RESPONSE ==========")
     print(response.text)
     print("=====================================")
@@ -589,7 +636,39 @@ def nvidia_vision(prompt, image_base64, mime_type):
 
     result = response.json()
 
-    return result["choices"][0]["message"]["content"]
+    vision_reply = result["choices"][0]["message"]["content"]
+
+    import re
+
+    is_hindi = bool(re.search(r'[\u0900-\u097F]', prompt))
+
+    if is_hindi:
+
+        translate_response = client.chat.completions.create(
+
+            model=TEXT_MODEL,
+
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Translate the following text into natural Hindi. "
+                        "Do not add, remove, or change any information."
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": vision_reply
+                }
+            ],
+
+            temperature=0
+
+        )
+
+        return translate_response.choices[0].message.content
+
+    return vision_reply
 
 
 # =====================================
