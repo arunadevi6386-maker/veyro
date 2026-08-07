@@ -620,6 +620,10 @@ def nvidia_vision(prompt, image_base64, mime_type):
         "stream": False
     }
 
+    print("========== PAYLOAD ==========")
+    print(payload)
+    print("=============================")
+
     response = requests.post(
         url,
         headers=headers,
