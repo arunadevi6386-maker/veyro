@@ -632,6 +632,10 @@ def nvidia_vision(prompt, image_base64, mime_type):
     )
 
     print("STATUS CODE:", response.status_code)
+    print("RAW RESPONSE:")
+    print(response.text)
+
+    print("STATUS CODE:", response.status_code)
     print("========== NVIDIA RESPONSE ==========")
     print(response.text)
     print("=====================================")
