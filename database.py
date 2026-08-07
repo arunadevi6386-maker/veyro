@@ -2,9 +2,17 @@ import sqlite3
 from werkzeug.security import generate_password_hash, check_password_hash
 
 DATABASE = "chat_history.db"
+import os
+
+print("=" * 50)
+print("DATABASE :", DATABASE)
+print("FULL PATH:", os.path.abspath(DATABASE))
+print("=" * 50)
 
 
 def init_db():
+    print("INIT DB CALLED")
+
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
 
