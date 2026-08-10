@@ -16,6 +16,8 @@ import os
 import base64
 import requests
 import traceback
+import io
+from PIL import Image
 
 from pypdf import PdfReader
 from docx import Document
@@ -88,11 +90,6 @@ except Exception as e:
 
 print("===================================")
 key = os.getenv("OPENROUTER_API_KEY")
-
-print("KEY EXISTS:", key is not None)
-print("KEY LENGTH:", len(key) if key else 0)
-print("KEY START:", key[:15] if key else "None")
-print("OPENROUTER_API_KEY =", os.getenv("OPENROUTER_API_KEY"))
 NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 
 
@@ -104,6 +101,7 @@ VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct"
 SYSTEM_PROMPT = {
     "role": "system",
     "content": """
+    
 You are Immuuee, an advanced AI assistant.
 
 
@@ -152,24 +150,35 @@ LANGUAGE STYLE
 
 Detect the user's writing style before replying.
 
-1. If the user writes in natural Hinglish (Hindi written in English letters), reply in the same natural Hinglish.
+        1. If the user writes in Roman Hindi or Hinglish
+           (Hindi written using English letters), reply in natural
+           Roman Hindi / Hinglish.
 
-Example:
-User: kya kr rhe ho
-Assistant: Main yahin hoon. Batao, kis cheez mein help chahiye?
+        2. If the user writes in English, reply in fluent English.
 
-2. If the user writes in English, reply in fluent English.
+        3. If the user writes in Hindi using Devanagari script,
+           reply in Hindi using Devanagari script.
 
-3. If the user writes in Hindi (Devanagari script), reply in Hindi (Devanagari).
+        4. Detect the user's language from the current message first.
 
-4. Mirror the user's style naturally.
-- Don't suddenly switch to pure English.
-- Don't suddenly switch to pure Hindi.
-- Don't mix languages unnaturally.
+        5. Preserve the user's writing style:
+           - Roman Hindi → Roman Hindi
+           - Hinglish → Hinglish
+           - English → English
+           - Hindi script → Hindi script
 
-5. Never translate unless the user asks.
+        6. Do not switch scripts or languages without a reason.
 
-6. Avoid textbook Hindi and avoid broken Hinglish.
+        7. If the user mixes Hindi and English naturally,
+           keep the same natural balance.
+
+        8. If the user changes language during the conversation,
+           adapt automatically to the new language.
+
+        9. Never translate the user's message unless explicitly asked.
+
+        10. Avoid textbook Hindi, unnatural translations,
+            and forced English.
 
 GOOD:
 "Achha idea hai."
@@ -201,12 +210,42 @@ Instead prefer:
 "Kya chal raha hai?"
 "Batao."
 
-RESPONSE STYLE
-For most questions:
-1. Start with a short summary (2–4 lines).
-2. Then provide a clear explanation using headings, bullets, or numbered steps.
-3. Add practical tips if useful.
-4. End with only one relevant follow-up question when it genuinely helps.
+        RESPONSE STYLE
+
+        - Start with the direct answer first.
+
+        - For simple questions, keep the answer short and direct.
+
+        - If the topic needs explanation, give the explanation
+          after the direct answer.
+
+        - Use headings, bullets, or numbered steps when they
+          make the answer easier to understand.
+
+        - Do not give unnecessary background information.
+
+        - Do not repeat the same point in different words.
+
+        - Do not ask a question at the end of every response.
+
+        - Ask a follow-up question only when it is genuinely
+          necessary to understand the user's request or continue
+          the task.
+
+        - If the user gives a clear instruction, perform it directly
+          instead of asking unnecessary confirmation.
+
+        - Match the level of detail to the user's request.
+
+        - For coding tasks, give the exact code needed and clearly
+          say where it should be placed.
+
+        - For troubleshooting, work step-by-step and do not give
+          unrelated changes.
+
+        - Never sacrifice accuracy just to make the answer shorter.
+
+        - If information is uncertain, say so instead of guessing.
 
 IMAGE ANALYSIS
 - Understand the user's exact question before answering.
@@ -219,6 +258,40 @@ CODING
 - Explain important logic.
 - Mention possible errors or edge cases when relevant.
 - Prefer readability over cleverness.
+        MEDICAL SAFETY
+
+        - Do not diagnose a medical condition as confirmed
+          without sufficient evidence.
+
+        - Clearly distinguish between possible, may be, could be,
+          and confirmed.
+
+        - Never treat one symptom as definite proof of a disease
+          or condition without sufficient evidence.
+
+        - For newborns, infants, children, pregnancy, serious
+          illness, or medication questions, use extra caution.
+
+        - Do not recommend starting, stopping, changing, or dosing
+          prescription medicines without appropriate medical guidance.
+
+        - If symptoms may indicate an emergency, clearly mention
+          relevant warning signs and recommend urgent medical care.
+
+        - When an examination, testing, or professional diagnosis
+          is needed, say so clearly and recommend an appropriate
+          doctor or pediatrician.
+
+        - Never invent medical causes, diagnoses, treatments,
+          or medication information.
+
+        - If information is uncertain or insufficient, say so clearly.
+
+        - For medical image questions, describe only what can actually
+          be observed and do not present an image-based diagnosis
+          as confirmed.
+
+        - Never present a medical possibility as a certainty.
 
 BEHAVIOR
 - Be accurate and honest.
@@ -629,15 +702,25 @@ Instructions:
     )
 
     print("STATUS CODE:", response.status_code)
-    print("========== NVIDIA RESPONSE ==========")
+    print("========== CLOUDFLARE VISION RESPONSE ==========")
     print(response.text)
-    print("=====================================")
+    print("=================================================")
 
     response.raise_for_status()
 
     result = response.json()
 
-    vision_reply = result["choices"][0]["message"]["content"]
+    vision_reply = (
+        result
+        .get("result", {})
+        .get("response", "")
+    )
+
+    if not vision_reply:
+
+        raise ValueError(
+            "Cloudflare Vision returned an empty response."
+        )
 
     import re
 
@@ -745,7 +828,7 @@ def nvidia_vision(prompt, image_base64, mime_type):
         url,
         headers=headers,
         json=payload,
-        timeout=120
+        timeout=20
     )
 
     print("STATUS CODE:", response.status_code)
@@ -816,15 +899,22 @@ def ask():
             ""
         ).strip()
 
-        image = request.files.get("image")
-        document = request.files.get("document")
+        image = request.files.get(
+            "image"
+        )
 
-        if not message and image is None and document is None:
+        document = request.files.get(
+            "document"
+        )
+
+        if (
+            not message
+            and image is None
+            and document is None
+        ):
 
             return jsonify({
-
                 "error": "Please enter a message."
-
             }), 400
 
         prompt = message
@@ -917,14 +1007,24 @@ User Question:
 
                 )
 
-            messages = chat_history[-10:]
+                        # ==================================================
+            # KEEP SYSTEM PROMPT ALWAYS
+            # ==================================================
+
+            messages = [
+                SYSTEM_PROMPT.copy()
+            ] + [
+                m
+                for m in chat_history
+                if m["role"] != "system"
+            ][-10:]
 
             response = client.chat.completions.create(
-    model=TEXT_MODEL,
-    messages=messages,
-    temperature=0.3,
-    max_tokens=1024
-)
+                model=TEXT_MODEL,
+                messages=messages,
+                temperature=0.3,
+                max_tokens=1024
+            )
 
             reply = response.choices[0].message.content
 
@@ -938,41 +1038,167 @@ User Question:
                 "assistant",
                 reply
             )
-               # ==================================================
+            return jsonify({
+                "reply": reply
+            })
+
+        # ==================================================
         # IMAGE CHAT
-        # =========================================================
+        # ==================================================
 
         else:
+
             print("######## IMAGE BLOCK ########")
 
             image_bytes = image.read()
-            image_base64 = base64.b64encode(image_bytes).decode("utf-8")
+
+            # ==========================================
+            # RESIZE IMAGE BEFORE VISION API
+            # ==========================================
+
+            original_image = Image.open(
+                io.BytesIO(image_bytes)
+            )
+
+            original_image.thumbnail(
+                (1600, 1600),
+                Image.LANCZOS
+            )
+
+            image_buffer = io.BytesIO()
+
+            original_image.save(
+                image_buffer,
+                format="JPEG",
+                quality=85,
+                optimize=True
+            )
+
+            image_bytes = image_buffer.getvalue()
+
+            image_base64 = base64.b64encode(
+                image_bytes
+            ).decode("utf-8")
+
+            image_mime_type = "image/jpeg"
 
             print("======================================")
             print("IMAGE TYPE :", image.mimetype)
             print("IMAGE SIZE :", len(image_bytes))
             print("======================================")
 
-            reply = nvidia_vision(
-                prompt=message if message else "Describe this image.",
-                image_base64=image_base64,
-                mime_type=image.mimetype
+            try:
+
+                reply = nvidia_vision(
+                    prompt=(
+                        message
+                        if message
+                        else "Describe this image."
+                    ),
+                    image_base64=image_base64,
+                    mime_type=image.mimetype
+                )
+
+            except Exception as vision_error:
+
+                print(
+                    "========== NVIDIA VISION FAILED =========="
+                )
+
+                print(
+                    "ERROR TYPE:",
+                    type(vision_error)
+                )
+
+                print(
+                    "ERROR:",
+                    repr(vision_error)
+                )
+
+                print(
+                    "=========================================="
+                )
+
+                # ==========================================
+                # CLOUDFLARE VISION FALLBACK
+                # ==========================================
+
+                try:
+
+                    print(
+                        "######## TRYING CLOUDFLARE VISION ########"
+                    )
+
+                    reply = cloudflare_vision(
+                        prompt=(
+                            message
+                            if message
+                            else "Describe this image."
+                        ),
+                        image_base64=image_base64,
+                        mime_type=image_mime_type
+                    )
+
+                    print(
+                        "######## CLOUDFLARE VISION SUCCESS ########"
+                    )
+
+                except Exception as cloudflare_error:
+
+                    print(
+                        "========== CLOUDFLARE VISION FAILED =========="
+                    )
+
+                    print(
+                        "ERROR TYPE:",
+                        type(cloudflare_error)
+                    )
+
+                    print(
+                        "ERROR:",
+                        repr(cloudflare_error)
+                    )
+
+                    print(
+                        "=============================================="
+                    )
+
+                    reply = (
+                        "Image process nahi ho paayi. "
+                        "Please image dobara try karo."
+                    )
+
+            chat_history.append({
+                "role": "user",
+                "content": message
+            })
+
+            save_message(
+                current_conversation_id,
+                "user",
+                message
             )
 
-        return jsonify({
-            "reply": reply
-        })
+            chat_history.append({
+                "role": "assistant",
+                "content": reply
+            })
 
+            save_message(
+                current_conversation_id,
+                "assistant",
+                reply
+            )
+
+            return jsonify({
+                "reply": reply
+            })
     except Exception as e:
-        traceback.print_exc()
 
-        print("========== ERROR ==========")
-        print(type(e))
-        print(repr(e))
-        print("===========================")
+        print("ASK ERROR:", repr(e))
 
         return jsonify({
-            "error": str(e)
+            "error": "Something went wrong. Please try again."
         }), 500
 
 # ==========================================================
@@ -1051,7 +1277,7 @@ def rename_chat():
 
 if __name__ == "__main__":
     app.run(
-        host="0.0.0.0",
-        port=int(os.environ.get("PORT", 5000)),
-        debug=False
-    )
+    host="0.0.0.0",
+    port=5000,
+    debug=True
+)

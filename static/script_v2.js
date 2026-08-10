@@ -31,15 +31,155 @@ let voiceMode = false;
 // SIDEBAR
 // ======================================================
 
+const mobileMenuBtn =
+    document.getElementById("mobileMenuBtn");
+
 if (sidebarToggle && sidebar) {
 
     sidebarToggle.onclick = () => {
 
-        sidebar.classList.toggle("collapsed");
+        if (window.innerWidth <= 768) {
+
+            sidebar.classList.toggle("mobile-open");
+
+        } else {
+
+            sidebar.classList.toggle("collapsed");
+
+        }
 
     };
 
 }
+
+
+
+// ======================================================
+// MOBILE MENU BUTTON
+// ======================================================
+
+if (mobileMenuBtn && sidebar) {
+
+    mobileMenuBtn.onclick = () => {
+
+        sidebar.classList.toggle("mobile-open");
+
+        const sidebarOverlay =
+            document.getElementById("sidebarOverlay");
+
+        if (sidebarOverlay) {
+
+            sidebarOverlay.classList.toggle("active");
+
+        }
+
+    };
+
+}
+// ======================================================
+// MOBILE SIDEBAR CONTROL
+// ======================================================
+
+const sidebarOverlay =
+    document.getElementById("sidebarOverlay");
+
+function closeMobileSidebar() {
+
+    if (sidebar) {
+        sidebar.classList.remove("mobile-open");
+    }
+
+    if (sidebarOverlay) {
+        sidebarOverlay.classList.remove("active");
+    }
+
+}
+
+
+// ======================================================
+// MOBILE MENU BUTTON
+// ======================================================
+
+if (mobileMenuBtn && sidebar) {
+
+    mobileMenuBtn.onclick = (event) => {
+
+        event.stopPropagation();
+
+        const isOpen =
+            sidebar.classList.contains("mobile-open");
+
+        if (isOpen) {
+
+            closeMobileSidebar();
+
+        } else {
+
+            sidebar.classList.add("mobile-open");
+
+            if (sidebarOverlay) {
+                sidebarOverlay.classList.add("active");
+            }
+
+        }
+
+    };
+
+}
+
+
+// ======================================================
+// SIDEBAR INTERNAL BUTTON
+// ======================================================
+
+if (sidebarToggle && sidebar) {
+
+    sidebarToggle.onclick = (event) => {
+
+        event.stopPropagation();
+
+        if (window.innerWidth <= 768) {
+
+            closeMobileSidebar();
+
+        } else {
+
+            sidebar.classList.toggle("collapsed");
+
+        }
+
+    };
+
+}
+
+
+// ======================================================
+// CLICK OUTSIDE SIDEBAR
+// ======================================================
+
+document.addEventListener("click", (event) => {
+
+    if (window.innerWidth > 768) {
+        return;
+    }
+
+    if (!sidebar.classList.contains("mobile-open")) {
+        return;
+    }
+
+    if (
+        sidebar.contains(event.target) ||
+        (
+            mobileMenuBtn &&
+            mobileMenuBtn.contains(event.target)
+        )
+    ) {
+        return;
+    }
+
+    closeMobileSidebar();
+
+});
 
 // ======================================================
 // WELCOME
@@ -214,36 +354,75 @@ function addMessage(sender, text, type) {
     bubble.appendChild(name);
     bubble.appendChild(body);
 
-    if (type === "ai") {
+ if (type === "ai") {
 
-        const copyBtn = document.createElement("button");
+    const copyBtn = document.createElement("button");
 
-        copyBtn.className = "copyBtn";
+    copyBtn.className = "copyBtn";
 
-        copyBtn.innerHTML =
-            '<i class="fa-regular fa-copy"></i>';
+    copyBtn.type = "button";
 
-        copyBtn.onclick = async function () {
+    copyBtn.innerHTML =
+        '<i class="fa-regular fa-copy"></i>';
+
+copyBtn.onclick = async function () {
+
+    try {
+
+        if (
+            navigator.clipboard &&
+            window.isSecureContext
+        ) {
 
             await navigator.clipboard.writeText(text);
 
+        } else {
+
+            const temp =
+                document.createElement("textarea");
+
+            temp.value = text;
+
+            temp.style.position = "fixed";
+            temp.style.left = "-9999px";
+            temp.style.top = "0";
+
+            document.body.appendChild(temp);
+
+            temp.focus();
+            temp.select();
+
+            document.execCommand("copy");
+
+            temp.remove();
+        }
+
+        copyBtn.innerHTML =
+            '<i class="fa-solid fa-check"></i>';
+
+        setTimeout(() => {
+
             copyBtn.innerHTML =
-                '<i class="fa-solid fa-check"></i>';
+                '<i class="fa-regular fa-copy"></i>';
 
-            setTimeout(() => {
+        }, 1200);
 
-                copyBtn.innerHTML =
-                    '<i class="fa-regular fa-copy"></i>';
+    } catch (error) {
 
-            }, 1200);
-
-        };
-
-        bubble.appendChild(copyBtn);
+        console.error(
+            "Copy failed:",
+            error
+        );
 
     }
 
-    message.appendChild(bubble);
+};
+
+    bubble.appendChild(copyBtn);
+
+}
+
+message.appendChild(bubble);
     // ======================================================
 // SHOW IMAGE IN CHAT
 // ======================================================
@@ -674,3 +853,43 @@ document.addEventListener("click", function (e) {
     }
 
 });
+// ======================================================
+// MOBILE KEYBOARD CHAT SCROLL FIX
+// ======================================================
+
+const messageInput =
+    document.getElementById("message");
+
+const chatArea =
+    document.getElementById("chat");
+
+function scrollChatToBottom() {
+
+    if (!chatArea) {
+        return;
+    }
+
+    setTimeout(() => {
+
+        chatArea.scrollTop =
+            chatArea.scrollHeight;
+
+    }, 100);
+
+}
+
+
+// When user focuses the message box
+if (messageInput) {
+
+    messageInput.addEventListener("focus", () => {
+
+        if (window.innerWidth <= 768) {
+
+            scrollChatToBottom();
+
+        }
+
+    });
+
+}

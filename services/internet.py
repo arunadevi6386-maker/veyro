@@ -11,10 +11,10 @@ client = TavilyClient(
 def internet_search(query):
     try:
         response = client.search(
-            query=query,
-            search_depth="basic",
-            max_results=5
-        )
+    query=query,
+    search_depth="basic",
+    max_results=3
+)
         return response
 
     except Exception as e:

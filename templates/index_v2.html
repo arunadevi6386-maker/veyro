@@ -25,122 +25,153 @@
 
 <div class="app">
 
-    <!-- ================= SIDEBAR ================= -->
+<!-- ================= SIDEBAR ================= -->
 
-    <aside class="sidebar" id="sidebar">
+<aside class="sidebar" id="sidebar">
 
-        <!-- Header -->
+    <!-- Header -->
 
-        <div class="sidebar-header">
+    <div class="sidebar-header">
 
-            <div class="logo">
+        <div class="logo">
 
-                <i class="fa-solid fa-sparkles"></i>
+            <i class="fa-solid fa-sparkles"></i>
 
-                <span>AI Website</span>
-
-            </div>
-
-            <div class="sidebar-actions">
-
-                <button id="searchBtn"
-                        class="icon-btn">
-
-                    <i class="fa-solid fa-magnifying-glass"></i>
-
-                </button>
-
-                <button id="sidebarToggle"
-                        class="icon-btn">
-
-                    <i class="fa-solid fa-bars"></i>
-
-                </button>
-
-            </div>
+            <span>AI Website</span>
 
         </div>
 
-        <!-- New Chat -->
+        <div class="sidebar-actions">
 
-        <button id="newChatBtn"
-                class="new-chat-btn">
+            <button
+                id="searchBtn"
+                class="icon-btn"
+                type="button">
 
-            <i class="fa-solid fa-plus"></i>
+                <i class="fa-solid fa-magnifying-glass"></i>
 
-            <span>New Chat</span>
+            </button>
+
+            <button
+                id="sidebarToggle"
+                class="icon-btn"
+                type="button">
+
+                <i class="fa-solid fa-bars"></i>
+
+            </button>
+
+        </div>
+
+    </div>
+
+
+    <!-- New Chat -->
+
+    <button
+        id="newChatBtn"
+        class="new-chat-btn"
+        type="button">
+
+        <i class="fa-solid fa-plus"></i>
+
+        <span>New Chat</span>
+
+    </button>
+
+
+    <!-- Navigation -->
+
+    <nav class="sidebar-menu">
+
+        <button
+            class="menu-item active"
+            type="button">
+
+            <i class="fa-regular fa-comments"></i>
+
+            <span>Chats</span>
 
         </button>
 
-        <!-- Navigation -->
+        <button
+            class="menu-item"
+            type="button">
 
-        <nav class="sidebar-menu">
+            <i class="fa-solid fa-clock-rotate-left"></i>
 
-            <button class="menu-item active">
+            <span>History</span>
 
-                <i class="fa-regular fa-comments"></i>
+        </button>
 
-                <span>Chats</span>
+    </nav>
 
-            </button>
 
-            <button class="menu-item">
+    <!-- Recent Chats -->
 
-                <i class="fa-solid fa-clock-rotate-left"></i>
+    <div class="recent-section">
 
-                <span>History</span>
+        <div class="recent-header">
 
-            </button>
+            <span>Recent Chats</span>
 
-            <button class="menu-item">
+            <button
+                class="icon-btn"
+                type="button">
 
-                <i class="fa-solid fa-gear"></i>
-
-                <span>Settings</span>
-
-            </button>
-
-        </nav>
-
-        <!-- Recent -->
-
-        <div class="recent-section">
-
-            <div class="recent-header">
-
-                <span>Recent Chats</span>
-
-                <button class="icon-btn">
-
-                    <i class="fa-solid fa-list"></i>
-
-                </button>
-
-            </div>
-
-            <div id="recentChats">
-
-                <!-- JS -->
-
-            </div>
-
-        </div>
-
-        <!-- User -->
-
-        <div class="sidebar-footer">
-
-            <button class="profile-btn">
-
-                <i class="fa-regular fa-user"></i>
-
-                <span>User</span>
+                <i class="fa-solid fa-list"></i>
 
             </button>
 
         </div>
 
-    </aside>
+        <div id="recentChats">
+
+            <!-- JS -->
+
+        </div>
+
+    </div>
+
+
+    <!-- Settings -->
+
+    <button
+        class="menu-item settings-item"
+        type="button">
+
+        <i class="fa-solid fa-gear"></i>
+
+        <span>Settings</span>
+
+    </button>
+
+
+    <!-- User -->
+
+    <div class="sidebar-footer">
+
+        <button
+            class="profile-btn"
+            type="button">
+
+            <i class="fa-regular fa-user"></i>
+
+            <span>User</span>
+
+        </button>
+
+    </div>
+
+</aside>
+
+
+<!-- Mobile Sidebar Overlay -->
+
+<div
+    id="sidebarOverlay"
+    class="sidebar-overlay">
+</div>
 
     <!-- ================= MAIN ================= -->
 
@@ -151,10 +182,21 @@
         <header class="topbar">
 
             <div class="top-left">
+                
 
-                <h2>AI Website</h2>
+    <button
+        id="mobileMenuBtn"
+        class="mobile-menu-btn"
+        type="button"
+        aria-label="Open menu">
 
-            </div>
+        <i class="fa-solid fa-bars"></i>
+
+    </button>
+
+    <h2>AI Website</h2>
+
+</div>
 
             <div class="top-right">
 
