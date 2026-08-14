@@ -10,7 +10,9 @@ from flask import (
 from database import (
     get_all_users,
     delete_user,
-    get_dashboard_stats
+    get_dashboard_stats,
+    count_admins,
+    get_user_role
 )
 
 admin = Blueprint(
@@ -118,6 +120,40 @@ def admin_delete_user():
         return jsonify({
             "success": False,
             "error": "User ID required"
+        }), 400
+
+    try:
+
+        user_id = int(user_id)
+
+    except (TypeError, ValueError):
+
+        return jsonify({
+            "success": False,
+            "error": "Invalid user ID"
+        }), 400
+
+    if user_id == session.get("user_id"):
+
+        return jsonify({
+            "success": False,
+            "error": "You cannot delete your own account."
+        }), 400
+
+    target_role = get_user_role(user_id)
+
+    if target_role is None:
+
+        return jsonify({
+            "success": False,
+            "error": "User not found."
+        }), 404
+
+    if target_role == "admin" and count_admins() <= 1:
+
+        return jsonify({
+            "success": False,
+            "error": "Cannot delete the last admin account."
         }), 400
 
     delete_user(user_id)

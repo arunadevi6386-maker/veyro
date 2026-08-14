@@ -827,6 +827,7 @@ textarea{
     padding:14px 18px;
 }
 
+
 #message{
 
     width:100%;
@@ -2850,12 +2851,12 @@ textarea{
 @media (max-width: 768px) {
 
     .typing {
-        position: fixed;
+        position: absolute;
 
         left: 12px;
         right: auto;
 
-       bottom: 120px;
+       bottom: 110px;
 
         margin: 0;
 
@@ -3222,35 +3223,265 @@ textarea{
     }
 
 }
-/* ==========================================
-   MOBILE KEYBOARD POSITION FIX
-========================================== */
-
 @media (max-width: 768px) {
 
     .bottom {
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
+        position: fixed !important;
 
-        width: 100%;
-        z-index: 5000;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+
+        width: 100% !important;
+
+        transform: none !important;
+
+        touch-action: none;
+        overscroll-behavior: contain;
+
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    .bottom .input-box {
+        touch-action: auto;
+        -webkit-user-select: text;
+        user-select: text;
+    }
+
+}
+/* =====================================================
+   MOBILE CHAT / INPUT CLICK FIX - FINAL
+===================================================== */
+
+@media (max-width: 768px) {
+
+    /* Chat must stay behind the composer */
+    #chat {
+        position: relative;
+        z-index: 1;
+
+        padding-bottom: 240px !important;
+    }
+
+    /* Composer must always be on top */
+    .bottom {
+        position: fixed !important;
+
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+
+        width: 100% !important;
+
+        z-index: 20000 !important;
+
+        pointer-events: auto !important;
 
         transform: none !important;
     }
 
-    .app {
-        height: 100svh;
-        min-height: 100svh;
-        max-height: 100svh;
+    /* Everything inside composer remains clickable */
+    .bottom,
+    .bottom .input-box,
+    .bottom #message,
+    .bottom .input-toolbar,
+    .bottom button,
+    .bottom .tool-btn,
+    .bottom .send-btn,
+    .bottom .model-btn {
+        pointer-events: auto !important;
+    }
 
+    /* Typing indicator must never block the composer */
+    .typing {
+        z-index: 1000 !important;
+        pointer-events: none !important;
+    }
+
+}
+/* =====================================================
+   MOBILE CHAT + COMPOSER - REAL LAYOUT FIX
+===================================================== */
+
+@media (max-width: 768px) {
+
+    html,
+    body {
+        width: 100%;
+        height: 100%;
         overflow: hidden;
     }
 
-    #chat {
-        overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
+    .app {
+        width: 100%;
+        height: 100dvh !important;
+        min-height: 0 !important;
+        max-height: none !important;
+
+        display: flex;
+        overflow: hidden;
     }
 
+    .main {
+        width: 100%;
+        height: 100% !important;
+        min-height: 0 !important;
+
+        display: flex !important;
+        flex-direction: column !important;
+
+        overflow: hidden !important;
+    }
+
+    .topbar {
+        flex: 0 0 auto;
+    }
+
+    #chat {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+
+        width: 100%;
+
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+
+        -webkit-overflow-scrolling: touch;
+
+        padding: 20px 14px 20px !important;
+
+        position: relative;
+        z-index: 1;
+    }
+
+    #typing {
+        flex: 0 0 auto;
+
+        position: static !important;
+
+        margin: 8px 12px !important;
+
+        z-index: 2 !important;
+
+        pointer-events: none !important;
+    }
+
+    .bottom {
+        flex: 0 0 auto !important;
+
+        position: static !important;
+
+        left: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+
+        width: 100% !important;
+
+        margin: 0 !important;
+
+        z-index: 10 !important;
+
+        transform: none !important;
+
+        pointer-events: auto !important;
+
+        padding:
+            8px
+            10px
+            max(10px, env(safe-area-inset-bottom))
+            !important;
+
+        background: #212121;
+    }
+
+    .bottom .input-box {
+        width: 100% !important;
+        max-width: none !important;
+        margin: 0 !important;
+
+        pointer-events: auto !important;
+    }
+
+    #message {
+        width: 100% !important;
+        font-size: 16px !important;
+    }
+}
+@media (max-width: 768px) {
+    .bottom {
+        position: static !important;
+        left: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+    }
+}
+/* =====================================================
+   MOBILE COMPOSER - FINAL CLEAN LAYOUT
+===================================================== */
+
+@media (max-width: 768px) {
+
+    html,
+    body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+    }
+
+    .app {
+        height: 100dvh !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+    }
+
+    .main {
+        height: 100% !important;
+        min-height: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
+    }
+
+    #chat {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        padding-bottom: 20px !important;
+    }
+
+    #typing {
+        flex: 0 0 auto !important;
+        position: static !important;
+        pointer-events: none !important;
+    }
+
+    .bottom {
+        flex: 0 0 auto !important;
+
+        position: static !important;
+
+        left: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+
+        width: 100% !important;
+        margin: 0 !important;
+
+        transform: none !important;
+
+        z-index: 20000 !important;
+        pointer-events: auto !important;
+
+        padding-bottom:
+            max(10px, env(safe-area-inset-bottom))
+            !important;
+    }
+
+    .bottom .input-box,
+    .bottom #message,
+    .bottom button {
+        pointer-events: auto !important;
+    }
 }

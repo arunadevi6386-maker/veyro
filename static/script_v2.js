@@ -439,10 +439,11 @@ if (type === "user" && imageInput.files.length > 0) {
 
 }
 
-    chat.appendChild(message);
+   chat.appendChild(message);
 
+requestAnimationFrame(() => {
     chat.scrollTop = chat.scrollHeight;
-
+});
 }
 
 // ======================================================
@@ -468,25 +469,80 @@ function hideTyping() {
     }
 
 }
+
+// ======================================================
+// AUTH / API ERROR HANDLING
+// ======================================================
+
+let authRedirecting = false;
+
+function redirectToLogin() {
+
+    if (authRedirecting) {
+        return;
+    }
+
+    authRedirecting = true;
+    window.location.href = "/login";
+
+}
+
+function isUnauthorized(res) {
+
+    if (res.status === 401) {
+        redirectToLogin();
+        return true;
+    }
+
+    return false;
+
+}
+
+function showForbiddenError() {
+
+    const message =
+        "You don't have access to this conversation.";
+
+    if (typeof addMessage === "function" && chat) {
+
+        addMessage(
+            "System",
+            message,
+            "ai"
+        );
+
+        return;
+
+    }
+
+    alert(message);
+
+}
+
 // ======================================================
 // SEND MESSAGE
 // ======================================================
 
 async function sendMessage() {
 
-    if (!chat || !input || !sendBtn) return;
+    if (!chat || !input || !sendBtn) {
+        return;
+    }
 
     const message = input.value.trim();
 
     const image =
-    imageInput && imageInput.files.length
-        ? imageInput.files[0]
-        : cameraInput && cameraInput.files.length
-        ? cameraInput.files[0]
-        : null;
-        console.log("IMAGE =", image);
+        imageInput && imageInput.files.length
+            ? imageInput.files[0]
+            : cameraInput && cameraInput.files.length
+                ? cameraInput.files[0]
+                : null;
 
-    if (message === "" && !image) return;
+    console.log("IMAGE =", image);
+
+    if (message === "" && !image) {
+        return;
+    }
 
     hideWelcome();
 
@@ -497,11 +553,18 @@ async function sendMessage() {
     );
 
     input.value = "";
+    input.style.height = "28px";
 
     if (imageInput) {
         imageInput.value = "";
+    }
+
+    if (imagePreview) {
         imagePreview.style.display = "none";
-previewImg.src = "";
+    }
+
+    if (previewImg) {
+        previewImg.src = "";
     }
 
     showTyping();
@@ -511,68 +574,77 @@ previewImg.src = "";
     const formData = new FormData();
 
     formData.append("message", message);
-    if (documentInput && documentInput.files.length) {
 
-    formData.append("document", documentInput.files[0]);
-
-}
+    if (
+        documentInput &&
+        documentInput.files.length
+    ) {
+        formData.append(
+            "document",
+            documentInput.files[0]
+        );
+    }
 
     if (image) {
-
         formData.append("image", image);
-
     }
 
     try {
 
         const res = await fetch("/ask", {
-
             method: "POST",
-
             body: formData
-
         });
+
+        if (isUnauthorized(res)) {
+
+            hideTyping();
+            sendBtn.disabled = false;
+            return;
+
+        }
+
+        if (res.status === 403) {
+
+            hideTyping();
+            sendBtn.disabled = false;
+            showForbiddenError();
+            return;
+
+        }
 
         const data = await res.json();
 
         hideTyping();
 
         addMessage(
-
             "AI",
-
             data.reply ||
             data.error ||
             "No response",
-
             "ai"
-
         );
 
-    }
-
-    catch (err) {
+    } catch (err) {
 
         hideTyping();
 
-        console.error(err);
-
-        addMessage(
-
-            "System",
-
-            "Server Error",
-
-            "ai"
-
+        console.error(
+            "SEND MESSAGE ERROR:",
+            err
         );
 
+        addMessage(
+            "System",
+            "Server Error",
+            "ai"
+        );
     }
 
     sendBtn.disabled = false;
 
-    input.focus();
-
+    // IMPORTANT:
+    // Do NOT call input.focus() here.
 }
 // ======================================================
 // LOAD CONVERSATIONS
@@ -585,6 +657,15 @@ async function loadConversations() {
     try {
 
         const res = await fetch("/conversations");
+
+        if (isUnauthorized(res)) {
+            return;
+        }
+
+        if (res.status === 403) {
+            showForbiddenError();
+            return;
+        }
 
         const chats = await res.json();
 
@@ -634,6 +715,15 @@ async function loadConversation(id) {
 
         );
 
+        if (isUnauthorized(res)) {
+            return;
+        }
+
+        if (res.status === 403) {
+            showForbiddenError();
+            return;
+        }
+
         const messages = await res.json();
 
         chat.innerHTML = "";
@@ -677,11 +767,20 @@ if (newChatBtn) {
 
         try {
 
-            await fetch("/new_chat", {
+            const res = await fetch("/new_chat", {
 
                 method: "POST"
 
             });
+
+            if (isUnauthorized(res)) {
+                return;
+            }
+
+            if (res.status === 403) {
+                showForbiddenError();
+                return;
+            }
 
             location.reload();
 
@@ -744,6 +843,15 @@ async function renameChat(id) {
             })
 
         });
+
+        if (isUnauthorized(res)) {
+            return;
+        }
+
+        if (res.status === 403) {
+            showForbiddenError();
+            return;
+        }
 
         const data = await res.json();
 
@@ -853,40 +961,39 @@ document.addEventListener("click", function (e) {
     }
 
 });
-// ======================================================
-// MOBILE KEYBOARD CHAT SCROLL FIX
-// ======================================================
+if (window.visualViewport) {
 
-const messageInput =
-    document.getElementById("message");
+    let keyboardWasOpen = false;
 
-const chatArea =
-    document.getElementById("chat");
+    window.visualViewport.addEventListener("resize", () => {
 
-function scrollChatToBottom() {
+        if (window.innerWidth > 768) return;
 
-    if (!chatArea) {
-        return;
-    }
+        const viewportHeight =
+            window.visualViewport.height;
 
-    setTimeout(() => {
+        const keyboardOpen =
+            window.innerHeight - viewportHeight > 150;
 
-        chatArea.scrollTop =
-            chatArea.scrollHeight;
+        if (keyboardOpen) {
+            keyboardWasOpen = true;
+            return;
+        }
 
-    }, 100);
+        if (keyboardWasOpen) {
 
-}
+            keyboardWasOpen = false;
 
+            requestAnimationFrame(() => {
 
-// When user focuses the message box
-if (messageInput) {
+                const composer =
+                    document.querySelector(".bottom");
 
-    messageInput.addEventListener("focus", () => {
+                if (!composer) return;
 
-        if (window.innerWidth <= 768) {
+                composer.style.bottom = "0px";
 
-            scrollChatToBottom();
+            });
 
         }
 

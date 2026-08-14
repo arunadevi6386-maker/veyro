@@ -10,6 +10,61 @@ print("FULL PATH:", os.path.abspath(DATABASE))
 print("=" * 50)
 
 
+def _table_has_column(cursor, table_name, column_name):
+    cursor.execute(f"PRAGMA table_info({table_name})")
+    return any(row[1] == column_name for row in cursor.fetchall())
+
+
+def _migrate_conversations_user_id(cursor, conn):
+    """Phase 1: link conversations to users (existing DBs only)."""
+    if _table_has_column(cursor, "conversations", "user_id"):
+        return 0
+
+    print("MIGRATION: adding conversations.user_id column")
+
+    cursor.execute("""
+        ALTER TABLE conversations
+        ADD COLUMN user_id INTEGER REFERENCES users(id)
+    """)
+
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_conversations_user_id
+        ON conversations(user_id)
+    """)
+
+    cursor.execute("""
+        UPDATE conversations
+        SET user_id = (
+            SELECT id FROM users
+            WHERE role = 'admin'
+            ORDER BY id
+            LIMIT 1
+        )
+        WHERE user_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM users WHERE role = 'admin'
+          )
+    """)
+
+    migrated = cursor.rowcount
+    conn.commit()
+
+    if migrated:
+        print(f"MIGRATION: backfilled user_id on {migrated} conversation(s)")
+
+    remaining = cursor.execute(
+        "SELECT COUNT(*) FROM conversations WHERE user_id IS NULL"
+    ).fetchone()[0]
+
+    if remaining:
+        print(
+            f"MIGRATION WARNING: {remaining} conversation(s) "
+            "still have no user_id (no admin user found yet)"
+        )
+
+    return migrated
+
+
 def init_db():
     print("INIT DB CALLED")
 
@@ -21,7 +76,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS conversations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            user_id INTEGER REFERENCES users(id)
         )
     """)
         # Users Table
@@ -54,17 +110,39 @@ def init_db():
         )
     """)
 
+    _migrate_conversations_user_id(cursor, conn)
+
     conn.commit()
     conn.close()
 
 
-def create_conversation(title="New Chat"):
+def get_first_admin_user_id():
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
 
     cursor.execute(
-        "INSERT INTO conversations (title) VALUES (?)",
-        (title,)
+        "SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1"
+    )
+
+    row = cursor.fetchone()
+    conn.close()
+
+    if row:
+        return row[0]
+
+    return None
+
+
+def create_conversation(user_id, title="New Chat"):
+    if user_id is None:
+        raise ValueError("user_id is required")
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "INSERT INTO conversations (title, user_id) VALUES (?, ?)",
+        (title, user_id)
     )
 
     conversation_id = cursor.lastrowid
@@ -75,12 +153,21 @@ def create_conversation(title="New Chat"):
     return conversation_id
 
 
-def get_latest_conversation():
+def get_latest_conversation(user_id):
+    if user_id is None:
+        raise ValueError("user_id is required")
+
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
 
     cursor.execute(
-        "SELECT id FROM conversations ORDER BY id DESC LIMIT 1"
+        """
+        SELECT id FROM conversations
+        WHERE user_id = ?
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (user_id,)
     )
 
     row = cursor.fetchone()
@@ -90,7 +177,7 @@ def get_latest_conversation():
     if row:
         return row[0]
 
-    return create_conversation()
+    return create_conversation(user_id)
 
 
 def save_message(conversation_id, role, message):
@@ -143,16 +230,19 @@ def clear_chat(conversation_id):
     conn.close()
 
 
-def get_all_conversations():
+def get_all_conversations(user_id):
+    if user_id is None:
+        raise ValueError("user_id is required")
+
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
 
     cursor.execute("""
     SELECT id, title
     FROM conversations
-    WHERE title != 'New Chat'
+    WHERE user_id = ? AND title != 'New Chat'
     ORDER BY id DESC
-""")
+""", (user_id,))
 
     data = cursor.fetchall()
 
@@ -193,6 +283,46 @@ def get_conversation_title(conversation_id):
         return row[0]
 
     return None
+
+
+def get_conversation_user_id(conversation_id):
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT user_id FROM conversations WHERE id = ?",
+        (conversation_id,)
+    )
+
+    row = cursor.fetchone()
+    conn.close()
+
+    if row:
+        return row[0]
+
+    return None
+
+
+def conversation_belongs_to_user(conversation_id, user_id):
+    if conversation_id is None or user_id is None:
+        return False
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        SELECT 1 FROM conversations
+        WHERE id = ? AND user_id = ?
+        LIMIT 1
+        """,
+        (conversation_id, user_id)
+    )
+
+    row = cursor.fetchone()
+    conn.close()
+
+    return row is not None
 
 
 # ==========================================================
@@ -332,7 +462,74 @@ def get_all_users():
     return [dict(row) for row in rows]
 
 
+def count_admins():
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT COUNT(*) FROM users WHERE role = ?",
+        ("admin",)
+    )
+
+    count = cursor.fetchone()[0]
+    conn.close()
+
+    return count
+
+
+def get_user_role(user_id):
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT role FROM users WHERE id = ?",
+        (user_id,)
+    )
+
+    row = cursor.fetchone()
+    conn.close()
+
+    if row:
+        return row[0]
+
+    return None
+
+
+def delete_user_conversations(user_id):
+
+    if user_id is None:
+        raise ValueError("user_id is required")
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        DELETE FROM chats
+        WHERE conversation_id IN (
+            SELECT id FROM conversations WHERE user_id = ?
+        )
+        """,
+        (user_id,)
+    )
+
+    cursor.execute(
+        "DELETE FROM conversations WHERE user_id = ?",
+        (user_id,)
+    )
+
+    conn.commit()
+    conn.close()
+
+
 def delete_user(user_id):
+
+    if user_id is None:
+        raise ValueError("user_id is required")
+
+    delete_user_conversations(user_id)
 
     conn = sqlite3.connect(DATABASE)
 
@@ -396,7 +593,33 @@ def create_default_admin():
 
         return
 
-    password_hash = generate_password_hash("admin123")
+    conn.close()
+
+    admin_email = os.getenv("ADMIN_EMAIL", "").strip().lower()
+    admin_password = os.getenv("ADMIN_PASSWORD", "")
+
+    if not admin_email or not admin_password:
+
+        print(
+            "WARNING: ADMIN_EMAIL / ADMIN_PASSWORD not set — "
+            "skipping default admin creation"
+        )
+
+        return
+
+    if user_exists(admin_email):
+
+        print(
+            "WARNING: ADMIN_EMAIL already exists — "
+            "skipping default admin creation"
+        )
+
+        return
+
+    password_hash = generate_password_hash(admin_password)
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
 
     cursor.execute(
         """
@@ -406,7 +629,7 @@ def create_default_admin():
         """,
         (
             "Administrator",
-            "admin@ai.com",
+            admin_email,
             password_hash,
             "admin"
         )
@@ -415,3 +638,5 @@ def create_default_admin():
     conn.commit()
 
     conn.close()
+
+    print(f"Default admin created: {admin_email}")

@@ -36,7 +36,8 @@ from database import (
     user_exists,
     create_user,
     login_user,
-    get_user
+    get_user,
+    conversation_belongs_to_user
 )
 
 from services.internet import internet_search
@@ -50,7 +51,15 @@ CLOUDFLARE_VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 
 app = Flask(__name__)
 
-app.secret_key = "AI_WEBSITE_SECRET_KEY"
+_secret_key = os.getenv("SECRET_KEY") or os.getenv("FLASK_SECRET_KEY")
+
+if not _secret_key:
+
+    raise RuntimeError(
+        "SECRET_KEY (or FLASK_SECRET_KEY) must be set in the environment"
+    )
+
+app.secret_key = _secret_key
 
 init_db()
 
@@ -93,8 +102,13 @@ key = os.getenv("OPENROUTER_API_KEY")
 NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 
 
-MODEL_NAME = "deepseek/deepseek-chat-v3"
-TEXT_MODEL = "deepseek/deepseek-chat-v3"
+MODEL_NAME = os.getenv(
+    "TEXT_MODEL",
+    "google/gemma-4-26b-a4b-it:free"
+)
+TEXT_MODEL = MODEL_NAME
+
+MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "512"))
 
 VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct"
 
@@ -340,26 +354,69 @@ def needs_internet(message: str):
 
 
 # ==========================================================
-# CHAT MEMORY
+# AUTH / CHAT HELPERS
 # ==========================================================
 
-current_conversation_id = get_latest_conversation()
+def require_login():
 
-chat_history = [
+    user_id = session.get("user_id")
 
-    SYSTEM_PROMPT.copy()
+    if not user_id:
 
-]
+        return None, (jsonify({"error": "Unauthorized"}), 401)
 
-for role, text in load_messages(current_conversation_id):
+    return user_id, None
 
-    chat_history.append({
 
-        "role": role,
+def require_conversation_access(conversation_id, user_id):
 
-        "content": text
+    if not conversation_belongs_to_user(conversation_id, user_id):
 
-    })
+        return (jsonify({"error": "Forbidden"}), 403)
+
+    return None
+
+
+def build_chat_messages(conversation_id):
+
+    messages = [SYSTEM_PROMPT.copy()]
+
+    for role, text in load_messages(conversation_id):
+
+        messages.append({
+
+            "role": role,
+
+            "content": text
+
+        })
+
+    non_system = [
+
+        m
+        for m in messages
+        if m["role"] != "system"
+    ]
+
+    return [SYSTEM_PROMPT.copy()] + non_system[-10:]
+
+
+def get_session_conversation_id(user_id):
+
+    conversation_id = session.get("conversation_id")
+
+    if (
+        conversation_id
+        and conversation_belongs_to_user(conversation_id, user_id)
+    ):
+
+        return conversation_id
+
+    conversation_id = get_latest_conversation(user_id)
+
+    session["conversation_id"] = conversation_id
+
+    return conversation_id
 
 
 # ==========================================================
@@ -407,6 +464,8 @@ def login():
     session["user_id"] = user["id"]
 
     session["role"] = user["role"]
+
+    session["conversation_id"] = get_latest_conversation(user["id"])
 
     if user["role"] == "admin":
 
@@ -526,16 +585,13 @@ def home():
 @app.route("/new_chat", methods=["POST"])
 def new_chat():
 
-    global current_conversation_id
-    global chat_history
+    user_id, auth_error = require_login()
 
-    current_conversation_id = create_conversation()
+    if auth_error:
 
-    chat_history = [
+        return auth_error
 
-        SYSTEM_PROMPT.copy()
-
-    ]
+    session["conversation_id"] = create_conversation(user_id)
 
     return jsonify({
 
@@ -551,7 +607,13 @@ def new_chat():
 @app.route("/conversations")
 def conversations():
 
-    data = get_all_conversations()
+    user_id, auth_error = require_login()
+
+    if auth_error:
+
+        return auth_error
+
+    data = get_all_conversations(user_id)
 
     result = []
 
@@ -575,34 +637,28 @@ def conversations():
 @app.route("/conversation/<int:conversation_id>")
 def conversation(conversation_id):
 
-    global current_conversation_id
-    global chat_history
+    user_id, auth_error = require_login()
 
-    current_conversation_id = conversation_id
+    if auth_error:
 
-    chat_history = [
+        return auth_error
 
-        SYSTEM_PROMPT.copy()
+    access_error = require_conversation_access(
+        conversation_id,
+        user_id
+    )
 
-    ]
+    if access_error:
+
+        return access_error
+
+    session["conversation_id"] = conversation_id
 
     messages = load_messages(conversation_id)
 
     result = []
 
     for role, text in messages:
-
-        chat_history.append({
-
-            "role": role,
-
-            "content": text
-
-        })
-        chat_history = [SYSTEM_PROMPT.copy()] + [
-    m for m in chat_history
-    if m["role"] != "system"
-]
 
         result.append({
 
@@ -889,10 +945,32 @@ def ask():
     print("ASK ROUTE VERSION = V2 OPENROUTER")
     print("===== NEW ASK ROUTE RUNNING =====")
 
-    global current_conversation_id
-    global chat_history
-
     try:
+
+        user_id, auth_error = require_login()
+
+        if auth_error:
+
+            return auth_error
+
+        session_conversation_id = session.get("conversation_id")
+
+        if session_conversation_id:
+
+            access_error = require_conversation_access(
+                session_conversation_id,
+                user_id
+            )
+
+            if access_error:
+
+                return access_error
+
+            conversation_id = session_conversation_id
+
+        else:
+
+            conversation_id = get_session_conversation_id(user_id)
 
         message = request.form.get(
             "message",
@@ -977,17 +1055,9 @@ User Question:
 
         if image is None:
 
-            chat_history.append({
-
-                "role": "user",
-
-                "content": prompt
-
-            })
-
             save_message(
 
-                current_conversation_id,
+                conversation_id,
 
                 "user",
 
@@ -996,45 +1066,37 @@ User Question:
             )
 
             if get_conversation_title(
-                current_conversation_id
+                conversation_id
             ) == "New Chat":
 
                 update_conversation_title(
 
-                    current_conversation_id,
+                    conversation_id,
 
                     message[:40]
 
                 )
 
-                        # ==================================================
-            # KEEP SYSTEM PROMPT ALWAYS
-            # ==================================================
+            messages = build_chat_messages(conversation_id)
 
-            messages = [
-                SYSTEM_PROMPT.copy()
-            ] + [
-                m
-                for m in chat_history
-                if m["role"] != "system"
-            ][-10:]
+            if (
+                messages
+                and messages[-1]["role"] == "user"
+            ):
+
+                messages[-1]["content"] = prompt
 
             response = client.chat.completions.create(
-                model=TEXT_MODEL,
-                messages=messages,
-                temperature=0.3,
-                max_tokens=1024
-            )
+    model=TEXT_MODEL,
+    messages=messages,
+    temperature=0.3,
+    max_tokens=MAX_TOKENS
+)
 
             reply = response.choices[0].message.content
 
-            chat_history.append({
-                "role": "assistant",
-                "content": reply
-            })
-
             save_message(
-                current_conversation_id,
+                conversation_id,
                 "assistant",
                 reply
             )
@@ -1168,24 +1230,14 @@ User Question:
                         "Please image dobara try karo."
                     )
 
-            chat_history.append({
-                "role": "user",
-                "content": message
-            })
-
             save_message(
-                current_conversation_id,
+                conversation_id,
                 "user",
                 message
             )
 
-            chat_history.append({
-                "role": "assistant",
-                "content": reply
-            })
-
             save_message(
-                current_conversation_id,
+                conversation_id,
                 "assistant",
                 reply
             )
@@ -1209,6 +1261,12 @@ User Question:
 def rename_chat():
 
     try:
+
+        user_id, auth_error = require_login()
+
+        if auth_error:
+
+            return auth_error
 
         data = request.get_json()
 
@@ -1245,6 +1303,15 @@ def rename_chat():
                 "error": "Title cannot be empty."
 
             }), 400
+
+        access_error = require_conversation_access(
+            conversation_id,
+            user_id
+        )
+
+        if access_error:
+
+            return access_error
 
         rename_conversation(
 

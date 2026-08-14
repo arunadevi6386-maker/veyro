@@ -9,3 +9,8 @@ venv/
 .venv/
 
 .vscode/
+# Local Phase 1 database backup
+chat_history.db.backup-phase1
+
+# Cursor local project configuration
+.cursor/
