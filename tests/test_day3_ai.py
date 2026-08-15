@@ -1,0 +1,89 @@
+import unittest
+from unittest.mock import MagicMock, patch
+
+from services import ai
+from services.ai import (
+    MODEL_REGISTRY,
+    complete_text,
+    complete_vision,
+    get_active_ai_config,
+    provider_capabilities,
+)
+
+
+class Day3AIRouterTests(unittest.TestCase):
+
+    def test_active_config_has_no_secret_keys(self):
+        config = get_active_ai_config()
+        joined = " ".join(str(v) for v in config.values())
+        self.assertNotIn("GOCSPX-", joined)
+        self.assertNotIn("sk-", joined)
+        self.assertEqual(config["text_provider"], "openrouter")
+        self.assertEqual(config["vision_primary_provider"], "nvidia")
+        self.assertEqual(config["vision_fallback_provider"], "cloudflare")
+        self.assertEqual(config["text_model"], ai.TEXT_MODEL)
+
+    def test_registry_keeps_current_models(self):
+        self.assertEqual(
+            MODEL_REGISTRY["text"]["model"],
+            "google/gemma-4-26b-a4b-it:free",
+        )
+        self.assertEqual(
+            MODEL_REGISTRY["vision_primary"]["model"],
+            "meta/llama-3.2-90b-vision-instruct",
+        )
+        self.assertEqual(
+            MODEL_REGISTRY["vision_fallback"]["model"],
+            "@cf/meta/llama-4-scout-17b-16e-instruct",
+        )
+
+    def test_capability_detection_is_boolean_flags(self):
+        caps = provider_capabilities()
+        self.assertIn("openrouter", caps)
+        self.assertIn("nvidia", caps)
+        self.assertIn("cloudflare", caps)
+        self.assertIsInstance(caps["openrouter"]["configured"], bool)
+
+    @patch("services.ai.openrouter_client.chat.completions.create")
+    def test_complete_text_uses_openrouter_text_model(self, mock_create):
+        mock_create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="hello"))]
+        )
+        messages = [{"role": "user", "content": "hi"}]
+        reply = complete_text(messages, temperature=0.3, max_tokens=512)
+        self.assertEqual(reply, "hello")
+        kwargs = mock_create.call_args.kwargs
+        self.assertEqual(kwargs["model"], ai.TEXT_MODEL)
+        self.assertEqual(kwargs["messages"], messages)
+        self.assertEqual(kwargs["temperature"], 0.3)
+        self.assertEqual(kwargs["max_tokens"], 512)
+
+    @patch("services.ai.nvidia_vision", return_value="nvidia-ok")
+    @patch("services.ai.cloudflare_vision")
+    def test_complete_vision_uses_nvidia_first(self, mock_cf, mock_nv):
+        reply = complete_vision("what is this", "abc", "image/jpeg")
+        self.assertEqual(reply, "nvidia-ok")
+        mock_nv.assert_called_once()
+        mock_cf.assert_not_called()
+
+    @patch("services.ai.nvidia_vision", side_effect=RuntimeError("nvidia down"))
+    @patch("services.ai.cloudflare_vision", return_value="cf-ok")
+    def test_complete_vision_falls_back_to_cloudflare(self, mock_cf, mock_nv):
+        reply = complete_vision(
+            "what is this",
+            "abc",
+            "image/png",
+            fallback_mime_type="image/jpeg",
+        )
+        self.assertEqual(reply, "cf-ok")
+        mock_cf.assert_called_once_with("what is this", "abc", "image/jpeg")
+
+    @patch("services.ai.nvidia_vision", side_effect=RuntimeError("nvidia down"))
+    @patch("services.ai.cloudflare_vision", side_effect=RuntimeError("cf down"))
+    def test_complete_vision_raises_when_both_fail(self, mock_cf, mock_nv):
+        with self.assertRaises(RuntimeError):
+            complete_vision("what is this", "abc", "image/jpeg")
+
+
+if __name__ == "__main__":
+    unittest.main()

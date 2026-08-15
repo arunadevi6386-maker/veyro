@@ -8,9 +8,16 @@ from flask import (
 )
 
 from dotenv import load_dotenv
-from openai import OpenAI
 from google import genai
 from google.genai import types
+
+from services.ai import (
+    MAX_TOKENS,
+    complete_text,
+    complete_vision,
+    log_active_ai_config,
+    openrouter_client as client,
+)
 
 import os
 import base64
@@ -50,10 +57,6 @@ from services.internet import internet_search
 from services.admin import admin
 
 load_dotenv()
-CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
-CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
-
-CLOUDFLARE_VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 
 app = Flask(__name__)
 
@@ -85,16 +88,10 @@ create_default_admin()
 
 app.register_blueprint(admin)
 
-client = OpenAI(
-
-    base_url="https://openrouter.ai/api/v1",
-
-    api_key=os.getenv("OPENROUTER_API_KEY")
-
-)
 gemini_client = genai.Client(
     api_key=os.getenv("GEMINI_API_KEY")
 )
+log_active_ai_config()
 print("===== AVAILABLE OPENROUTER MODELS =====")
 
 try:
@@ -116,19 +113,6 @@ except Exception as e:
     print("MODEL LIST ERROR:", e)
 
 print("===================================")
-key = os.getenv("OPENROUTER_API_KEY")
-NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
-
-
-MODEL_NAME = os.getenv(
-    "TEXT_MODEL",
-    "google/gemma-4-26b-a4b-it:free"
-)
-TEXT_MODEL = MODEL_NAME
-
-MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "512"))
-
-VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct"
 
 SYSTEM_PROMPT = {
     "role": "system",
@@ -915,233 +899,6 @@ def read_document(file):
         return text
 
     return ""
-def cloudflare_vision(prompt, image_base64, mime_type):
-
-    url = (
-        f"https://api.cloudflare.com/client/v4/accounts/"
-        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_VISION_MODEL}"
-    )
-
-    headers = {
-        "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
-        "Content-Type": "application/json"
-    }
-
-    payload = {
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-    "type": "text",
-    "text": f"""
-User question:
-{prompt}
-
-Instructions:
-- Answer only in the same language as the user's question.
-- If the user asks in Hindi, answer only in Hindi.
-- Analyze the image carefully.
-- Read any visible text exactly.
-- If you are unsure, say you are unsure instead of guessing.
-"""
-},
-                    {
-                        "type": "image",
-                        "source": {
-                            "type": "base64",
-                            "media_type": mime_type,
-                            "data": image_base64
-                        }
-                    }
-                ]
-            }
-        ]
-    }
-
-    response = requests.post(
-        url,
-        headers=headers,
-        json=payload,
-        timeout=120
-    )
-
-    print("STATUS CODE:", response.status_code)
-    print("========== CLOUDFLARE VISION RESPONSE ==========")
-    print(response.text)
-    print("=================================================")
-
-    response.raise_for_status()
-
-    result = response.json()
-
-    vision_reply = (
-        result
-        .get("result", {})
-        .get("response", "")
-    )
-
-    if not vision_reply:
-
-        raise ValueError(
-            "Cloudflare Vision returned an empty response."
-        )
-
-    import re
-
-    is_hindi = bool(re.search(r'[\u0900-\u097F]', prompt))
-
-    if is_hindi:
-        translate_response = client.chat.completions.create(
-            model=TEXT_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Translate the following text into natural Hindi. "
-                        "Do not add, remove, or change any information."
-                    )
-                },
-                {
-                    "role": "user",
-                    "content": vision_reply
-                }
-            ],
-            temperature=0
-        )
-
-        return translate_response.choices[0].message.content
-
-    return vision_reply
-
-
-# =====================================
-# NVIDIA VISION
-# =====================================
-def nvidia_vision(prompt, image_base64, mime_type):
-
-
-
-
-    print("######## NVIDIA FUNCTION ENTERED ########")
-
-    url = "https://integrate.api.nvidia.com/v1/chat/completions"
-
-    headers = {
-        "Authorization": f"Bearer {NVIDIA_API_KEY}",
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-    }
-
-    payload = {
-        "model": "meta/llama-3.2-90b-vision-instruct",
-        "messages": [
-            {
-    "role": "system",
-    "content": (
-    "You are an advanced vision AI assistant. "
-    "Understand both the user's question and the uploaded image. "
-    "If the user asks about the image, answer normally. "
-    "If the user asks to read text, perform OCR accurately. "
-    "If the user asks about objects, logos, products or designs, explain them and their uses. "
-    "Never invent information. "
-    "Reply in the same language as the user's question."
-)
-},
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": (
-    f"User question: {prompt}\n\n"
-    "Answer the user's question about the image.\n"
-    "If the user asks what the image is, explain it.\n"
-    "If the user asks for its uses, explain its uses.\n"
-    "If the user asks about the purpose or uses of an object, logo, product or design, answer that question directly.\n"
-    "Do not only describe the image.\n"
-    "Give practical uses as bullet points whenever the user asks for uses.\n"
-    "If the user asks to read text, extract the text exactly.\n"
-    "If the image contains code, documents or screenshots, perform OCR accurately.\n"
-    "Do not make assumptions beyond what is visible in the image.\n"
-    "If any text is a placeholder (such as 'xyz', 'sample', or 'lorem ipsum'), clearly mention that it is placeholder text.\n"
-    "Only infer information that is directly supported by the image.\n"
-    "Do not invent information.\n"
-    "Reply only in the same language as the user's question."
-)
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime_type};base64,{image_base64}"
-                        }
-                    }
-                ]
-            }
-        ],
-        "max_tokens": 2048,
-        "temperature": 0.2,
-        "top_p": 0.8,
-        "stream": False
-    }
-
-    print("========== PAYLOAD ==========")
-    print(payload)
-    print("=============================")
-
-    response = requests.post(
-        url,
-        headers=headers,
-        json=payload,
-        timeout=20
-    )
-
-    print("STATUS CODE:", response.status_code)
-    print("RAW RESPONSE:")
-    print(response.text)
-
-    print("STATUS CODE:", response.status_code)
-    print("========== NVIDIA RESPONSE ==========")
-    print(response.text)
-    print("=====================================")
-
-    response.raise_for_status()
-
-    result = response.json()
-
-    vision_reply = result["choices"][0]["message"]["content"]
-
-    import re
-
-    is_hindi = bool(re.search(r'[\u0900-\u097F]', prompt))
-
-    if is_hindi:
-
-        translate_response = client.chat.completions.create(
-
-            model=TEXT_MODEL,
-
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Translate the following text into natural Hindi. "
-                        "Do not add, remove, or change any information."
-                    )
-                },
-                {
-                    "role": "user",
-                    "content": vision_reply
-                }
-            ],
-
-            temperature=0
-
-        )
-
-        return translate_response.choices[0].message.content
-
-    return vision_reply
 
 
 # =====================================
@@ -1295,14 +1052,11 @@ User Question:
 
                 messages[-1]["content"] = prompt
 
-            response = client.chat.completions.create(
-    model=TEXT_MODEL,
-    messages=messages,
-    temperature=0.3,
-    max_tokens=MAX_TOKENS
-)
-
-            reply = response.choices[0].message.content
+            reply = complete_text(
+                messages,
+                temperature=0.3,
+                max_tokens=MAX_TOKENS
+            )
 
             save_message(
                 conversation_id,
@@ -1360,84 +1114,36 @@ User Question:
 
             try:
 
-                reply = nvidia_vision(
+                reply = complete_vision(
                     prompt=(
                         message
                         if message
                         else "Describe this image."
                     ),
                     image_base64=image_base64,
-                    mime_type=image.mimetype
+                    mime_type=image.mimetype,
+                    fallback_mime_type=image_mime_type
                 )
 
-            except Exception as vision_error:
+            except Exception as cloudflare_error:
 
                 print(
-                    "========== NVIDIA VISION FAILED =========="
+                    "========== CLOUDFLARE VISION FAILED =========="
                 )
 
                 print(
                     "ERROR TYPE:",
-                    type(vision_error)
+                    type(cloudflare_error).__name__
                 )
 
                 print(
-                    "ERROR:",
-                    repr(vision_error)
+                    "=============================================="
                 )
 
-                print(
-                    "=========================================="
+                reply = (
+                    "Image process nahi ho paayi. "
+                    "Please image dobara try karo."
                 )
-
-                # ==========================================
-                # CLOUDFLARE VISION FALLBACK
-                # ==========================================
-
-                try:
-
-                    print(
-                        "######## TRYING CLOUDFLARE VISION ########"
-                    )
-
-                    reply = cloudflare_vision(
-                        prompt=(
-                            message
-                            if message
-                            else "Describe this image."
-                        ),
-                        image_base64=image_base64,
-                        mime_type=image_mime_type
-                    )
-
-                    print(
-                        "######## CLOUDFLARE VISION SUCCESS ########"
-                    )
-
-                except Exception as cloudflare_error:
-
-                    print(
-                        "========== CLOUDFLARE VISION FAILED =========="
-                    )
-
-                    print(
-                        "ERROR TYPE:",
-                        type(cloudflare_error)
-                    )
-
-                    print(
-                        "ERROR:",
-                        repr(cloudflare_error)
-                    )
-
-                    print(
-                        "=============================================="
-                    )
-
-                    reply = (
-                        "Image process nahi ho paayi. "
-                        "Please image dobara try karo."
-                    )
 
             save_message(
                 conversation_id,
