@@ -919,24 +919,7 @@ def ask():
 
             return auth_error
 
-        session_conversation_id = session.get("conversation_id")
-
-        if session_conversation_id:
-
-            access_error = require_conversation_access(
-                session_conversation_id,
-                user_id
-            )
-
-            if access_error:
-
-                return access_error
-
-            conversation_id = session_conversation_id
-
-        else:
-
-            conversation_id = get_session_conversation_id(user_id)
+        conversation_id = get_session_conversation_id(user_id)
 
         message = request.form.get(
             "message",
