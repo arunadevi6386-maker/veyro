@@ -17,6 +17,8 @@ import base64
 import requests
 import traceback
 import io
+import secrets
+from urllib.parse import urlencode
 from PIL import Image
 
 from pypdf import PdfReader
@@ -37,7 +39,11 @@ from database import (
     create_user,
     login_user,
     get_user,
-    conversation_belongs_to_user
+    conversation_belongs_to_user,
+    get_user_by_email,
+    get_user_by_google_sub,
+    create_google_user,
+    link_google_sub
 )
 
 from services.internet import internet_search
@@ -60,6 +66,18 @@ if not _secret_key:
     )
 
 app.secret_key = _secret_key
+
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+if os.getenv("RENDER"):
+    app.config["SESSION_COOKIE_SECURE"] = True
+
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
+GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
 init_db()
 
@@ -419,6 +437,64 @@ def get_session_conversation_id(user_id):
     return conversation_id
 
 
+def establish_user_session(user):
+
+    session.clear()
+    session["user_id"] = user["id"]
+    session["role"] = user["role"]
+    session["conversation_id"] = get_latest_conversation(user["id"])
+
+
+def google_oauth_configured():
+
+    return bool(
+        GOOGLE_CLIENT_ID
+        and GOOGLE_CLIENT_SECRET
+        and GOOGLE_REDIRECT_URI
+    )
+
+
+def redirect_google_login_error(code):
+
+    return redirect("/login?error=" + code)
+
+
+def resolve_google_account(google_sub, email, name):
+
+    existing_by_sub = get_user_by_google_sub(google_sub)
+
+    if existing_by_sub:
+        return existing_by_sub, None
+
+    existing_by_email = get_user_by_email(email)
+
+    if existing_by_email:
+
+        existing_sub = existing_by_email.get("google_sub")
+
+        if existing_sub and existing_sub != google_sub:
+            return None, "google_account"
+
+        if not existing_sub:
+            linked = link_google_sub(
+                existing_by_email["id"],
+                google_sub
+            )
+            return linked, None
+
+        return existing_by_email, None
+
+    username = (name or "").strip() or email.split("@")[0]
+
+    created = create_google_user(
+        username[:80],
+        email,
+        google_sub
+    )
+
+    return created, None
+
+
 # ==========================================================
 # LOGIN PAGE
 # ==========================================================
@@ -461,11 +537,7 @@ def login():
 
         })
 
-    session["user_id"] = user["id"]
-
-    session["role"] = user["role"]
-
-    session["conversation_id"] = get_latest_conversation(user["id"])
+    establish_user_session(user)
 
     if user["role"] == "admin":
 
@@ -565,6 +637,143 @@ def logout():
     session.clear()
 
     return redirect("/login")
+
+
+# ==========================================================
+# GOOGLE OAUTH
+# ==========================================================
+
+@app.route("/auth/google")
+def google_login_start():
+
+    if not google_oauth_configured():
+
+        print("GOOGLE OAUTH: missing GOOGLE_CLIENT_ID / SECRET / REDIRECT_URI")
+        return redirect_google_login_error("google_unavailable")
+
+    state = secrets.token_urlsafe(32)
+    session["oauth_state"] = state
+
+    params = {
+        "client_id": GOOGLE_CLIENT_ID,
+        "redirect_uri": GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+
+    return redirect(
+        GOOGLE_AUTH_ENDPOINT + "?" + urlencode(params)
+    )
+
+
+@app.route("/auth/google/callback")
+def google_login_callback():
+
+    if request.args.get("error"):
+
+        session.pop("oauth_state", None)
+        return redirect_google_login_error("google_cancelled")
+
+    if not google_oauth_configured():
+
+        session.pop("oauth_state", None)
+        return redirect_google_login_error("google_unavailable")
+
+    code = request.args.get("code")
+    state = request.args.get("state")
+    expected_state = session.pop("oauth_state", None)
+
+    if not code or not state or not expected_state or state != expected_state:
+
+        print("GOOGLE OAUTH: invalid callback state or missing code")
+        return redirect_google_login_error("google_failed")
+
+    try:
+
+        token_response = requests.post(
+            GOOGLE_TOKEN_ENDPOINT,
+            data={
+                "code": code,
+                "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET,
+                "redirect_uri": GOOGLE_REDIRECT_URI,
+                "grant_type": "authorization_code",
+            },
+            timeout=15,
+        )
+
+        if token_response.status_code != 200:
+
+            print(
+                "GOOGLE OAUTH: token exchange failed",
+                token_response.status_code
+            )
+            return redirect_google_login_error("google_failed")
+
+        token_data = token_response.json()
+        id_token_jwt = token_data.get("id_token")
+
+        if not id_token_jwt:
+
+            print("GOOGLE OAUTH: id_token missing from token response")
+            return redirect_google_login_error("google_failed")
+
+        from google.oauth2 import id_token as google_id_token
+        from google.auth.transport import requests as google_auth_requests
+
+        idinfo = google_id_token.verify_oauth2_token(
+            id_token_jwt,
+            google_auth_requests.Request(),
+            GOOGLE_CLIENT_ID,
+            clock_skew_in_seconds=10,
+        )
+
+        google_sub = idinfo.get("sub")
+        email = (idinfo.get("email") or "").strip().lower()
+        email_verified = idinfo.get("email_verified") is True
+        name = idinfo.get("name") or ""
+
+        if not google_sub or not email or not email_verified:
+
+            print("GOOGLE OAUTH: missing verified email or subject")
+            return redirect_google_login_error("google_email")
+
+        user, account_error = resolve_google_account(
+            google_sub,
+            email,
+            name
+        )
+
+        if account_error:
+
+            return redirect_google_login_error(account_error)
+
+        if user is None:
+
+            print("GOOGLE OAUTH: account resolve returned no user")
+            return redirect_google_login_error("google_failed")
+
+        establish_user_session(user)
+
+        if user.get("role") == "admin":
+            return redirect("/admin")
+
+        return redirect("/")
+
+    except Exception:
+
+        print("GOOGLE OAUTH: callback failed")
+        traceback.print_exc()
+        session.pop("oauth_state", None)
+        session.pop("user_id", None)
+        session.pop("role", None)
+        session.pop("conversation_id", None)
+        return redirect_google_login_error("google_failed")
+
+
 # ==========================================================
 # HOME
 # ==========================================================

@@ -117,6 +117,10 @@ if (mobileMenuBtn && sidebar) {
 
             sidebar.classList.add("mobile-open");
 
+            if (input) {
+                input.blur();
+            }
+
             if (sidebarOverlay) {
                 sidebarOverlay.classList.add("active");
             }
@@ -297,6 +301,38 @@ if (attachCamera && cameraInput) {
     };
 
 }
+function showImagePreview(file) {
+
+    if (!file || !previewImg || !imagePreview) {
+        return;
+    }
+
+    previewImg.src = URL.createObjectURL(file);
+
+    imagePreview.style.display = "flex";
+
+}
+
+function clearImageInputs() {
+
+    if (imageInput) {
+        imageInput.value = "";
+    }
+
+    if (cameraInput) {
+        cameraInput.value = "";
+    }
+
+    if (imagePreview) {
+        imagePreview.style.display = "none";
+    }
+
+    if (previewImg) {
+        previewImg.src = "";
+    }
+
+}
+
 // ======================================================
 // IMAGE PREVIEW
 // ======================================================
@@ -309,9 +345,29 @@ if (imageInput) {
 
         if (!file) return;
 
-        previewImg.src = URL.createObjectURL(file);
+        if (cameraInput) {
+            cameraInput.value = "";
+        }
 
-        imagePreview.style.display = "flex";
+        showImagePreview(file);
+
+    };
+
+}
+
+if (cameraInput) {
+
+    cameraInput.onchange = function () {
+
+        const file = cameraInput.files[0];
+
+        if (!file) return;
+
+        if (imageInput) {
+            imageInput.value = "";
+        }
+
+        showImagePreview(file);
 
     };
 
@@ -321,11 +377,7 @@ if (removeImage) {
 
     removeImage.onclick = function () {
 
-        imageInput.value = "";
-
-        previewImg.src = "";
-
-        imagePreview.style.display = "none";
+        clearImageInputs();
 
     };
 
@@ -427,15 +479,26 @@ message.appendChild(bubble);
 // SHOW IMAGE IN CHAT
 // ======================================================
 
-if (type === "user" && imageInput.files.length > 0) {
+if (type === "user") {
 
-    const img = document.createElement("img");
+    const imageFile =
+        (imageInput && imageInput.files.length)
+            ? imageInput.files[0]
+            : (cameraInput && cameraInput.files.length)
+                ? cameraInput.files[0]
+                : null;
 
-    img.src = URL.createObjectURL(imageInput.files[0]);
+    if (imageFile) {
 
-    img.className = "chat-image";
+        const img = document.createElement("img");
 
-    bubble.appendChild(img);
+        img.src = URL.createObjectURL(imageFile);
+
+        img.className = "chat-image";
+
+        bubble.appendChild(img);
+
+    }
 
 }
 
@@ -555,17 +618,7 @@ async function sendMessage() {
     input.value = "";
     input.style.height = "28px";
 
-    if (imageInput) {
-        imageInput.value = "";
-    }
-
-    if (imagePreview) {
-        imagePreview.style.display = "none";
-    }
-
-    if (previewImg) {
-        previewImg.src = "";
-    }
+    clearImageInputs();
 
     showTyping();
 
@@ -676,17 +729,66 @@ async function loadConversations() {
             const btn = document.createElement("button");
 
             btn.className = "recent-chat";
+            btn.type = "button";
 
-            btn.innerHTML = `
-    <i class="fa-regular fa-comment"></i>
-    <span>${chatItem.title}</span>
-`;
+            const icon = document.createElement("i");
+            icon.className = "fa-regular fa-comment";
+
+            const title = document.createElement("span");
+            title.textContent = chatItem.title;
+
+            btn.appendChild(icon);
+            btn.appendChild(title);
 
             btn.onclick = () => {
 
-                loadConversation(chatItem.id);
+                openConversation(chatItem.id, btn);
 
             };
+
+            btn.addEventListener("contextmenu", function (e) {
+
+                e.preventDefault();
+                renameChat(chatItem.id);
+
+            });
+
+            let longPressTimer = null;
+            let longPressFired = false;
+
+            btn.addEventListener("touchstart", function () {
+
+                longPressFired = false;
+
+                longPressTimer = setTimeout(function () {
+
+                    longPressFired = true;
+                    renameChat(chatItem.id);
+
+                }, 600);
+
+            }, { passive: true });
+
+            function cancelLongPress() {
+
+                if (longPressTimer) {
+                    clearTimeout(longPressTimer);
+                    longPressTimer = null;
+                }
+
+            }
+
+            btn.addEventListener("touchend", function (e) {
+
+                cancelLongPress();
+
+                if (longPressFired) {
+                    e.preventDefault();
+                }
+
+            });
+
+            btn.addEventListener("touchmove", cancelLongPress);
 
             recentChats.appendChild(btn);
 
@@ -961,42 +1063,66 @@ document.addEventListener("click", function (e) {
     }
 
 });
+function resetMobileViewportHeight() {
+
+    document.documentElement.style.setProperty(
+        "--keyboard-offset",
+        "0px"
+    );
+
+}
+
+function syncMobileViewportHeight() {
+
+    if (window.innerWidth > 768) {
+
+        resetMobileViewportHeight();
+        return;
+
+    }
+
+    const viewport = window.visualViewport;
+
+    if (!viewport) {
+        return;
+    }
+
+    const inset = Math.max(
+        0,
+        window.innerHeight - viewport.height - viewport.offsetTop
+    );
+
+    document.documentElement.style.setProperty(
+        "--keyboard-offset",
+        inset + "px"
+    );
+
+}
+
 if (window.visualViewport) {
 
-    let keyboardWasOpen = false;
+    window.visualViewport.addEventListener(
+        "resize",
+        syncMobileViewportHeight
+    );
 
-    window.visualViewport.addEventListener("resize", () => {
+    window.visualViewport.addEventListener(
+        "scroll",
+        syncMobileViewportHeight
+    );
 
-        if (window.innerWidth > 768) return;
+    syncMobileViewportHeight();
 
-        const viewportHeight =
-            window.visualViewport.height;
+}
 
-        const keyboardOpen =
-            window.innerHeight - viewportHeight > 150;
+window.addEventListener(
+    "orientationchange",
+    syncMobileViewportHeight
+);
 
-        if (keyboardOpen) {
-            keyboardWasOpen = true;
-            return;
-        }
+if (input) {
 
-        if (keyboardWasOpen) {
-
-            keyboardWasOpen = false;
-
-            requestAnimationFrame(() => {
-
-                const composer =
-                    document.querySelector(".bottom");
-
-                if (!composer) return;
-
-                composer.style.bottom = "0px";
-
-            });
-
-        }
-
-    });
+    input.addEventListener("focus", syncMobileViewportHeight);
+    input.addEventListener("blur", syncMobileViewportHeight);
 
 }

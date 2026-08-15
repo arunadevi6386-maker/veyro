@@ -3485,3 +3485,49 @@ textarea{
         pointer-events: auto !important;
     }
 }
+
+/* =====================================================
+   IPHONE KEYBOARD / COMPOSER VIEWPORT SYNC
+===================================================== */
+
+@media (max-width: 768px) {
+
+    html,
+    body,
+    .app {
+        height: 100dvh !important;
+    }
+
+    .bottom,
+    #typing {
+        transform: translateY(calc(-1 * var(--keyboard-offset, 0px))) !important;
+        transition: none !important;
+    }
+
+    .bottom {
+        touch-action: auto !important;
+        -webkit-user-select: auto;
+        user-select: auto;
+    }
+
+    .bottom #message {
+        touch-action: manipulation;
+        -webkit-user-select: text;
+        user-select: text;
+        font-size: 16px !important;
+    }
+
+    .sidebar.mobile-open ~ .main .bottom,
+    .sidebar.mobile-open ~ .main .bottom *,
+    .sidebar.mobile-open ~ .main .typing,
+    .sidebar.mobile-open ~ .main .attach-menu,
+    .sidebar.mobile-open ~ .main .attach-menu *,
+    .sidebar.mobile-open ~ .main .model-menu,
+    .sidebar.mobile-open ~ .main .model-menu * {
+        visibility: hidden !important;
+        opacity: 0 !important;
+        transition: none !important;
+        pointer-events: none !important;
+    }
+
+}

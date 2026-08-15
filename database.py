@@ -65,6 +65,25 @@ def _migrate_conversations_user_id(cursor, conn):
     return migrated
 
 
+def _migrate_users_google_sub(cursor, conn):
+    """Day 2: store verified Google subject ID on users."""
+    if _table_has_column(cursor, "users", "google_sub"):
+        return
+
+    print("MIGRATION: adding users.google_sub column")
+
+    cursor.execute(
+        "ALTER TABLE users ADD COLUMN google_sub TEXT"
+    )
+
+    cursor.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub
+        ON users(google_sub)
+        """
+    )
+
+
 def init_db():
     print("INIT DB CALLED")
 
@@ -111,6 +130,7 @@ def init_db():
     """)
 
     _migrate_conversations_user_id(cursor, conn)
+    _migrate_users_google_sub(cursor, conn)
 
     conn.commit()
     conn.close()
@@ -364,6 +384,103 @@ def create_user(username, email, password):
 
     conn.commit()
     conn.close()
+
+
+def get_user_by_email(email):
+
+    if not email:
+        return None
+
+    conn = sqlite3.connect(DATABASE)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT * FROM users WHERE email = ?",
+        (email,)
+    )
+
+    row = cursor.fetchone()
+    conn.close()
+
+    if row:
+        return dict(row)
+
+    return None
+
+
+def get_user_by_google_sub(google_sub):
+
+    if not google_sub:
+        return None
+
+    conn = sqlite3.connect(DATABASE)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT * FROM users WHERE google_sub = ?",
+        (google_sub,)
+    )
+
+    row = cursor.fetchone()
+    conn.close()
+
+    if row:
+        return dict(row)
+
+    return None
+
+
+def create_google_user(username, email, google_sub):
+
+    if not username or not email or not google_sub:
+        raise ValueError("username, email, and google_sub are required")
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+
+    password_hash = generate_password_hash(os.urandom(32).hex())
+
+    cursor.execute(
+        """
+        INSERT INTO users
+        (username, email, password, google_sub)
+        VALUES (?, ?, ?, ?)
+        """,
+        (username, email, password_hash, google_sub)
+    )
+
+    user_id = cursor.lastrowid
+
+    conn.commit()
+    conn.close()
+
+    return get_user(user_id)
+
+
+def link_google_sub(user_id, google_sub):
+
+    if user_id is None or not google_sub:
+        raise ValueError("user_id and google_sub are required")
+
+    conn = sqlite3.connect(DATABASE)
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        UPDATE users
+        SET google_sub = ?
+        WHERE id = ?
+          AND google_sub IS NULL
+        """,
+        (google_sub, user_id)
+    )
+
+    conn.commit()
+    conn.close()
+
+    return get_user(user_id)
 
 
 def login_user(email, password):

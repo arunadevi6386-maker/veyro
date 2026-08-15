@@ -140,6 +140,31 @@ window.addEventListener("load", function () {
 
     }
 
+    const params = new URLSearchParams(window.location.search);
+    const error = params.get("error");
+
+    if (error) {
+
+        const messages = {
+            google_unavailable:
+                "Google sign-in is not available right now.",
+            google_cancelled:
+                "Google sign-in was cancelled.",
+            google_failed:
+                "Google sign-in failed. Please try again.",
+            google_email:
+                "Google did not provide a verified email address.",
+            google_account:
+                "This email is already linked to a different Google account."
+        };
+
+        alert(
+            messages[error] ||
+            "Google sign-in failed. Please try again."
+        );
+
+    }
+
 });
 
 // ======================================================
@@ -196,9 +221,7 @@ if (googleBtn) {
 
     googleBtn.addEventListener("click", function () {
 
-        alert(
-            "Google Login will be added in a future update."
-        );
+        window.location.href = "/auth/google";
 
     });
 
