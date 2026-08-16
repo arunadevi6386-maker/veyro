@@ -49,6 +49,7 @@ from database import (
     update_conversation_title,
     get_conversation_title,
     rename_conversation,
+    delete_conversation,
     user_exists,
     create_user,
     login_user,
@@ -120,6 +121,7 @@ def handle_unhandled_exception(error):
             "/conversation",
             "/rename_chat",
             "/new_chat",
+            "/delete_chat",
             "/admin/",
         ))
     ):
@@ -703,6 +705,12 @@ def logout():
     session.clear()
 
     return redirect("/login")
+
+
+@app.route("/privacy")
+def privacy_page():
+
+    return render_template("privacy.html")
 
 
 # ==========================================================
@@ -1296,6 +1304,83 @@ def rename_chat():
 
             "error": "Something went wrong. Please try again."
 
+        }), 500
+
+
+# ==========================================================
+# DELETE CHAT
+# ==========================================================
+
+@app.route("/delete_chat", methods=["POST"])
+def delete_chat():
+
+    try:
+
+        user_id, auth_error = require_login()
+
+        if auth_error:
+
+            return auth_error
+
+        limited = enforce_limit("delete_chat_user", user_id)
+        if limited:
+            return limited
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+
+            return jsonify({
+                "success": False,
+                "error": "Invalid request."
+            }), 400
+
+        try:
+            conversation_id = int(data.get("id"))
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "error": "Conversation ID is required."
+            }), 400
+
+        access_error = require_conversation_access(
+            conversation_id,
+            user_id
+        )
+
+        if access_error:
+
+            return access_error
+
+        deleted = delete_conversation(
+            conversation_id,
+            user_id
+        )
+
+        if not deleted:
+
+            return jsonify({
+                "error": "Forbidden"
+            }), 403
+
+        if session.get("conversation_id") == conversation_id:
+
+            session.pop("conversation_id", None)
+            session["conversation_id"] = get_session_conversation_id(
+                user_id
+            )
+
+        return jsonify({
+            "success": True
+        })
+
+    except Exception as delete_error:
+
+        print("DELETE CHAT ERROR:", type(delete_error).__name__)
+
+        return jsonify({
+            "success": False,
+            "error": "Something went wrong. Please try again."
         }), 500
 
 

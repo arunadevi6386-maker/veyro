@@ -273,6 +273,48 @@ def clear_chat(conversation_id):
     conn.close()
 
 
+def delete_conversation(conversation_id, user_id):
+    """Remove one conversation and its messages. Ownership is required."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+
+    try:
+        conversation_id = int(conversation_id)
+        user_id = int(user_id)
+    except (TypeError, ValueError):
+        return False
+
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT id FROM conversations
+            WHERE id = ? AND user_id = ?
+            """,
+            (conversation_id, user_id),
+        )
+        if cursor.fetchone() is None:
+            return False
+
+        cursor.execute(
+            "DELETE FROM chats WHERE conversation_id = ?",
+            (conversation_id,),
+        )
+        cursor.execute(
+            "DELETE FROM conversations WHERE id = ? AND user_id = ?",
+            (conversation_id, user_id),
+        )
+        deleted = cursor.rowcount > 0
+        conn.commit()
+        return deleted
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def get_all_conversations(user_id):
     if user_id is None:
         raise ValueError("user_id is required")

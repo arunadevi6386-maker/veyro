@@ -14,6 +14,7 @@ LIMITS = {
     "register_ip": (5, 3600),
     "new_chat_user": (20, 60),
     "rename_user": (30, 60),
+    "delete_chat_user": (20, 60),
 }
 
 

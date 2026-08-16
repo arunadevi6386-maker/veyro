@@ -888,14 +888,29 @@ async function loadConversations() {
             const title = document.createElement("span");
             title.textContent = chatItem.title;
 
+            const deleteBtn = document.createElement("button");
+            deleteBtn.type = "button";
+            deleteBtn.className = "recent-chat-delete";
+            deleteBtn.setAttribute("aria-label", "Delete chat");
+            deleteBtn.innerHTML = '<i class="fa-regular fa-trash-can"></i>';
+
             btn.appendChild(icon);
             btn.appendChild(title);
+            btn.appendChild(deleteBtn);
 
             btn.onclick = () => {
 
                 openConversation(chatItem.id, btn);
 
             };
+
+            deleteBtn.addEventListener("click", function (e) {
+
+                e.preventDefault();
+                e.stopPropagation();
+                deleteChat(chatItem.id);
+
+            });
 
             btn.addEventListener("contextmenu", function (e) {
 
@@ -1111,6 +1126,62 @@ async function renameChat(id) {
         if (data.success) {
 
             loadConversations();
+
+        }
+
+    }
+
+    catch (err) {
+
+        console.error(err);
+
+    }
+
+}
+
+
+async function deleteChat(id) {
+
+    const confirmed = window.confirm(
+        "Delete this chat? This removes it from your account and cannot be undone."
+    );
+
+    if (!confirmed) return;
+
+    try {
+
+        const res = await fetch("/delete_chat", {
+
+            method: "POST",
+
+            headers: {
+
+                "Content-Type": "application/json"
+
+            },
+
+            body: JSON.stringify({
+
+                id: id
+
+            })
+
+        });
+
+        if (isUnauthorized(res)) {
+            return;
+        }
+
+        if (res.status === 403) {
+            showForbiddenError();
+            return;
+        }
+
+        const data = await res.json();
+
+        if (data.success) {
+
+            location.reload();
 
         }
 

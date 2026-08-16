@@ -360,6 +360,34 @@ textarea{
 
 }
 
+.recent-chat-delete{
+
+    flex-shrink:0;
+
+    width:28px;
+
+    height:28px;
+
+    border:none;
+
+    border-radius:8px;
+
+    background:transparent;
+
+    color:#aaaaaa;
+
+    cursor:pointer;
+
+}
+
+.recent-chat-delete:hover{
+
+    background:#4a3030;
+
+    color:#ffffff;
+
+}
+
 /* =====================================================
    SIDEBAR FOOTER
 ===================================================== */
@@ -369,6 +397,13 @@ textarea{
     border-top:1px solid #303030;
 
     padding:12px;
+
+    display:flex;
+
+    flex-direction:column;
+
+    gap:6px;
+
 }
 
 .profile-btn{
@@ -388,6 +423,17 @@ textarea{
     padding:0 16px;
 
     transition:.2s;
+
+    color:#dddddd;
+
+    text-decoration:none;
+
+    background:transparent;
+
+    border:none;
+
+    cursor:pointer;
+
 }
 
 .profile-btn:hover{

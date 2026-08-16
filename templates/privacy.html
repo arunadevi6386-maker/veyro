@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Privacy notice | AI Website</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='login.css') }}">
+
+</head>
+
+<body>
+
+<div class="login-page privacy-page">
+
+    <div class="right-panel privacy-panel">
+
+        <div class="login-card privacy-card">
+
+            <h2>Privacy and product notice</h2>
+
+            <p>
+                This page explains what this chat app stores and uses.
+                It is a basic product disclosure for users and testers.
+                It is not legal advice and does not claim compliance
+                with any privacy law or jurisdiction.
+            </p>
+
+            <h3>Account</h3>
+            <p>
+                Email/password accounts store a username, email, and a
+                hashed password. Google sign-in stores email, display
+                name, and a Google account identifier. Google passwords
+                are not stored.
+            </p>
+
+            <h3>Chats</h3>
+            <p>
+                Conversation titles and message text are stored in the
+                app database, tied to your account. Other users cannot
+                open, rename, or delete your chats.
+            </p>
+
+            <h3>Files and AI providers</h3>
+            <p>
+                Text you send is used to generate replies. Images and
+                documents you upload are sent to AI providers for that
+                request. Image files are not kept as stored files in
+                the chat database; the message text and the reply are
+                stored. Some questions may also use an internet search
+                provider.
+            </p>
+
+            <h3>Session cookie</h3>
+            <p>
+                A signed session cookie keeps you logged in. It is
+                HttpOnly and SameSite=Lax. On hosted HTTPS it is also
+                marked Secure. The session lasts until you log out or
+                close the browser. There is no separate idle timeout.
+                Logout clears this session.
+            </p>
+
+            <h3>Your controls</h3>
+            <p>
+                You can create, open, and rename your own chats, delete
+                your own chats, and log out. Deleting a chat removes
+                that conversation and its messages from your account.
+                Account removal is not self-serve; it is an admin action.
+            </p>
+
+            <h3>Security</h3>
+            <p>
+                Do not share your password. API keys and provider
+                secrets are not shown in this app.
+            </p>
+
+            <div class="register-link">
+                <a href="/login">Back to login</a>
+                &nbsp;&middot;&nbsp;
+                <a href="/">Chat</a>
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+</body>
+
+</html>

@@ -465,6 +465,69 @@ body{
 
 }
 
+.legal-links{
+
+    margin-top:16px;
+
+    text-align:center;
+
+    font-size:13px;
+
+}
+
+.legal-links a{
+
+    color:#8a8a8a;
+
+    text-decoration:none;
+
+}
+
+.legal-links a:hover{
+
+    text-decoration:underline;
+
+    color:#10A37F;
+
+}
+
+.privacy-page,
+.privacy-panel{
+
+    overflow:auto;
+
+    align-items:flex-start;
+
+}
+
+.privacy-card{
+
+    margin:40px auto;
+
+    max-width:640px;
+
+}
+
+.privacy-card h3{
+
+    margin-top:20px;
+
+    margin-bottom:8px;
+
+    font-size:16px;
+
+}
+
+.privacy-card p{
+
+    color:#c8c8c8;
+
+    font-size:14px;
+
+    line-height:1.6;
+
+}
+
 /* =====================================================
    RESPONSIVE
 ===================================================== */
