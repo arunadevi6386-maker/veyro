@@ -17,8 +17,8 @@ def internet_search(query):
 )
         return response
 
-    except Exception as e:
-        return {"error": str(e)}
+    except Exception:
+        return {"error": "search_unavailable"}
 
 if __name__ == "__main__":
     result = internet_search("Latest AI News")

@@ -1,9 +1,14 @@
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
+.flaskenv
 
 chat.db
 chat_history.db
+*.sqlite
+*.sqlite3
 
 venv/
 .venv/
@@ -14,3 +19,13 @@ chat_history.db.backup-phase1
 
 # Cursor local project configuration
 .cursor/
+
+# Credential / key material that must never be committed
+credentials.json
+client_secret.json
+client_secrets.json
+google-credentials.json
+serviceAccount.json
+*.pem
+*.p12
+*.key

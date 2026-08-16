@@ -19,6 +19,19 @@ admin = Blueprint(
     "admin",
     __name__
 )
+
+
+def _require_admin_api():
+    user_id = session.get("user_id")
+    if not user_id:
+        return None, (jsonify({
+            "error": "Unauthorized"
+        }), 401)
+    if get_user_role(user_id) != "admin":
+        return None, (jsonify({
+            "error": "Forbidden"
+        }), 403)
+    return user_id, None
 # ==========================================================
 # ADMIN PAGE
 # ==========================================================
@@ -26,11 +39,13 @@ admin = Blueprint(
 @admin.route("/admin")
 def admin_dashboard():
 
-    if "user_id" not in session:
+    user_id = session.get("user_id")
+
+    if not user_id:
 
         return redirect("/login")
 
-    if session.get("role") != "admin":
+    if get_user_role(user_id) != "admin":
 
         return redirect("/")
 
@@ -44,17 +59,11 @@ def admin_dashboard():
 @admin.route("/admin/stats")
 def admin_stats():
 
-    if "user_id" not in session:
+    _user_id, auth_error = _require_admin_api()
 
-        return jsonify({
-            "error": "Unauthorized"
-        }), 401
+    if auth_error:
 
-    if session.get("role") != "admin":
-
-        return jsonify({
-            "error": "Forbidden"
-        }), 403
+        return auth_error
 
     stats = get_dashboard_stats()
 
@@ -66,17 +75,11 @@ def admin_stats():
 @admin.route("/admin/users")
 def admin_users():
 
-    if "user_id" not in session:
+    _user_id, auth_error = _require_admin_api()
 
-        return jsonify({
-            "error": "Unauthorized"
-        }), 401
+    if auth_error:
 
-    if session.get("role") != "admin":
-
-        return jsonify({
-            "error": "Forbidden"
-        }), 403
+        return auth_error
 
     users = get_all_users()
 
@@ -90,23 +93,23 @@ def admin_users():
 @admin.route("/admin/delete_user", methods=["POST"])
 def admin_delete_user():
 
-    if "user_id" not in session:
+    admin_id, auth_error = _require_admin_api()
 
-        return jsonify({
-            "success": False,
-            "error": "Unauthorized"
-        }), 401
+    if auth_error:
 
-    if session.get("role") != "admin":
-
+        if auth_error[1] == 401:
+            return jsonify({
+                "success": False,
+                "error": "Unauthorized"
+            }), 401
         return jsonify({
             "success": False,
             "error": "Forbidden"
         }), 403
 
-    data = request.get_json()
+    data = request.get_json(silent=True)
 
-    if not data:
+    if not isinstance(data, dict):
 
         return jsonify({
             "success": False,
@@ -133,7 +136,7 @@ def admin_delete_user():
             "error": "Invalid user ID"
         }), 400
 
-    if user_id == session.get("user_id"):
+    if user_id == admin_id:
 
         return jsonify({
             "success": False,

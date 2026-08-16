@@ -1,13 +1,26 @@
+import os
 import sqlite3
+import time
 from werkzeug.security import generate_password_hash, check_password_hash
 
-DATABASE = "chat_history.db"
-import os
+DATABASE = os.getenv("DATABASE_PATH", "chat_history.db").strip() or "chat_history.db"
 
 print("=" * 50)
-print("DATABASE :", DATABASE)
-print("FULL PATH:", os.path.abspath(DATABASE))
+print("DATABASE: ready")
 print("=" * 50)
+
+
+def connect_db():
+    """Shared SQLite connection: timeout for workers, FK enforcement."""
+    conn = sqlite3.connect(DATABASE, timeout=10)
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def ensure_database_directory():
+    directory = os.path.dirname(os.path.abspath(DATABASE))
+    if directory:
+        os.makedirs(directory, exist_ok=True)
 
 
 def _table_has_column(cursor, table_name, column_name):
@@ -86,9 +99,11 @@ def _migrate_users_google_sub(cursor, conn):
 
 def init_db():
     print("INIT DB CALLED")
+    ensure_database_directory()
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
 
     # Conversations Table
     cursor.execute("""
@@ -132,12 +147,20 @@ def init_db():
     _migrate_conversations_user_id(cursor, conn)
     _migrate_users_google_sub(cursor, conn)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rate_limits (
+            bucket TEXT PRIMARY KEY,
+            window_start INTEGER NOT NULL,
+            hit_count INTEGER NOT NULL
+        )
+    """)
+
     conn.commit()
     conn.close()
 
 
 def get_first_admin_user_id():
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -157,7 +180,7 @@ def create_conversation(user_id, title="New Chat"):
     if user_id is None:
         raise ValueError("user_id is required")
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -177,7 +200,7 @@ def get_latest_conversation(user_id):
     if user_id is None:
         raise ValueError("user_id is required")
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -201,7 +224,7 @@ def get_latest_conversation(user_id):
 
 
 def save_message(conversation_id, role, message):
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -217,7 +240,7 @@ def save_message(conversation_id, role, message):
 
 
 def load_messages(conversation_id):
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -238,7 +261,7 @@ def load_messages(conversation_id):
 
 
 def clear_chat(conversation_id):
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -254,7 +277,7 @@ def get_all_conversations(user_id):
     if user_id is None:
         raise ValueError("user_id is required")
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -271,15 +294,15 @@ def get_all_conversations(user_id):
     return data
 
 
-def update_conversation_title(conversation_id, title):
-    conn = sqlite3.connect(DATABASE)
+def update_conversation_title(conversation_id, title, user_id):
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute("""
         UPDATE conversations
         SET title = ?
-        WHERE id = ?
-    """, (title, conversation_id))
+        WHERE id = ? AND user_id = ?
+    """, (title, conversation_id, user_id))
 
     conn.commit()
     conn.close()
@@ -287,7 +310,7 @@ def update_conversation_title(conversation_id, title):
 
 def get_conversation_title(conversation_id):
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -306,7 +329,7 @@ def get_conversation_title(conversation_id):
 
 
 def get_conversation_user_id(conversation_id):
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -324,10 +347,13 @@ def get_conversation_user_id(conversation_id):
 
 
 def conversation_belongs_to_user(conversation_id, user_id):
-    if conversation_id is None or user_id is None:
+    try:
+        conversation_id = int(conversation_id)
+        user_id = int(user_id)
+    except (TypeError, ValueError):
         return False
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -351,7 +377,7 @@ def conversation_belongs_to_user(conversation_id, user_id):
 
 def user_exists(email):
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -368,7 +394,7 @@ def user_exists(email):
 
 def create_user(username, email, password):
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     password_hash = generate_password_hash(password)
@@ -391,7 +417,7 @@ def get_user_by_email(email):
     if not email:
         return None
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -414,7 +440,7 @@ def get_user_by_google_sub(google_sub):
     if not google_sub:
         return None
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -437,7 +463,7 @@ def create_google_user(username, email, google_sub):
     if not username or not email or not google_sub:
         raise ValueError("username, email, and google_sub are required")
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     password_hash = generate_password_hash(os.urandom(32).hex())
@@ -464,7 +490,7 @@ def link_google_sub(user_id, google_sub):
     if user_id is None or not google_sub:
         raise ValueError("user_id and google_sub are required")
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -485,7 +511,7 @@ def link_google_sub(user_id, google_sub):
 
 def login_user(email, password):
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
 
     conn.row_factory = sqlite3.Row
 
@@ -512,7 +538,7 @@ def login_user(email, password):
 
 def get_user(user_id):
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
 
     conn.row_factory = sqlite3.Row
 
@@ -534,18 +560,18 @@ def get_user(user_id):
     return None
 
 
-def rename_conversation(conversation_id, new_title):
+def rename_conversation(conversation_id, new_title, user_id):
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
         """
         UPDATE conversations
         SET title = ?
-        WHERE id = ?
+        WHERE id = ? AND user_id = ?
         """,
-        (new_title, conversation_id)
+        (new_title, conversation_id, user_id)
     )
 
     conn.commit()
@@ -557,7 +583,7 @@ def rename_conversation(conversation_id, new_title):
 
 def get_all_users():
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     conn.row_factory = sqlite3.Row
 
     cursor = conn.cursor()
@@ -581,7 +607,7 @@ def get_all_users():
 
 def count_admins():
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -597,7 +623,7 @@ def count_admins():
 
 def get_user_role(user_id):
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -619,7 +645,7 @@ def delete_user_conversations(user_id):
     if user_id is None:
         raise ValueError("user_id is required")
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -646,25 +672,37 @@ def delete_user(user_id):
     if user_id is None:
         raise ValueError("user_id is required")
 
-    delete_user_conversations(user_id)
-
-    conn = sqlite3.connect(DATABASE)
-
-    cursor = conn.cursor()
-
-    cursor.execute(
-        "DELETE FROM users WHERE id = ?",
-        (user_id,)
-    )
-
-    conn.commit()
-
-    conn.close()
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            DELETE FROM chats
+            WHERE conversation_id IN (
+                SELECT id FROM conversations WHERE user_id = ?
+            )
+            """,
+            (user_id,),
+        )
+        cursor.execute(
+            "DELETE FROM conversations WHERE user_id = ?",
+            (user_id,),
+        )
+        cursor.execute(
+            "DELETE FROM users WHERE id = ?",
+            (user_id,),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def get_dashboard_stats():
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
 
     cursor = conn.cursor()
 
@@ -695,7 +733,7 @@ def get_dashboard_stats():
 
 def create_default_admin():
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
 
     cursor = conn.cursor()
 
@@ -735,7 +773,7 @@ def create_default_admin():
 
     password_hash = generate_password_hash(admin_password)
 
-    conn = sqlite3.connect(DATABASE)
+    conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
@@ -757,3 +795,61 @@ def create_default_admin():
     conn.close()
 
     print(f"Default admin created: {admin_email}")
+
+
+def hit_rate_limit(bucket, limit, window_seconds, now=None):
+    """Fixed-window counter in SQLite so Gunicorn workers share state.
+
+    Returns True if the hit is allowed, False if the bucket is over the limit.
+    """
+    if limit <= 0 or window_seconds <= 0:
+        return True
+
+    now = int(time.time() if now is None else now)
+    conn = connect_db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT window_start, hit_count
+            FROM rate_limits
+            WHERE bucket = ?
+            """,
+            (bucket,),
+        )
+        row = cursor.fetchone()
+
+        if row is None or (now - row[0]) >= window_seconds:
+            cursor.execute(
+                """
+                INSERT INTO rate_limits (bucket, window_start, hit_count)
+                VALUES (?, ?, 1)
+                ON CONFLICT(bucket) DO UPDATE SET
+                    window_start = excluded.window_start,
+                    hit_count = 1
+                """,
+                (bucket, now),
+            )
+            conn.commit()
+            return True
+
+        if row[1] >= limit:
+            conn.commit()
+            return False
+
+        cursor.execute(
+            """
+            UPDATE rate_limits
+            SET hit_count = hit_count + 1
+            WHERE bucket = ?
+            """,
+            (bucket,),
+        )
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

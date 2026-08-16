@@ -8,8 +8,7 @@ from flask import (
 )
 
 from dotenv import load_dotenv
-from google import genai
-from google.genai import types
+from werkzeug.exceptions import HTTPException
 
 from services.ai import (
     MAX_TOKENS,
@@ -17,17 +16,27 @@ from services.ai import (
     complete_text,
     complete_vision,
     log_active_ai_config,
-    openrouter_client as client,
     prepare_vision_image,
+)
+from services.rate_limit import client_ip, enforce_limit
+from services.input_protection import (
+    MAX_DOCUMENT_EXTRACT_CHARS,
+    MAX_EMAIL_CHARS,
+    MAX_MESSAGE_CHARS,
+    MAX_PASSWORD_CHARS,
+    MAX_PROVIDER_HISTORY_MESSAGES,
+    DocumentInputError,
+    extract_document_text,
+    has_file_upload,
+    validate_chat_title,
+    validate_message_length,
+    validate_register_fields,
 )
 
 import os
 import requests
-import traceback
 import secrets
 from urllib.parse import urlencode
-from pypdf import PdfReader
-from docx import Document
 
 from database import (
     init_db,
@@ -48,7 +57,8 @@ from database import (
     get_user_by_email,
     get_user_by_google_sub,
     create_google_user,
-    link_google_sub
+    link_google_sub,
+    connect_db,
 )
 
 from services.internet import internet_search
@@ -73,13 +83,64 @@ app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 
+def _hosted_https_environment():
+    """True on known HTTPS hosts. Local HTTP login stays unchanged."""
+    return bool(
+        os.getenv("RENDER")
+        or os.getenv("RAILWAY_ENVIRONMENT")
+        or os.getenv("RAILWAY_ENVIRONMENT_NAME")
+    )
+
+
 @app.errorhandler(413)
 def request_entity_too_large(_error):
     return jsonify({
         "error": "Image is too large. Please upload a smaller photo or screenshot."
     }), 413
 
-if os.getenv("RENDER"):
+
+def _generic_json_error():
+    return jsonify({
+        "error": "Something went wrong. Please try again."
+    }), 500
+
+
+@app.errorhandler(Exception)
+def handle_unhandled_exception(error):
+    if isinstance(error, HTTPException):
+        return error
+    print("UNHANDLED ERROR:", type(error).__name__)
+    if request.path == "/health":
+        return jsonify({"status": "unhealthy"}), 503
+    if (
+        request.method == "POST"
+        or request.path.startswith((
+            "/ask",
+            "/conversations",
+            "/conversation",
+            "/rename_chat",
+            "/new_chat",
+            "/admin/",
+        ))
+    ):
+        return _generic_json_error()
+    return "Something went wrong. Please try again.", 500
+
+
+@app.route("/health")
+def health():
+    try:
+        conn = connect_db()
+        try:
+            conn.execute("SELECT 1")
+        finally:
+            conn.close()
+        return jsonify({"status": "ok"}), 200
+    except Exception:
+        print("HEALTH ERROR:", "database")
+        return jsonify({"status": "unhealthy"}), 503
+
+if _hosted_https_environment():
     app.config["SESSION_COOKIE_SECURE"] = True
 
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
@@ -94,31 +155,7 @@ create_default_admin()
 
 app.register_blueprint(admin)
 
-gemini_client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY")
-)
 log_active_ai_config()
-print("===== AVAILABLE OPENROUTER MODELS =====")
-
-try:
-    models = client.models.list()
-
-    for model in models.data:
-        print(model.id)
-
-except Exception as e:
-    print("MODEL LIST ERROR:", e)
-
-print("=======================================")
-print("===== AVAILABLE GEMINI MODELS =====")
-
-try:
-    for model in gemini_client.models.list():
-        print(model.name)
-except Exception as e:
-    print("MODEL LIST ERROR:", e)
-
-print("===================================")
 
 SYSTEM_PROMPT = {
     "role": "system",
@@ -395,7 +432,7 @@ def build_chat_messages(conversation_id):
 
             "role": role,
 
-            "content": text
+            "content": (text or "")[:MAX_MESSAGE_CHARS]
 
         })
 
@@ -406,7 +443,10 @@ def build_chat_messages(conversation_id):
         if m["role"] != "system"
     ]
 
-    return [SYSTEM_PROMPT.copy()] + non_system[-10:]
+    return (
+        [SYSTEM_PROMPT.copy()]
+        + non_system[-MAX_PROVIDER_HISTORY_MESSAGES:]
+    )
 
 
 def get_session_conversation_id(user_id):
@@ -502,50 +542,76 @@ def login_page():
 @app.route("/login", methods=["POST"])
 def login():
 
-    email = request.form.get(
-        "email",
-        ""
-    ).strip().lower()
+    try:
 
-    password = request.form.get(
-        "password",
-        ""
-    )
+        email = request.form.get(
+            "email",
+            ""
+        ).strip().lower()
 
-    user = login_user(
-        email,
-        password
-    )
+        password = request.form.get(
+            "password",
+            ""
+        )
 
-    if user is None:
+        limited = enforce_limit(
+            "login_ip",
+            client_ip(),
+            {"success": False},
+        )
+        if limited:
+            return limited
+
+        limited = enforce_limit(
+            "login_email",
+            email or "empty",
+            {"success": False},
+        )
+        if limited:
+            return limited
+
+        if (
+            len(email) > MAX_EMAIL_CHARS
+            or len(password) > MAX_PASSWORD_CHARS
+        ):
+
+            return jsonify({
+                "success": False,
+                "error": "Invalid Email or Password"
+            })
+
+        user = login_user(
+            email,
+            password
+        )
+
+        if user is None:
+
+            return jsonify({
+                "success": False,
+                "error": "Invalid Email or Password"
+            })
+
+        establish_user_session(user)
+
+        if user["role"] == "admin":
+
+            return jsonify({
+                "success": True,
+                "redirect": "/admin"
+            })
 
         return jsonify({
-
-            "success": False,
-
-            "error": "Invalid Email or Password"
-
-        })
-
-    establish_user_session(user)
-
-    if user["role"] == "admin":
-
-        return jsonify({
-
             "success": True,
-
-            "redirect": "/admin"
-
+            "redirect": "/"
         })
 
-    return jsonify({
-
-        "success": True,
-
-        "redirect": "/"
-
-    })
+    except Exception as login_error:
+        print("LOGIN ERROR:", type(login_error).__name__)
+        return jsonify({
+            "success": False,
+            "error": "Something went wrong. Please try again."
+        }), 500
 
 
 # ==========================================================
@@ -565,56 +631,66 @@ def register_page():
 @app.route("/register", methods=["POST"])
 def register():
 
-    username = request.form.get(
-        "username",
-        ""
-    ).strip()
+    try:
 
-    email = request.form.get(
-        "email",
-        ""
-    ).strip().lower()
+        username = request.form.get(
+            "username",
+            ""
+        ).strip()
 
-    password = request.form.get(
-        "password",
-        ""
-    )
+        email = request.form.get(
+            "email",
+            ""
+        ).strip().lower()
 
-    if not username or not email or not password:
+        password = request.form.get(
+            "password",
+            ""
+        )
+
+        limited = enforce_limit(
+            "register_ip",
+            client_ip(),
+            {"success": False},
+        )
+        if limited:
+            return limited
+
+        try:
+            username, email, password = validate_register_fields(
+                username,
+                email,
+                password
+            )
+        except ValueError as register_error:
+            return jsonify({
+                "success": False,
+                "error": str(register_error)
+            })
+
+        if user_exists(email):
+
+            return jsonify({
+                "success": False,
+                "error": "Email already exists."
+            })
+
+        create_user(
+            username,
+            email,
+            password
+        )
 
         return jsonify({
-
-            "success": False,
-
-            "error": "All fields are required."
-
+            "success": True
         })
 
-    if user_exists(email):
-
+    except Exception:
+        print("REGISTER ERROR:", "Exception")
         return jsonify({
-
             "success": False,
-
-            "error": "Email already exists."
-
-        })
-
-    create_user(
-
-        username,
-
-        email,
-
-        password
-
-    )
-
-    return jsonify({
-
-        "success": True
-
-    })
+            "error": "Something went wrong. Please try again."
+        }), 500
 
 
 # ==========================================================
@@ -753,10 +829,10 @@ def google_login_callback():
 
         return redirect("/")
 
-    except Exception:
+    except Exception as oauth_error:
 
         print("GOOGLE OAUTH: callback failed")
-        traceback.print_exc()
+        print("ERROR TYPE:", type(oauth_error).__name__)
         session.pop("oauth_state", None)
         session.pop("user_id", None)
         session.pop("role", None)
@@ -784,19 +860,27 @@ def home():
 @app.route("/new_chat", methods=["POST"])
 def new_chat():
 
-    user_id, auth_error = require_login()
+    try:
 
-    if auth_error:
+        user_id, auth_error = require_login()
 
-        return auth_error
+        if auth_error:
 
-    session["conversation_id"] = create_conversation(user_id)
+            return auth_error
 
-    return jsonify({
+        limited = enforce_limit("new_chat_user", user_id)
+        if limited:
+            return limited
 
-        "success": True
+        session["conversation_id"] = create_conversation(user_id)
 
-    })
+        return jsonify({
+            "success": True
+        })
+
+    except Exception:
+        print("NEW CHAT ERROR:", "Exception")
+        return _generic_json_error()
 
 
 # ==========================================================
@@ -806,27 +890,30 @@ def new_chat():
 @app.route("/conversations")
 def conversations():
 
-    user_id, auth_error = require_login()
+    try:
 
-    if auth_error:
+        user_id, auth_error = require_login()
 
-        return auth_error
+        if auth_error:
 
-    data = get_all_conversations(user_id)
+            return auth_error
 
-    result = []
+        data = get_all_conversations(user_id)
 
-    for row in data:
+        result = []
 
-        result.append({
+        for row in data:
 
-            "id": row[0],
+            result.append({
+                "id": row[0],
+                "title": row[1]
+            })
 
-            "title": row[1]
+        return jsonify(result)
 
-        })
-
-    return jsonify(result)
+    except Exception:
+        print("CONVERSATIONS ERROR:", "Exception")
+        return _generic_json_error()
 
 
 # ==========================================================
@@ -836,87 +923,6 @@ def conversations():
 @app.route("/conversation/<int:conversation_id>")
 def conversation(conversation_id):
 
-    user_id, auth_error = require_login()
-
-    if auth_error:
-
-        return auth_error
-
-    access_error = require_conversation_access(
-        conversation_id,
-        user_id
-    )
-
-    if access_error:
-
-        return access_error
-
-    session["conversation_id"] = conversation_id
-
-    messages = load_messages(conversation_id)
-
-    result = []
-
-    for role, text in messages:
-
-        result.append({
-
-            "role": role,
-
-            "content": text
-
-        })
-
-    return jsonify(result)
-# ==========================================================
-# READ DOCUMENT
-# ==========================================================
-
-def read_document(file):
-
-    filename = file.filename.lower()
-
-    if filename.endswith(".txt"):
-
-        return file.read().decode("utf-8", errors="ignore")
-
-    elif filename.endswith(".pdf"):
-
-        reader = PdfReader(file)
-
-        text = ""
-
-        for page in reader.pages:
-
-            text += page.extract_text() or ""
-
-        return text
-
-    elif filename.endswith(".docx"):
-
-        doc = Document(file)
-
-        text = ""
-
-        for para in doc.paragraphs:
-
-            text += para.text + "\n"
-
-        return text
-
-    return ""
-
-
-# =====================================
-# ASK AI
-# =====================================
-
-@app.route("/ask", methods=["POST"])
-def ask():
-
-    print("ASK ROUTE VERSION = V2 OPENROUTER")
-    print("===== NEW ASK ROUTE RUNNING =====")
-
     try:
 
         user_id, auth_error = require_login()
@@ -924,6 +930,56 @@ def ask():
         if auth_error:
 
             return auth_error
+
+        access_error = require_conversation_access(
+            conversation_id,
+            user_id
+        )
+
+        if access_error:
+
+            return access_error
+
+        session["conversation_id"] = conversation_id
+
+        messages = load_messages(conversation_id)
+
+        result = []
+
+        for role, text in messages:
+
+            result.append({
+                "role": role,
+                "content": text
+            })
+
+        return jsonify(result)
+
+    except Exception:
+        print("CONVERSATION ERROR:", "Exception")
+        return _generic_json_error()
+# =====================================
+# ASK AI
+# =====================================
+
+@app.route("/ask", methods=["POST"])
+def ask():
+
+    try:
+
+        user_id, auth_error = require_login()
+
+        if auth_error:
+
+            limited = enforce_limit("ask_ip", client_ip())
+            if limited:
+                return limited
+
+            return auth_error
+
+        limited = enforce_limit("ask_user", user_id)
+        if limited:
+            return limited
 
         conversation_id = get_session_conversation_id(user_id)
 
@@ -940,6 +996,12 @@ def ask():
             "document"
         )
 
+        if not has_file_upload(image):
+            image = None
+
+        if not has_file_upload(document):
+            document = None
+
         if (
             not message
             and image is None
@@ -950,21 +1012,33 @@ def ask():
                 "error": "Please enter a message."
             }), 400
 
+        try:
+            message = validate_message_length(message)
+        except ValueError as length_error:
+            return jsonify({
+                "error": str(length_error)
+            }), 400
+
         prompt = message
         # ==================================================
         # DOCUMENT
         # ==================================================
 
-        if document:
+        if document and image is None:
 
-            doc_text = read_document(document)
+            try:
+                doc_text = extract_document_text(document)
+            except DocumentInputError as document_error:
+                return jsonify({
+                    "error": document_error.user_message
+                }), 400
 
             prompt = f"""
 The user uploaded a document.
 
 Document Content:
 
-{doc_text[:3000]}
+{doc_text[:MAX_DOCUMENT_EXTRACT_CHARS]}
 
 User Question:
 
@@ -1028,7 +1102,9 @@ User Question:
 
                     conversation_id,
 
-                    message[:40]
+                    message[:40],
+
+                    user_id
 
                 )
 
@@ -1151,9 +1227,13 @@ def rename_chat():
 
             return auth_error
 
-        data = request.get_json()
+        limited = enforce_limit("rename_user", user_id)
+        if limited:
+            return limited
 
-        if not data:
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
 
             return jsonify({
 
@@ -1165,26 +1245,20 @@ def rename_chat():
 
         conversation_id = data.get("id")
 
-        new_title = data.get("title", "").strip()
-
-        if not conversation_id:
-
+        try:
+            conversation_id = int(conversation_id)
+        except (TypeError, ValueError):
             return jsonify({
-
                 "success": False,
-
                 "error": "Conversation ID is required."
-
             }), 400
 
-        if not new_title:
-
+        try:
+            new_title = validate_chat_title(data.get("title", ""))
+        except ValueError as title_error:
             return jsonify({
-
                 "success": False,
-
-                "error": "Title cannot be empty."
-
+                "error": str(title_error)
             }), 400
 
         access_error = require_conversation_access(
@@ -1200,7 +1274,9 @@ def rename_chat():
 
             conversation_id,
 
-            new_title
+            new_title,
+
+            user_id
 
         )
 
@@ -1210,13 +1286,15 @@ def rename_chat():
 
         })
 
-    except Exception as e:
+    except Exception as rename_error:
+
+        print("RENAME ERROR:", type(rename_error).__name__)
 
         return jsonify({
 
             "success": False,
 
-            "error": str(e)
+            "error": "Something went wrong. Please try again."
 
         }), 500
 
@@ -1227,7 +1305,7 @@ def rename_chat():
 
 if __name__ == "__main__":
     app.run(
-    host="0.0.0.0",
-    port=5000,
-    debug=True
-)
+        host="0.0.0.0",
+        port=5000,
+        debug=os.getenv("FLASK_DEBUG", "").lower() in ("1", "true", "yes"),
+    )

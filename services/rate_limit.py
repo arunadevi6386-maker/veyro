@@ -1,0 +1,48 @@
+"""Day 5 Step 3: SQLite-backed rate limits shared across Gunicorn workers."""
+
+from flask import jsonify, request
+
+from database import hit_rate_limit
+
+# Conservative enough for normal chat; tight enough to stop flooding.
+# /ask is the expensive AI path. Login/register are unauthenticated.
+LIMITS = {
+    "ask_user": (20, 60),
+    "ask_ip": (20, 60),
+    "login_ip": (10, 600),
+    "login_email": (10, 600),
+    "register_ip": (5, 3600),
+    "new_chat_user": (20, 60),
+    "rename_user": (30, 60),
+}
+
+
+def client_ip():
+    forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    if forwarded:
+        return forwarded[:64]
+    return (request.remote_addr or "unknown")[:64]
+
+
+def _too_many(message, extra=None):
+    payload = {"error": message}
+    if extra:
+        payload.update(extra)
+    return jsonify(payload), 429
+
+
+def enforce_limit(scope, identity, json_extra=None):
+    """Return a 429 response if this identity is over the limit, else None.
+
+    Bucket keys are built only from server-side identity (session user id
+    or request IP). Clients cannot choose another user's bucket.
+    """
+    limit, window = LIMITS[scope]
+    key = f"{scope}:{identity}"
+    if hit_rate_limit(key, limit, window):
+        return None
+    extra = dict(json_extra or {})
+    return _too_many(
+        "Too many requests. Please wait a moment and try again.",
+        extra,
+    )
