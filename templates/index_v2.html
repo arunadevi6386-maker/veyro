@@ -354,7 +354,7 @@
 >
                 <div id="imagePreview" class="image-preview" style="display:none;">
 
-    <img id="previewImg">
+    <img id="previewImg" alt="Selected image" width="70" height="70">
 
     <button id="removeImage">
 
@@ -504,6 +504,10 @@
 </div>
 
 <script src="{{ url_for('static', filename='script_v2.js') }}"></script>
+
+<div id="imageLightbox" class="image-lightbox" hidden>
+    <img id="lightboxImg" alt="Full size image">
+</div>
 
 </body>
 

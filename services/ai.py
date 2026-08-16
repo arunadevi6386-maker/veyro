@@ -12,12 +12,15 @@ Active path (unchanged from pre-Day-3 behavior):
 
 from __future__ import annotations
 
+import base64
+import io
 import os
 import re
 
 import requests
 from dotenv import load_dotenv
 from openai import OpenAI
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 load_dotenv()
 
@@ -34,6 +37,106 @@ TEXT_MODEL = os.getenv(
 MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "512"))
 VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct"
 NVIDIA_VISION_MODEL = "meta/llama-3.2-90b-vision-instruct"
+NVIDIA_TIMEOUT_SECONDS = 45
+CLOUDFLARE_TIMEOUT_SECONDS = 120
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_VISION_DIM = 1280
+VISION_JPEG_QUALITY = 85
+ALLOWED_IMAGE_MIMES = frozenset({
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+})
+ALLOWED_IMAGE_FORMATS = frozenset({"JPEG", "PNG", "WEBP", "GIF"})
+
+
+class VisionImageError(Exception):
+    """User-facing image validation/processing error."""
+
+    def __init__(self, user_message):
+        super().__init__(user_message)
+        self.user_message = user_message
+
+
+def prepare_vision_image(image_bytes, declared_mime=None):
+    """Validate and optionally resize/compress an upload for vision APIs.
+
+    Returns JPEG bytes/base64. Does not affect chat display.
+    """
+    if not image_bytes:
+        raise VisionImageError("Please upload a valid image.")
+
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise VisionImageError(
+            "Image is too large. Please upload a smaller photo or screenshot."
+        )
+
+    mime = (declared_mime or "").lower().split(";")[0].strip()
+    if mime and mime not in ALLOWED_IMAGE_MIMES:
+        raise VisionImageError(
+            "Unsupported image format. Please use JPG, PNG, WEBP, or GIF."
+        )
+
+    try:
+        image = Image.open(io.BytesIO(image_bytes))
+        image.load()
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise VisionImageError(
+            "This file is not a valid image. Please try another photo."
+        )
+
+    fmt = (image.format or "").upper()
+    if fmt == "JPG":
+        fmt = "JPEG"
+    if fmt not in ALLOWED_IMAGE_FORMATS:
+        raise VisionImageError(
+            "Unsupported image format. Please use JPG, PNG, WEBP, or GIF."
+        )
+
+    try:
+        image = ImageOps.exif_transpose(image)
+    except Exception:
+        pass
+
+    if image.mode != "RGB":
+        image = image.convert("RGB")
+
+    original_width, original_height = image.size
+    resized = (
+        original_width > MAX_VISION_DIM
+        or original_height > MAX_VISION_DIM
+    )
+    if resized:
+        image.thumbnail((MAX_VISION_DIM, MAX_VISION_DIM), Image.LANCZOS)
+
+    output = io.BytesIO()
+    image.save(
+        output,
+        format="JPEG",
+        quality=VISION_JPEG_QUALITY,
+        optimize=True,
+    )
+    processed = output.getvalue()
+
+    if len(processed) > MAX_UPLOAD_BYTES:
+        raise VisionImageError(
+            "Image is too large. Please upload a smaller photo or screenshot."
+        )
+
+    return {
+        "image_base64": base64.b64encode(processed).decode("utf-8"),
+        "mime_type": "image/jpeg",
+        "width": image.width,
+        "height": image.height,
+        "original_width": original_width,
+        "original_height": original_height,
+        "resized": resized,
+        "byte_size": len(processed),
+    }
+
 
 openrouter_client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
@@ -205,7 +308,7 @@ def nvidia_vision(prompt, image_base64, mime_type):
         url,
         headers=headers,
         json=payload,
-        timeout=20,
+        timeout=NVIDIA_TIMEOUT_SECONDS,
     )
 
     print("STATUS CODE:", response.status_code)
@@ -273,7 +376,7 @@ Instructions:
         url,
         headers=headers,
         json=payload,
-        timeout=120,
+        timeout=CLOUDFLARE_TIMEOUT_SECONDS,
     )
 
     print("STATUS CODE:", response.status_code)

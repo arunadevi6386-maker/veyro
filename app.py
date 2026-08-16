@@ -13,21 +13,19 @@ from google.genai import types
 
 from services.ai import (
     MAX_TOKENS,
+    VisionImageError,
     complete_text,
     complete_vision,
     log_active_ai_config,
     openrouter_client as client,
+    prepare_vision_image,
 )
 
 import os
-import base64
 import requests
 import traceback
-import io
 import secrets
 from urllib.parse import urlencode
-from PIL import Image
-
 from pypdf import PdfReader
 from docx import Document
 
@@ -59,6 +57,7 @@ from services.admin import admin
 load_dotenv()
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 
 _secret_key = os.getenv("SECRET_KEY") or os.getenv("FLASK_SECRET_KEY")
 
@@ -72,6 +71,13 @@ app.secret_key = _secret_key
 
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+
+@app.errorhandler(413)
+def request_entity_too_large(_error):
+    return jsonify({
+        "error": "Image is too large. Please upload a smaller photo or screenshot."
+    }), 413
 
 if os.getenv("RENDER"):
     app.config["SESSION_COOKIE_SECURE"] = True
@@ -1058,41 +1064,20 @@ User Question:
 
             print("######## IMAGE BLOCK ########")
 
-            image_bytes = image.read()
-
-            # ==========================================
-            # RESIZE IMAGE BEFORE VISION API
-            # ==========================================
-
-            original_image = Image.open(
-                io.BytesIO(image_bytes)
-            )
-
-            original_image.thumbnail(
-                (1600, 1600),
-                Image.LANCZOS
-            )
-
-            image_buffer = io.BytesIO()
-
-            original_image.save(
-                image_buffer,
-                format="JPEG",
-                quality=85,
-                optimize=True
-            )
-
-            image_bytes = image_buffer.getvalue()
-
-            image_base64 = base64.b64encode(
-                image_bytes
-            ).decode("utf-8")
-
-            image_mime_type = "image/jpeg"
+            try:
+                prepared = prepare_vision_image(
+                    image.read(),
+                    image.mimetype,
+                )
+            except VisionImageError as image_error:
+                return jsonify({
+                    "error": image_error.user_message
+                }), 400
 
             print("======================================")
-            print("IMAGE TYPE :", image.mimetype)
-            print("IMAGE SIZE :", len(image_bytes))
+            print("IMAGE TYPE :", prepared["mime_type"])
+            print("IMAGE SIZE :", prepared["byte_size"])
+            print("IMAGE DIMS :", prepared["width"], "x", prepared["height"])
             print("======================================")
 
             try:
@@ -1103,9 +1088,9 @@ User Question:
                         if message
                         else "Describe this image."
                     ),
-                    image_base64=image_base64,
-                    mime_type=image.mimetype,
-                    fallback_mime_type=image_mime_type
+                    image_base64=prepared["image_base64"],
+                    mime_type=prepared["mime_type"],
+                    fallback_mime_type=prepared["mime_type"]
                 )
 
             except Exception as cloudflare_error:
@@ -1145,7 +1130,7 @@ User Question:
             })
     except Exception as e:
 
-        print("ASK ERROR:", repr(e))
+        print("ASK ERROR:", type(e).__name__)
 
         return jsonify({
             "error": "Something went wrong. Please try again."

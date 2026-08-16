@@ -560,7 +560,7 @@ textarea{
 
     flex-direction:column;
 
-    scroll-behavior:smooth;
+    scroll-behavior:auto;
 }
 
 .chat::-webkit-scrollbar{
@@ -1176,13 +1176,42 @@ textarea{
 .chat-image{
 
     max-width:220px;
+    max-height:240px;
+    width:auto;
+    height:auto;
+    object-fit:contain;
 
     border-radius:12px;
 
     margin-top:10px;
 
     display:block;
+    cursor:pointer;
 
+}
+
+.image-lightbox{
+    display:none;
+    position:fixed;
+    inset:0;
+    z-index:30000;
+    background:rgba(0,0,0,.82);
+    align-items:center;
+    justify-content:center;
+    padding:16px;
+}
+
+.image-lightbox.open{
+    display:flex;
+}
+
+.image-lightbox img{
+    max-width:min(96vw, 900px);
+    max-height:88vh;
+    width:auto;
+    height:auto;
+    object-fit:contain;
+    border-radius:12px;
 }
 /* =====================================================
    MOBILE UI - STEP 1
@@ -1448,8 +1477,11 @@ textarea{
     /* ================= IMAGE ================= */
 
     .chat-image{
-        max-width:100%;
+        max-width:min(72vw, 260px);
+        max-height:min(36vh, 240px);
+        width:auto;
         height:auto;
+        object-fit:contain;
     }
 
     .image-preview img{
@@ -1927,10 +1959,14 @@ textarea{
     ================================================= */
 
     .chat-image {
-        max-width: min(85vw, 320px);
+        max-width: min(72vw, 260px);
+        max-height: min(36vh, 240px);
+        width: auto;
         height: auto;
+        object-fit: contain;
 
         border-radius: 12px;
+        cursor: pointer;
     }
 
 
@@ -2350,7 +2386,7 @@ textarea{
 @media (max-width: 768px) {
 
     #chat {
-        scroll-behavior: smooth;
+        scroll-behavior: auto;
         overflow-anchor: none;
     }
 
@@ -3515,6 +3551,57 @@ textarea{
         -webkit-user-select: text;
         user-select: text;
         font-size: 16px !important;
+    }
+
+    #chat {
+        padding-bottom: calc(20px + var(--keyboard-offset, 0px)) !important;
+    }
+
+    .attach-menu,
+    .model-menu {
+        transform: translateY(calc(-1 * var(--keyboard-offset, 0px))) !important;
+        z-index: 20050 !important;
+        transition: none !important;
+    }
+
+    .attach-menu,
+    .model-menu {
+        bottom: calc(var(--composer-height, 132px) + 16px) !important;
+        max-height: none !important;
+        overflow: visible !important;
+    }
+
+    .attach-menu {
+        left: 10px !important;
+        right: auto !important;
+        width: auto !important;
+        min-width: 196px !important;
+    }
+
+    .attach-item {
+        min-height: 48px;
+    }
+
+    .image-preview {
+        align-items: center;
+        gap: 10px;
+        width: fit-content;
+        max-width: 100%;
+        flex-shrink: 0;
+    }
+
+    .image-preview img {
+        display: block;
+        width: 56px;
+        height: 56px;
+        object-fit: cover;
+        flex-shrink: 0;
+        background: #1a1a1a;
+    }
+
+    html.keyboard-open .welcome-screen {
+        padding-top: 8px;
+        padding-bottom: 8px;
     }
 
     .sidebar.mobile-open ~ .main .bottom,

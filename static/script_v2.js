@@ -27,6 +27,65 @@ const sidebarToggle = document.getElementById("sidebarToggle");
 
 let voiceMode = false;
 
+const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = {
+    "image/jpeg": true,
+    "image/jpg": true,
+    "image/png": true,
+    "image/webp": true,
+    "image/gif": true
+};
+
+function isAllowedImageFile(file) {
+    if (!file) {
+        return false;
+    }
+    if (file.type && ALLOWED_IMAGE_TYPES[file.type]) {
+        return true;
+    }
+    const name = (file.name || "").toLowerCase();
+    return (
+        name.endsWith(".jpg") ||
+        name.endsWith(".jpeg") ||
+        name.endsWith(".png") ||
+        name.endsWith(".webp") ||
+        name.endsWith(".gif")
+    );
+}
+
+const imageLightbox = document.getElementById("imageLightbox");
+const lightboxImg = document.getElementById("lightboxImg");
+
+function openImageLightbox(src) {
+    if (!imageLightbox || !lightboxImg || !src) {
+        return;
+    }
+    lightboxImg.src = src;
+    imageLightbox.hidden = false;
+    imageLightbox.classList.add("open");
+}
+
+function closeImageLightbox() {
+    if (!imageLightbox || !lightboxImg) {
+        return;
+    }
+    imageLightbox.classList.remove("open");
+    imageLightbox.hidden = true;
+    lightboxImg.src = "";
+}
+
+if (imageLightbox) {
+    imageLightbox.addEventListener("click", function () {
+        closeImageLightbox();
+    });
+}
+
+document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+        closeImageLightbox();
+    }
+});
+
 // ======================================================
 // SIDEBAR
 // ======================================================
@@ -301,19 +360,50 @@ if (attachCamera && cameraInput) {
     };
 
 }
+let composerImagePreviewSrc = "";
+
 function showImagePreview(file) {
 
     if (!file || !previewImg || !imagePreview) {
         return;
     }
 
-    previewImg.src = URL.createObjectURL(file);
+    if (!isAllowedImageFile(file)) {
+        alert("Unsupported image format. Please use JPG, PNG, WEBP, or GIF.");
+        clearImageInputs();
+        return;
+    }
 
-    imagePreview.style.display = "flex";
+    if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+        alert("Image is too large. Please upload a smaller photo or screenshot.");
+        clearImageInputs();
+        return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = function () {
+        composerImagePreviewSrc = reader.result;
+        previewImg.src = composerImagePreviewSrc;
+        previewImg.alt = "Selected image";
+        imagePreview.style.display = "flex";
+        if (typeof syncMobileViewportHeight === "function") {
+            syncMobileViewportHeight();
+        }
+    };
+
+    reader.onerror = function () {
+        alert("Could not preview this image. Please try another photo.");
+        clearImageInputs();
+    };
+
+    reader.readAsDataURL(file);
 
 }
 
 function clearImageInputs() {
+
+    composerImagePreviewSrc = "";
 
     if (imageInput) {
         imageInput.value = "";
@@ -328,7 +418,12 @@ function clearImageInputs() {
     }
 
     if (previewImg) {
-        previewImg.src = "";
+        previewImg.removeAttribute("src");
+        previewImg.alt = "Selected image";
+    }
+
+    if (typeof syncMobileViewportHeight === "function") {
+        syncMobileViewportHeight();
     }
 
 }
@@ -399,9 +494,20 @@ function addMessage(sender, text, type) {
     name.className = "name";
     name.textContent = sender;
 
+    const caption = (text || "").trim();
+    const isImageFallbackLabel =
+        caption === "📷 Image" ||
+        caption === "📷 Image Uploaded" ||
+        caption === "Image uploaded" ||
+        caption === "Image selected";
+
     const body = document.createElement("div");
     body.className = "text";
-    body.textContent = text;
+    body.textContent = isImageFallbackLabel ? "" : caption;
+
+    if (!body.textContent) {
+        body.style.display = "none";
+    }
 
     bubble.appendChild(name);
     bubble.appendChild(body);
@@ -488,25 +594,66 @@ if (type === "user") {
                 ? cameraInput.files[0]
                 : null;
 
-    if (imageFile) {
+    const chatImageSrc = composerImagePreviewSrc || "";
+
+    if (chatImageSrc || imageFile) {
 
         const img = document.createElement("img");
 
-        img.src = URL.createObjectURL(imageFile);
-
         img.className = "chat-image";
+        img.alt = "Uploaded image";
+
+        if (chatImageSrc) {
+            img.src = chatImageSrc;
+        } else {
+            const stableBlob = imageFile.slice(
+                0,
+                imageFile.size,
+                imageFile.type || "image/jpeg"
+            );
+            img.src = URL.createObjectURL(stableBlob);
+        }
+
+        img.addEventListener("click", function () {
+            openImageLightbox(img.src);
+        });
+
+        img.addEventListener("error", function () {
+            img.remove();
+            if (!caption || isImageFallbackLabel) {
+                body.textContent = "Image could not be displayed";
+            } else {
+                body.textContent = caption;
+            }
+            body.style.display = "";
+        });
 
         bubble.appendChild(img);
 
+        if (!caption || isImageFallbackLabel) {
+            body.style.display = "none";
+        }
+
+    } else if (isImageFallbackLabel) {
+        body.textContent = caption;
+        body.style.display = "";
     }
 
 }
 
    chat.appendChild(message);
 
-requestAnimationFrame(() => {
+    scrollChatToLatest();
+}
+
+function scrollChatToLatest() {
+
+    if (!chat) {
+        return;
+    }
+
     chat.scrollTop = chat.scrollHeight;
-});
+
 }
 
 // ======================================================
@@ -607,11 +754,21 @@ async function sendMessage() {
         return;
     }
 
+    if (image && !isAllowedImageFile(image)) {
+        alert("Unsupported image format. Please use JPG, PNG, WEBP, or GIF.");
+        return;
+    }
+
+    if (image && image.size > MAX_IMAGE_UPLOAD_BYTES) {
+        alert("Image is too large. Please upload a smaller photo or screenshot.");
+        return;
+    }
+
     hideWelcome();
 
     addMessage(
         "You",
-        message || "📷 Image",
+        message,
         "user"
     );
 
@@ -621,6 +778,7 @@ async function sendMessage() {
     clearImageInputs();
 
     showTyping();
+    scrollChatToLatest();
 
     sendBtn.disabled = true;
 
@@ -650,20 +808,12 @@ async function sendMessage() {
         });
 
         if (isUnauthorized(res)) {
-
-            hideTyping();
-            sendBtn.disabled = false;
             return;
-
         }
 
         if (res.status === 403) {
-
-            hideTyping();
-            sendBtn.disabled = false;
             showForbiddenError();
             return;
-
         }
 
         const data = await res.json();
@@ -680,21 +830,22 @@ async function sendMessage() {
 
     } catch (err) {
 
-        hideTyping();
-
         console.error(
             "SEND MESSAGE ERROR:",
             err
         );
+
+        hideTyping();
 
         addMessage(
             "System",
             "Server Error",
             "ai"
         );
+    } finally {
+        hideTyping();
+        sendBtn.disabled = false;
     }
-
-    sendBtn.disabled = false;
 
     // IMPORTANT:
     // Do NOT call input.focus() here.
@@ -1063,12 +1214,64 @@ document.addEventListener("click", function (e) {
     }
 
 });
+let lastKeyboardInset = 0;
+
 function resetMobileViewportHeight() {
+
+    lastKeyboardInset = 0;
 
     document.documentElement.style.setProperty(
         "--keyboard-offset",
         "0px"
     );
+    document.documentElement.classList.remove("keyboard-open");
+
+}
+
+function measureComposerHeight() {
+
+    const bottomEl = document.querySelector(".bottom");
+
+    if (!bottomEl) {
+        return 132;
+    }
+
+    return Math.max(
+        96,
+        Math.round(bottomEl.getBoundingClientRect().height)
+    );
+
+}
+
+function getKeyboardInset(viewport) {
+
+    // iOS Safari: innerHeight stays at the layout size while visualViewport
+    // shrinks. Keep this as the Day 1 source of truth.
+    const iosInset = Math.max(
+        0,
+        window.innerHeight - viewport.height - viewport.offsetTop
+    );
+
+    // Android Chrome often shrinks innerHeight with the keyboard, so iosInset
+    // is ~0. .app is 100dvh and usually does not shrink, so the gap between
+    // that layout box and the visual viewport is the real overlay.
+    const app = document.querySelector(".app");
+    const layoutHeight = app
+        ? app.getBoundingClientRect().height
+        : (document.documentElement.clientHeight || window.innerHeight || 0);
+
+    const visualBottom = viewport.height + viewport.offsetTop;
+    const covered = Math.max(0, layoutHeight - visualBottom);
+
+    let inset = Math.max(iosInset, covered);
+
+    inset = Math.round(inset);
+
+    if (inset < 40) {
+        return 0;
+    }
+
+    return inset;
 
 }
 
@@ -1087,15 +1290,48 @@ function syncMobileViewportHeight() {
         return;
     }
 
-    const inset = Math.max(
-        0,
-        window.innerHeight - viewport.height - viewport.offsetTop
+    // Android Chrome may pan the document to keep the focused field visible.
+    // That pan stacks on translateY and looks like a layout jump.
+    if (window.scrollY || window.scrollX) {
+        window.scrollTo(0, 0);
+    }
+
+    const inset = getKeyboardInset(viewport);
+    const composerHeight = measureComposerHeight();
+
+    document.documentElement.style.setProperty(
+        "--composer-height",
+        composerHeight + "px"
     );
+
+    const crossedZero = (inset === 0) !== (lastKeyboardInset === 0);
+    const jitter = Math.abs(inset - lastKeyboardInset) < 8;
+
+    if (jitter && !crossedZero) {
+        return;
+    }
+
+    const keyboardNewlyOpen = lastKeyboardInset < 80 && inset >= 80;
+
+    lastKeyboardInset = inset;
 
     document.documentElement.style.setProperty(
         "--keyboard-offset",
         inset + "px"
     );
+
+    document.documentElement.classList.toggle(
+        "keyboard-open",
+        inset >= 80
+    );
+
+    if (
+        keyboardNewlyOpen &&
+        chat &&
+        chat.querySelector(".message")
+    ) {
+        scrollChatToLatest();
+    }
 
 }
 
@@ -1115,6 +1351,8 @@ if (window.visualViewport) {
 
 }
 
+window.addEventListener("resize", syncMobileViewportHeight);
+
 window.addEventListener(
     "orientationchange",
     syncMobileViewportHeight
@@ -1123,6 +1361,8 @@ window.addEventListener(
 if (input) {
 
     input.addEventListener("focus", syncMobileViewportHeight);
-    input.addEventListener("blur", syncMobileViewportHeight);
+    input.addEventListener("blur", function () {
+        window.setTimeout(syncMobileViewportHeight, 120);
+    });
 
 }
