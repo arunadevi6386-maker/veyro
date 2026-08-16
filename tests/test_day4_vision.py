@@ -7,9 +7,12 @@ from PIL import Image
 
 from database import create_conversation, create_user, delete_user, get_user_by_email
 from services.ai import (
+    CLOUDFLARE_VISION_MODEL,
     MAX_UPLOAD_BYTES,
     MAX_VISION_DIM,
     VisionImageError,
+    _cloudflare_vision_payload,
+    _cloudflare_vision_reply,
     complete_text,
     complete_vision,
     prepare_vision_image,
@@ -71,6 +74,16 @@ class Day4VisionImageTests(unittest.TestCase):
         self.assertEqual(complete_vision("what", "abc", "image/jpeg"), "nvidia-ok")
         mock_cf.assert_not_called()
 
+    @patch("services.ai.cloudflare_vision", return_value="cf-ok")
+    @patch("services.ai.nvidia_vision")
+    def test_nvidia_timeout_falls_back_to_cloudflare(self, mock_nv, mock_cf):
+        import requests
+
+        mock_nv.side_effect = requests.exceptions.Timeout("nvidia timed out")
+        self.assertEqual(complete_vision("what", "abc", "image/jpeg"), "cf-ok")
+        mock_nv.assert_called_once()
+        mock_cf.assert_called_once()
+
     @patch("services.ai.nvidia_vision", side_effect=RuntimeError("nvidia down"))
     @patch("services.ai.cloudflare_vision", return_value="cf-ok")
     def test_nvidia_failure_falls_back_to_cloudflare(self, mock_cf, mock_nv):
@@ -82,6 +95,42 @@ class Day4VisionImageTests(unittest.TestCase):
     def test_both_vision_providers_fail(self, mock_cf, mock_nv):
         with self.assertRaises(RuntimeError):
             complete_vision("what", "abc", "image/jpeg")
+
+    def test_cloudflare_vision_request_uses_image_url(self):
+        payload = _cloudflare_vision_payload(
+            "what is this",
+            "abc123",
+            "image/jpeg",
+        )
+        content = payload["messages"][0]["content"]
+        types = [part["type"] for part in content]
+        self.assertIn("text", types)
+        self.assertIn("image_url", types)
+        self.assertNotIn("image", types)
+        image_part = next(part for part in content if part["type"] == "image_url")
+        self.assertEqual(
+            image_part["image_url"]["url"],
+            "data:image/jpeg;base64,abc123",
+        )
+        self.assertNotIn("source", image_part)
+        self.assertEqual(
+            CLOUDFLARE_VISION_MODEL,
+            "@cf/meta/llama-4-scout-17b-16e-instruct",
+        )
+
+    def test_cloudflare_vision_reply_parses_choices_and_response(self):
+        self.assertEqual(
+            _cloudflare_vision_reply({
+                "result": {
+                    "choices": [{"message": {"content": "Blue."}}],
+                }
+            }),
+            "Blue.",
+        )
+        self.assertEqual(
+            _cloudflare_vision_reply({"result": {"response": "legacy-ok"}}),
+            "legacy-ok",
+        )
 
     @patch("services.ai.openrouter_client.chat.completions.create")
     def test_normal_text_request_still_works(self, mock_create):

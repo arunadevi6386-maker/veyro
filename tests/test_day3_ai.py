@@ -78,6 +78,27 @@ class Day3AIRouterTests(unittest.TestCase):
         self.assertEqual(reply, "cf-ok")
         mock_cf.assert_called_once_with("what is this", "abc", "image/jpeg")
 
+    @patch("services.ai.cloudflare_vision", return_value="cf-ok")
+    @patch("services.ai.nvidia_vision")
+    def test_nvidia_timeout_falls_back_to_cloudflare(self, mock_nv, mock_cf):
+        import requests
+
+        mock_nv.side_effect = requests.exceptions.Timeout("nvidia timed out")
+        self.assertEqual(complete_vision("what", "abc", "image/jpeg"), "cf-ok")
+        mock_cf.assert_called_once()
+
+    def test_vision_timeouts_fit_gunicorn_worker(self):
+        self.assertEqual(ai.GUNICORN_WORKER_TIMEOUT_SECONDS, 30)
+        self.assertLess(ai.NVIDIA_TIMEOUT_SECONDS, ai.GUNICORN_WORKER_TIMEOUT_SECONDS)
+        self.assertLess(
+            ai.CLOUDFLARE_TIMEOUT_SECONDS,
+            ai.GUNICORN_WORKER_TIMEOUT_SECONDS,
+        )
+        self.assertLess(
+            ai.NVIDIA_TIMEOUT_SECONDS + ai.CLOUDFLARE_TIMEOUT_SECONDS,
+            ai.GUNICORN_WORKER_TIMEOUT_SECONDS,
+        )
+
     @patch("services.ai.nvidia_vision", side_effect=RuntimeError("nvidia down"))
     @patch("services.ai.cloudflare_vision", side_effect=RuntimeError("cf down"))
     def test_complete_vision_raises_when_both_fail(self, mock_cf, mock_nv):

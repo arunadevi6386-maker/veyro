@@ -37,8 +37,13 @@ TEXT_MODEL = os.getenv(
 MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "512"))
 VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct"
 NVIDIA_VISION_MODEL = "meta/llama-3.2-90b-vision-instruct"
-NVIDIA_TIMEOUT_SECONDS = 45
-CLOUDFLARE_TIMEOUT_SECONDS = 120
+# Procfile is `web: gunicorn app:app` with no --timeout, so Gunicorn
+# uses its default worker timeout of 30 seconds. Provider waits must
+# fit sequentially (NVIDIA then Cloudflare) with leftover margin for
+# image prep and response handling.
+GUNICORN_WORKER_TIMEOUT_SECONDS = 30
+NVIDIA_TIMEOUT_SECONDS = 12
+CLOUDFLARE_TIMEOUT_SECONDS = 12
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_VISION_DIM = 1280
@@ -329,18 +334,9 @@ def nvidia_vision(prompt, image_base64, mime_type):
     return vision_reply
 
 
-def cloudflare_vision(prompt, image_base64, mime_type):
-    url = (
-        f"https://api.cloudflare.com/client/v4/accounts/"
-        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_VISION_MODEL}"
-    )
-
-    headers = {
-        "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
-        "Content-Type": "application/json",
-    }
-
-    payload = {
+def _cloudflare_vision_payload(prompt, image_base64, mime_type):
+    """Workers AI Llama 4 Scout accepts image_url, not Anthropic image.source."""
+    return {
         "messages": [
             {
                 "role": "user",
@@ -360,17 +356,41 @@ Instructions:
 """,
                     },
                     {
-                        "type": "image",
-                        "source": {
-                            "type": "base64",
-                            "media_type": mime_type,
-                            "data": image_base64,
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:{mime_type};base64,{image_base64}",
                         },
                     },
                 ],
             }
         ]
     }
+
+
+def _cloudflare_vision_reply(result):
+    payload = result.get("result") or {}
+    reply = payload.get("response")
+    if reply:
+        return reply
+    choices = payload.get("choices") or []
+    if choices:
+        message = (choices[0] or {}).get("message") or {}
+        return message.get("content") or ""
+    return ""
+
+
+def cloudflare_vision(prompt, image_base64, mime_type):
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_VISION_MODEL}"
+    )
+
+    headers = {
+        "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+        "Content-Type": "application/json",
+    }
+
+    payload = _cloudflare_vision_payload(prompt, image_base64, mime_type)
 
     response = requests.post(
         url,
@@ -382,13 +402,14 @@ Instructions:
     print("STATUS CODE:", response.status_code)
     print("========== CLOUDFLARE VISION RESPONSE ==========")
     print("bytes:", len(response.content or b""))
+    print("body_trunc:", (response.text or "")[:500])
     print("=================================================")
 
     response.raise_for_status()
 
     result = response.json()
 
-    vision_reply = result.get("result", {}).get("response", "")
+    vision_reply = _cloudflare_vision_reply(result)
 
     if not vision_reply:
         raise ValueError("Cloudflare Vision returned an empty response.")
