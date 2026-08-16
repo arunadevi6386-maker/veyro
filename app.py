@@ -34,6 +34,7 @@ from services.input_protection import (
 )
 
 import os
+import sqlite3
 import requests
 import secrets
 from urllib.parse import urlencode
@@ -467,6 +468,76 @@ def get_session_conversation_id(user_id):
     session["conversation_id"] = conversation_id
 
     return conversation_id
+
+
+def _is_sqlite_lock_error(error):
+    if not isinstance(error, sqlite3.OperationalError):
+        return False
+    message = str(error.args[0] if error.args else "").lower()
+    return "locked" in message or "busy" in message
+
+
+def _is_sqlite_fk_error(error):
+    if not isinstance(error, sqlite3.IntegrityError):
+        return False
+    message = str(error.args[0] if error.args else "").lower()
+    return "foreign key" in message
+
+
+def _safe_sqlite_error_text(error):
+    if not isinstance(error, sqlite3.Error) or not error.args:
+        return ""
+    text = str(error.args[0]).replace("\\", "/")
+    lowered = text.lower()
+    blocked = (
+        "/data",
+        "chat_history",
+        ".db",
+        "sk-",
+        "nvapi-",
+        "gocspx",
+        "bearer ",
+        "cookie",
+        "authorization",
+        "secret",
+    )
+    if any(token in lowered for token in blocked):
+        return ""
+    return text[:160]
+
+
+def log_ask_error(error):
+    name = type(error).__name__
+    extra = _safe_sqlite_error_text(error)
+    if extra:
+        print("ASK ERROR:", name, extra)
+    else:
+        print("ASK ERROR:", name)
+
+
+def persist_owned_message(user_id, conversation_id, role, text):
+    """Insert one chat row. Recover once from a missing conversation or lock."""
+    if not conversation_belongs_to_user(conversation_id, user_id):
+        conversation_id = create_conversation(user_id)
+        session["conversation_id"] = conversation_id
+
+    lock_retried = False
+    fk_recovered = False
+
+    while True:
+        try:
+            save_message(conversation_id, role, text)
+            return conversation_id
+        except sqlite3.OperationalError as error:
+            if lock_retried or not _is_sqlite_lock_error(error):
+                raise
+            lock_retried = True
+        except sqlite3.IntegrityError as error:
+            if fk_recovered or not _is_sqlite_fk_error(error):
+                raise
+            fk_recovered = True
+            conversation_id = create_conversation(user_id)
+            session["conversation_id"] = conversation_id
 
 
 def establish_user_session(user):
@@ -1092,14 +1163,11 @@ User Question:
 
         if image is None:
 
-            save_message(
-
+            conversation_id = persist_owned_message(
+                user_id,
                 conversation_id,
-
                 "user",
-
                 message
-
             )
 
             if get_conversation_title(
@@ -1131,7 +1199,8 @@ User Question:
                 max_tokens=MAX_TOKENS
             )
 
-            save_message(
+            conversation_id = persist_owned_message(
+                user_id,
                 conversation_id,
                 "assistant",
                 reply
@@ -1197,13 +1266,15 @@ User Question:
                     "Please image dobara try karo."
                 )
 
-            save_message(
+            conversation_id = persist_owned_message(
+                user_id,
                 conversation_id,
                 "user",
                 message
             )
 
-            save_message(
+            conversation_id = persist_owned_message(
+                user_id,
                 conversation_id,
                 "assistant",
                 reply
@@ -1214,7 +1285,7 @@ User Question:
             })
     except Exception as e:
 
-        print("ASK ERROR:", type(e).__name__)
+        log_ask_error(e)
 
         return jsonify({
             "error": "Something went wrong. Please try again."

@@ -4,6 +4,8 @@ import time
 from werkzeug.security import generate_password_hash, check_password_hash
 
 DATABASE = os.getenv("DATABASE_PATH", "chat_history.db").strip() or "chat_history.db"
+# Bounded wait for volume + Gunicorn writers. Stays under the 30s worker timeout.
+SQLITE_BUSY_TIMEOUT_SECONDS = 15
 
 print("=" * 50)
 print("DATABASE: ready")
@@ -12,8 +14,9 @@ print("=" * 50)
 
 def connect_db():
     """Shared SQLite connection: timeout for workers, FK enforcement."""
-    conn = sqlite3.connect(DATABASE, timeout=10)
+    conn = sqlite3.connect(DATABASE, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = %d" % (SQLITE_BUSY_TIMEOUT_SECONDS * 1000))
     return conn
 
 
