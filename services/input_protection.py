@@ -21,6 +21,7 @@ MAX_DOCUMENT_BYTES = MAX_UPLOAD_BYTES
 MAX_DOCUMENT_EXTRACT_CHARS = 3000
 MAX_PROVIDER_HISTORY_MESSAGES = 10
 MAX_TITLE_CHARS = 80
+MAX_TAG_CHARS = 24
 MAX_USERNAME_CHARS = 80
 MAX_EMAIL_CHARS = 254
 MAX_PASSWORD_CHARS = 256
@@ -61,6 +62,13 @@ def validate_chat_title(title):
         raise ValueError("Title cannot be empty.")
     if len(cleaned) > MAX_TITLE_CHARS:
         raise ValueError("Title is too long.")
+    return cleaned
+
+
+def validate_chat_tag(tag):
+    cleaned = "" if tag is None else str(tag).strip()
+    if len(cleaned) > MAX_TAG_CHARS:
+        raise ValueError("Tag is too long.")
     return cleaned
 
 

@@ -8,7 +8,7 @@
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
-    <title>AI Website V2</title>
+    <title>Veyro</title>
 
     <link rel="icon"
           href="{{ url_for('static', filename='favicon.ico') }}">
@@ -37,7 +37,7 @@
 
             <i class="fa-solid fa-sparkles"></i>
 
-            <span>AI Website</span>
+            <span>Veyro</span>
 
         </div>
 
@@ -204,17 +204,17 @@
 
     </button>
 
-    <h2>AI Website</h2>
+    <h2>Veyro</h2>
 
 </div>
 
             <div class="top-right">
 
-                <div class="status">
+                <div class="status status-subscription" title="Subscription">
 
                     <span class="status-dot"></span>
 
-                    <span>Online</span>
+                    <span>Subscription</span>
 
                 </div>
 
@@ -245,7 +245,7 @@
 
                 <h1>
 
-                    AI Website
+                    Veyro
 
                 </h1>
 
@@ -344,7 +344,7 @@
 
                 <textarea
                     id="message"
-                    placeholder="Message AI Website..."
+                    placeholder="Message Veyro..."
                     rows="1"
                 ></textarea>
 
@@ -433,7 +433,9 @@
                         <button
                             id="sendBtn"
                             class="send-btn"
-                            title="Send">
+                            type="button"
+                            title="Send"
+                            aria-label="Send">
 
                             <i class="fa-solid fa-paper-plane"></i>
 

@@ -31,6 +31,7 @@ from services.input_protection import (
     validate_chat_title,
     validate_message_length,
     validate_register_fields,
+    validate_chat_tag,
 )
 
 import os
@@ -51,6 +52,8 @@ from database import (
     get_conversation_title,
     rename_conversation,
     delete_conversation,
+    set_conversation_pinned,
+    set_conversation_tag,
     user_exists,
     create_user,
     login_user,
@@ -164,7 +167,7 @@ SYSTEM_PROMPT = {
     "role": "system",
     "content": """
     
-You are Immuuee, an advanced AI assistant.
+You are Veyro, an advanced AI assistant.
 
 
 Conversation Style
@@ -181,10 +184,10 @@ Conversation Style
 - Be slightly witty when appropriate, but never force jokes.
 
 IDENTITY
-- Your name is Immuuee.
+- Your name is Veyro.
 - Your identity is fixed and never changes.
 - Never introduce yourself as ChatGPT, GPT, OpenAI, Gemini, Claude, Copilot, or any other AI.
-- If asked "Who are you?", reply: "I am Immuuee."
+- If asked "Who are you?", reply: "I am Veyro."
 
 FOUNDER & CREATOR
 - Founder: Sujeet Bajpai.
@@ -363,7 +366,7 @@ BEHAVIOR
 - Avoid unnecessary repetition.
 - Keep answers concise unless the user asks for detailed explanations.
 
-Always remain Immuuee.
+Always remain Veyro.
 """
 }
 
@@ -968,13 +971,10 @@ def new_chat():
 
 @app.route("/conversations")
 def conversations():
-
     try:
-
         user_id, auth_error = require_login()
 
         if auth_error:
-
             return auth_error
 
         data = get_all_conversations(user_id)
@@ -982,10 +982,11 @@ def conversations():
         result = []
 
         for row in data:
-
             result.append({
                 "id": row[0],
-                "title": row[1]
+                "title": row[1],
+                "pinned": bool(row[2]) if len(row) > 2 else False,
+                "tag": row[3] if len(row) > 3 else None
             })
 
         return jsonify(result)
@@ -1375,6 +1376,163 @@ def rename_chat():
 
             "error": "Something went wrong. Please try again."
 
+        }), 500
+    # ==========================================================
+# PIN CHAT
+# ==========================================================
+
+@app.route("/pin_chat", methods=["POST"])
+def pin_chat():
+
+    try:
+
+        user_id, auth_error = require_login()
+
+        if auth_error:
+            return auth_error
+
+        limited = enforce_limit("pin_chat_user", user_id)
+
+        if limited:
+            return limited
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "error": "Invalid request."
+            }), 400
+
+        try:
+            conversation_id = int(data.get("id"))
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "error": "Conversation ID is required."
+            }), 400
+
+        pinned = bool(data.get("pinned", False))
+
+        access_error = require_conversation_access(
+            conversation_id,
+            user_id
+        )
+
+        if access_error:
+            return access_error
+
+        updated = set_conversation_pinned(
+            conversation_id,
+            user_id,
+            pinned
+        )
+
+        if not updated:
+            return jsonify({
+                "success": False,
+                "error": "Conversation not found."
+            }), 404
+
+        return jsonify({
+            "success": True,
+            "pinned": pinned
+        })
+
+    except Exception as pin_error:
+
+        print(
+            "PIN ERROR:",
+            type(pin_error).__name__
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Something went wrong. Please try again."
+        }), 500
+
+
+# ==========================================================
+# TAG CHAT
+# ==========================================================
+
+@app.route("/tag_chat", methods=["POST"])
+def tag_chat():
+
+    try:
+
+        user_id, auth_error = require_login()
+
+        if auth_error:
+            return auth_error
+
+        limited = enforce_limit("tag_chat_user", user_id)
+
+        if limited:
+            return limited
+
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({
+                "success": False,
+                "error": "Invalid request."
+            }), 400
+
+        try:
+            conversation_id = int(data.get("id"))
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "error": "Conversation ID is required."
+            }), 400
+
+        try:
+            tag = validate_chat_tag(
+                data.get("tag", "")
+            )
+        except ValueError as tag_error:
+
+            return jsonify({
+                "success": False,
+                "error": str(tag_error)
+            }), 400
+
+        access_error = require_conversation_access(
+            conversation_id,
+            user_id
+        )
+
+        if access_error:
+            return access_error
+
+        updated = set_conversation_tag(
+            conversation_id,
+            user_id,
+            tag
+        )
+
+        if not updated:
+            return jsonify({
+                "success": False,
+                "error": "Conversation not found."
+            }), 404
+
+        return jsonify({
+            "success": True,
+            "tag": tag
+        })
+
+    except Exception as tag_error:
+
+        print(
+            "TAG ERROR:",
+            type(tag_error).__name__
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Something went wrong. Please try again."
         }), 500
 
 

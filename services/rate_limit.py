@@ -15,6 +15,8 @@ LIMITS = {
     "new_chat_user": (20, 60),
     "rename_user": (30, 60),
     "delete_chat_user": (20, 60),
+    "pin_chat_user": (30, 60),
+    "tag_chat_user": (30, 60),
 }
 
 

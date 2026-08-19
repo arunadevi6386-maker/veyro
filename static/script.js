@@ -25,7 +25,7 @@ newChatBtn.addEventListener("click", async function () {
                 ✨
             </div>
 
-            <h1>AI Website</h1>
+            <h1>Veyro</h1>
 
             <p>
                 What would you like to do today?

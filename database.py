@@ -100,6 +100,22 @@ def _migrate_users_google_sub(cursor, conn):
     )
 
 
+def _migrate_conversations_pin_tag(cursor, conn):
+    """Pin/tag columns for existing conversation rows. No data wipe."""
+    if not _table_has_column(cursor, "conversations", "pinned"):
+        cursor.execute(
+            """
+            ALTER TABLE conversations
+            ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0
+            """
+        )
+    if not _table_has_column(cursor, "conversations", "tag"):
+        cursor.execute(
+            "ALTER TABLE conversations ADD COLUMN tag TEXT"
+        )
+    conn.commit()
+
+
 def init_db():
     print("INIT DB CALLED")
     ensure_database_directory()
@@ -149,6 +165,7 @@ def init_db():
 
     _migrate_conversations_user_id(cursor, conn)
     _migrate_users_google_sub(cursor, conn)
+    _migrate_conversations_pin_tag(cursor, conn)
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rate_limits (
@@ -326,10 +343,10 @@ def get_all_conversations(user_id):
     cursor = conn.cursor()
 
     cursor.execute("""
-    SELECT id, title
+    SELECT id, title, COALESCE(pinned, 0), tag
     FROM conversations
     WHERE user_id = ? AND title != 'New Chat'
-    ORDER BY id DESC
+    ORDER BY COALESCE(pinned, 0) DESC, id DESC
 """, (user_id,))
 
     data = cursor.fetchall()
@@ -622,6 +639,67 @@ def rename_conversation(conversation_id, new_title, user_id):
     conn.commit()
     conn.close()
 
+
+def set_conversation_pinned(conversation_id, user_id, pinned):
+    if user_id is None:
+        raise ValueError("user_id is required")
+    try:
+        conversation_id = int(conversation_id)
+        user_id = int(user_id)
+        pinned_flag = 1 if pinned else 0
+    except (TypeError, ValueError):
+        return False
+
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE conversations
+            SET pinned = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (pinned_flag, conversation_id, user_id),
+        )
+        updated = cursor.rowcount > 0
+        conn.commit()
+        return updated
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def set_conversation_tag(conversation_id, user_id, tag):
+    if user_id is None:
+        raise ValueError("user_id is required")
+    try:
+        conversation_id = int(conversation_id)
+        user_id = int(user_id)
+    except (TypeError, ValueError):
+        return False
+
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE conversations
+            SET tag = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (tag or None, conversation_id, user_id),
+        )
+        updated = cursor.rowcount > 0
+        conn.commit()
+        return updated
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
 # ==========================================================
 # ADMIN
 # ==========================================================
@@ -760,7 +838,16 @@ def get_dashboard_stats():
     cursor.execute("SELECT COUNT(*) FROM chats")
     total_requests = cursor.fetchone()[0]
 
-    online_users = 1
+    cursor.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'")
+    admin_count = cursor.fetchone()[0]
+
+    cursor.execute(
+        """
+        SELECT COUNT(*) FROM users
+        WHERE google_sub IS NOT NULL AND TRIM(google_sub) != ''
+        """
+    )
+    google_users = cursor.fetchone()[0]
 
     conn.close()
 
@@ -769,7 +856,8 @@ def get_dashboard_stats():
         "total_users": total_users,
         "total_chats": total_chats,
         "total_requests": total_requests,
-        "online_users": online_users
+        "admin_count": admin_count,
+        "google_users": google_users,
 
     }
 # ==========================================================

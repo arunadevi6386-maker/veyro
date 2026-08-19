@@ -568,6 +568,22 @@ textarea{
     background:#22c55e;
 }
 
+.status-subscription{
+
+    color:#3b82f6;
+
+    font-weight:600;
+
+    letter-spacing:.01em;
+}
+
+.status-subscription .status-dot{
+
+    background:#3b82f6;
+
+    box-shadow:0 0 0 3px rgba(59,130,246,.22);
+}
+
 .theme-btn{
 
     width:38px;
@@ -939,10 +955,100 @@ textarea{
     transition:.2s;
 }
 
-.tool-btn:hover,
-.send-btn:hover{
+.tool-btn:hover{
 
     background:#4a4a4a;
+}
+
+.send-btn{
+
+    color:#eef2ff;
+
+    cursor:pointer;
+
+    border:none;
+
+    flex-shrink:0;
+
+    transition:
+        transform .18s ease,
+        background .18s ease,
+        box-shadow .18s ease,
+        opacity .18s ease;
+}
+
+.send-btn:hover:not(:disabled):not(.is-sending){
+
+    background:#3b6cff;
+
+    transform:translateY(-1px);
+
+    box-shadow:0 8px 18px rgba(59,108,255,.32);
+}
+
+.send-btn:active:not(:disabled):not(.is-sending){
+
+    transform:scale(0.94);
+
+    box-shadow:none;
+}
+
+.send-btn:disabled,
+.send-btn.is-sending{
+
+    opacity:.72;
+
+    cursor:default;
+
+    transform:none;
+
+    box-shadow:none;
+
+    background:#2f3a5c;
+}
+
+.send-btn.is-sending i{
+
+    animation:veyro-send-pulse .75s ease-in-out infinite;
+}
+
+.send-btn.is-sent{
+
+    background:#2563eb;
+}
+
+.send-btn.is-sent i{
+
+    transform:translateY(-2px);
+}
+
+@keyframes veyro-send-pulse{
+
+    0%,
+    100%{
+        opacity:.45;
+        transform:translateY(0);
+    }
+
+    50%{
+        opacity:1;
+        transform:translateY(-2px);
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce){
+
+    .send-btn,
+    .send-btn i{
+
+        animation:none !important;
+
+        transition:background .15s ease, opacity .15s ease !important;
+
+        transform:none !important;
+    }
+
 }
 
 .model-btn{
@@ -3661,6 +3767,825 @@ textarea{
         opacity: 0 !important;
         transition: none !important;
         pointer-events: none !important;
+    }
+
+}
+/* =====================================================
+   CHAT ACTION MENU
+===================================================== */
+
+.chat-action-menu {
+    position: fixed;
+    z-index: 99999;
+
+    min-width: 180px;
+
+    padding: 6px;
+
+    background: #242424;
+    border: 1px solid #3a3a3a;
+    border-radius: 12px;
+
+    box-shadow:
+        0 14px 35px rgba(0, 0, 0, 0.35);
+
+    animation: chatActionMenuIn 0.16s ease-out;
+}
+
+.chat-action-menu button {
+    width: 100%;
+
+    display: flex;
+    align-items: center;
+
+    gap: 10px;
+
+    padding: 10px 12px;
+
+    border: 0;
+    border-radius: 8px;
+
+    background: transparent;
+
+    color: #eeeeee;
+
+    font: inherit;
+    text-align: left;
+
+    cursor: pointer;
+
+    transition:
+        background 0.15s ease,
+        transform 0.15s ease;
+}
+
+.chat-action-menu button:hover {
+    background: #343434;
+}
+
+.chat-action-menu button:active {
+    transform: scale(0.97);
+}
+
+.chat-action-menu button i {
+    width: 18px;
+
+    text-align: center;
+
+    opacity: 0.85;
+}
+
+.chat-action-menu button span {
+    flex: 1;
+}
+
+@keyframes chatActionMenuIn {
+
+    from {
+        opacity: 0;
+        transform: translateY(-5px) scale(0.97);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .chat-action-menu {
+        animation: none;
+    }
+
+    .chat-action-menu button {
+        transition: none;
+    }
+
+}
+/* =====================================================
+   VEYRO CHAT INPUT MODAL
+===================================================== */
+
+.chat-input-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 20px;
+
+    background: rgba(0, 0, 0, 0.58);
+
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+
+    animation: veyroModalFadeIn 0.18s ease-out;
+}
+
+.chat-input-modal-card {
+    width: min(420px, 100%);
+
+    background: #1d1d1f;
+
+    border: 1px solid rgba(255, 255, 255, 0.09);
+
+    border-radius: 20px;
+
+    box-shadow:
+        0 25px 70px rgba(0, 0, 0, 0.45);
+
+    overflow: hidden;
+
+    animation: veyroModalScaleIn 0.2s ease-out;
+}
+
+.chat-input-modal-header {
+    display: flex;
+    align-items: center;
+
+    gap: 12px;
+
+    padding: 20px 20px 16px;
+}
+
+.chat-input-modal-icon {
+    width: 42px;
+    height: 42px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    border-radius: 12px;
+
+    background: rgba(80, 140, 255, 0.13);
+
+    color: #6ea8ff;
+
+    font-size: 16px;
+}
+
+.chat-input-modal-header h3 {
+    margin: 0;
+
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.chat-input-modal-header p {
+    margin: 4px 0 0;
+
+    color: rgba(255, 255, 255, 0.55);
+
+    font-size: 13px;
+}
+
+.chat-input-modal-close {
+    margin-left: auto;
+
+    width: 34px;
+    height: 34px;
+
+    border: 0;
+    border-radius: 9px;
+
+    background: transparent;
+
+    color: rgba(255, 255, 255, 0.55);
+
+    cursor: pointer;
+
+    transition:
+        background 0.15s ease,
+        color 0.15s ease;
+}
+
+.chat-input-modal-close:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: #fff;
+}
+
+.chat-input-modal-body {
+    padding: 4px 20px 20px;
+}
+
+.chat-input-modal-field {
+    width: 100%;
+
+    box-sizing: border-box;
+
+    padding: 13px 14px;
+
+    border: 1px solid rgba(255, 255, 255, 0.12);
+
+    border-radius: 12px;
+
+    outline: none;
+
+    background: rgba(255, 255, 255, 0.055);
+
+    color: #fff;
+
+    font: inherit;
+
+    transition:
+        border-color 0.15s ease,
+        box-shadow 0.15s ease,
+        background 0.15s ease;
+}
+
+.chat-input-modal-field::placeholder {
+    color: rgba(255, 255, 255, 0.35);
+}
+
+.chat-input-modal-field:focus {
+    border-color: rgba(100, 155, 255, 0.75);
+
+    background: rgba(255, 255, 255, 0.075);
+
+    box-shadow:
+        0 0 0 3px rgba(80, 140, 255, 0.12);
+}
+
+.chat-input-modal-actions {
+    display: flex;
+
+    justify-content: flex-end;
+
+    gap: 10px;
+
+    padding: 14px 20px 20px;
+}
+
+.chat-input-modal-actions button {
+    min-height: 40px;
+
+    padding: 0 16px;
+
+    border-radius: 10px;
+
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+
+    cursor: pointer;
+
+    transition:
+        transform 0.15s ease,
+        opacity 0.15s ease,
+        background 0.15s ease;
+}
+
+.chat-input-modal-actions button:active {
+    transform: scale(0.97);
+}
+
+.chat-input-modal-cancel {
+    border: 1px solid rgba(255, 255, 255, 0.10);
+
+    background: rgba(255, 255, 255, 0.05);
+
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.chat-input-modal-cancel:hover {
+    background: rgba(255, 255, 255, 0.09);
+}
+
+.chat-input-modal-save {
+    border: 0;
+
+    background: #4f8cff;
+
+    color: #fff;
+}
+
+.chat-input-modal-save:hover {
+    opacity: 0.9;
+}
+
+@keyframes veyroModalFadeIn {
+
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+
+}
+
+@keyframes veyroModalScaleIn {
+
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.97);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .chat-input-modal,
+    .chat-input-modal-card {
+        animation: none;
+    }
+
+    .chat-input-modal-field,
+    .chat-input-modal-actions button,
+    .chat-input-modal-close {
+        transition: none;
+    }
+
+}
+/* =====================================================
+   CHAT DELETE / MOBILE SWIPE
+===================================================== */
+
+.recent-chat {
+    position: relative;
+    overflow: hidden;
+
+    transition:
+        opacity 0.28s ease,
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.recent-chat-content {
+    position: relative;
+    z-index: 2;
+
+    display: flex;
+    align-items: center;
+
+    width: 100%;
+    min-height: 48px;
+
+    gap: 10px;
+
+    transform: translate3d(0, 0, 0);
+
+    transition:
+        transform 0.30s cubic-bezier(0.22, 1, 0.36, 1);
+
+    will-change: transform;
+
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.recent-chat-delete {
+    position: absolute;
+
+    left: 8px;
+    top: 50%;
+
+    width: 40px;
+    height: 40px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    transform:
+        translate3d(-8px, -50%, 0)
+        scale(0.92);
+
+    border: 0;
+    border-radius: 11px;
+
+    background: rgba(220, 70, 70, 0.14);
+
+    color: #ff6b6b;
+
+    z-index: 1;
+
+    opacity: 0;
+    pointer-events: none;
+
+    transition:
+        opacity 0.22s ease,
+        transform 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+        background 0.18s ease;
+
+    will-change: transform, opacity;
+}
+
+.recent-chat-delete:hover {
+    background: rgba(220, 70, 70, 0.22);
+}
+
+.recent-chat-delete:active {
+    transform:
+        translate3d(0, -50%, 0)
+        scale(0.94);
+}
+
+
+/* =====================================================
+   MOBILE
+===================================================== */
+
+@media (max-width: 768px) {
+
+    .recent-chat {
+        touch-action: pan-y;
+    }
+
+    .recent-chat-content {
+        transition:
+            transform 0.30s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+}
+
+
+/* =====================================================
+   DESKTOP
+===================================================== */
+
+@media (min-width: 769px) {
+
+    .recent-chat-content {
+        transform: none !important;
+    }
+
+    .recent-chat-delete {
+        position: static;
+
+        width: 28px;
+        height: 28px;
+
+        transform: none;
+
+        opacity: 1;
+        pointer-events: auto;
+
+        flex-shrink: 0;
+
+        margin-left: auto;
+
+        background: transparent;
+        color: #aaaaaa;
+
+        border-radius: 8px;
+    }
+
+    .recent-chat-delete:hover {
+        background: #4a3030;
+        color: #ffffff;
+
+        transform: none;
+    }
+
+}
+
+
+/* =====================================================
+   REDUCED MOTION
+===================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .recent-chat,
+    .recent-chat-content,
+    .recent-chat-delete {
+        transition: none !important;
+    }
+
+}
+/* =====================================================
+   RECENT CHAT - LONG PRESS PROTECTION
+===================================================== */
+
+.recent-chat,
+.recent-chat-content,
+.recent-chat span,
+.recent-chat i {
+    -webkit-user-select: none;
+    user-select: none;
+
+    -webkit-touch-callout: none;
+}
+
+@media (max-width: 768px) {
+
+    .recent-chat,
+    .recent-chat-content {
+        -webkit-tap-highlight-color: transparent;
+    }
+
+}
+/* =====================================================
+   DESKTOP SIDEBAR COLLAPSED BUTTON
+===================================================== */
+
+@media (min-width: 769px) {
+
+    .sidebar.collapsed #sidebarToggle {
+        display: flex !important;
+
+        width: 36px;
+        height: 36px;
+
+        align-items: center;
+        justify-content: center;
+
+        border-radius: 10px;
+
+        color: #ffffff;
+        background: transparent;
+
+        font-size: 0;
+    }
+
+    .sidebar.collapsed #sidebarToggle::before {
+        content: "☰";
+
+        font-size: 20px;
+        line-height: 1;
+
+        display: block;
+    }
+
+    .sidebar.collapsed #sidebarToggle:hover {
+        background: #303030;
+    }
+
+}
+/* =====================================================
+   VEYRO DESKTOP SIDEBAR FINAL FIX
+===================================================== */
+
+@media (min-width: 769px) {
+
+    /* ---------------------------------
+       SIDEBAR OPEN
+    --------------------------------- */
+
+    @media (min-width: 769px) {
+
+    .sidebar.collapsed .sidebar-title {
+        display: none;
+    }
+
+    .sidebar.collapsed #searchToggle {
+        display: none;
+    }
+
+    .sidebar:not(.collapsed) #searchToggle {
+        display: flex;
+    }
+
+}
+
+
+    /* ---------------------------------
+       SIDEBAR CLOSED
+    --------------------------------- */
+
+    .sidebar.collapsed {
+        width: 72px;
+    }
+
+    /* Sidebar ke andar Veyro hide */
+    .sidebar.collapsed .sidebar-title {
+        display: none;
+    }
+
+    /* Search button hide */
+    .sidebar.collapsed #searchToggle {
+        display: none;
+    }
+    
+
+    /* Bars button ko center mein rakho */
+    .sidebar.collapsed .sidebar-actions {
+        width: 100%;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .sidebar.collapsed #sidebarToggle {
+        display: flex;
+        width: 36px;
+        height: 36px;
+        align-items: center;
+        justify-content: center;
+    }
+
+    /* ---------------------------------
+       TOPBAR VEYRO
+    --------------------------------- */
+
+    /* Sidebar OPEN → topbar Veyro hide */
+    .sidebar:not(.collapsed) ~ .main-content .page-title {
+        display: none;
+    }
+
+    /* Sidebar CLOSED → topbar Veyro show */
+    .sidebar.collapsed ~ .main-content .page-title {
+        display: block;
+    }
+
+}
+/* =====================================================
+   DESKTOP SIDEBAR - SEARCH ONLY WHEN OPEN
+===================================================== */
+
+@media (min-width: 769px) {
+
+    /* Sidebar CLOSED */
+    #sidebar.collapsed #searchToggle {
+        display: none !important;
+    }
+
+    /* Sidebar OPEN */
+    #sidebar:not(.collapsed) #searchToggle {
+        display: flex !important;
+    }
+
+}
+
+/* =====================================================
+   VEYRO SIDEBAR FINAL STATE
+===================================================== */
+
+@media (min-width: 769px) {
+
+    /* =========================
+       SIDEBAR OPEN
+    ========================= */
+
+    #sidebar:not(.collapsed) #sidebarBrand {
+        display: block !important;
+    }
+
+    #sidebar:not(.collapsed) #searchToggle {
+        display: flex !important;
+    }
+
+    #sidebar:not(.collapsed) #sidebarToggle {
+        display: flex !important;
+    }
+
+    #sidebar:not(.collapsed) + .main-content .page-title {
+        display: none !important;
+    }
+
+
+    /* =========================
+       SIDEBAR CLOSED
+    ========================= */
+
+    #sidebar.collapsed #sidebarBrand {
+        display: none !important;
+    }
+
+    #sidebar.collapsed #searchToggle {
+        display: none !important;
+    }
+
+    #sidebar.collapsed #sidebarToggle {
+        display: flex !important;
+    }
+
+    #sidebar.collapsed + .main-content .page-title {
+        display: block !important;
+    }
+
+
+    /* Keep collapsed width */
+    #sidebar.collapsed {
+        width: 72px !important;
+    }
+
+    /* Center remaining controls */
+    #sidebar.collapsed .sidebar-header {
+        justify-content: center !important;
+        padding: 0 !important;
+    }
+
+    #sidebar.collapsed .sidebar-actions {
+        width: 100%;
+        justify-content: center !important;
+        align-items: center;
+    }
+
+}
+/* =====================================================
+   DESKTOP SIDEBAR STATE — FINAL
+===================================================== */
+
+@media (min-width: 769px) {
+
+    /* SIDEBAR OPEN */
+    #sidebar:not(.collapsed) #searchBtn {
+        display: flex !important;
+    }
+
+    #sidebar:not(.collapsed) .logo {
+        display: flex !important;
+    }
+
+    #sidebar:not(.collapsed) ~ .main .top-left h2 {
+        display: none !important;
+    }
+
+
+    /* SIDEBAR CLOSED */
+    #sidebar.collapsed #searchBtn {
+        display: none !important;
+    }
+
+    #sidebar.collapsed .logo {
+        display: none !important;
+    }
+
+    #sidebar.collapsed ~ .main .top-left h2 {
+        display: block !important;
+    }
+
+}
+/* =====================================================
+   DESKTOP AI TYPING INDICATOR
+===================================================== */
+
+@media (min-width: 769px) {
+
+    .typing {
+        display: flex;
+        align-items: center;
+
+        width: fit-content;
+
+        margin: 8px 0 10px 14px;
+
+        padding: 9px 13px;
+
+        gap: 8px;
+
+        border-radius: 14px;
+
+        font-size: 12px;
+        line-height: 1;
+
+        background: #2b2b2b;
+        color: #bdbdbd;
+
+        box-sizing: border-box;
+    }
+
+    .typing i {
+        font-size: 11px;
+    }
+
+    .typing span {
+        white-space: nowrap;
+    }
+
+}
+/* =====================================================
+   DESKTOP AI TYPING SPINNER ANIMATION
+===================================================== */
+
+@media (min-width: 769px) {
+
+    .typing i.fa-spin {
+        display: inline-block !important;
+
+        animation-name: veyroTypingSpin !important;
+        animation-duration: 1s !important;
+        animation-timing-function: linear !important;
+        animation-iteration-count: infinite !important;
+
+        transform-origin: center center;
+    }
+
+}
+
+@keyframes veyroTypingSpin {
+
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
     }
 
 }
