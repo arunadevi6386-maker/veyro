@@ -24,8 +24,289 @@ const typing = document.getElementById("typing");
 const recentChats = document.getElementById("recentChats");
 const sidebar = document.getElementById("sidebar");
 const sidebarToggle = document.getElementById("sidebarToggle");
+const themeToggle = document.getElementById("themeToggle");
+const appearanceBtn = document.getElementById("appearanceBtn");
+const appearancePanel = document.getElementById("appearancePanel");
+const appearanceClose = document.getElementById("appearanceClose");
+const accentColorPicker = document.getElementById("accentColorPicker");
+const accentPickerValue = document.querySelector(".accent-picker-value");
+const resetAppearance = document.getElementById("resetAppearance");
+const glassTransparencySection = document.getElementById("glassTransparencySection");
+const glassTransparency = document.getElementById("glassTransparency");
+const glassTransparencyValue = document.getElementById("glassTransparencyValue");
+
+const DEFAULT_ACCENT = "#4f8cff";
+const DEFAULT_GLASS_OPACITY = 55;
+const ACCENT_PRESETS = [
+    "#4f8cff",
+    "#16a085",
+    "#d9903d",
+    "#cf6475",
+    "#718096"
+];
 
 let voiceMode = false;
+
+function isValidHexColor(value) {
+    return /^#[0-9a-f]{6}$/i.test(value || "");
+}
+
+function hexToRgb(hex) {
+    return {
+        red: parseInt(hex.slice(1, 3), 16),
+        green: parseInt(hex.slice(3, 5), 16),
+        blue: parseInt(hex.slice(5, 7), 16)
+    };
+}
+
+function getAccentHover(hex) {
+    const rgb = hexToRgb(hex);
+    return "#" + [rgb.red, rgb.green, rgb.blue]
+        .map(value => Math.max(0, Math.round(value * 0.84)).toString(16).padStart(2, "0"))
+        .join("");
+}
+
+function applyGlassOpacity(value, persist = true) {
+    const parsed = Number.parseInt(value, 10);
+    const opacity = Number.isFinite(parsed)
+        ? Math.min(80, Math.max(0, parsed))
+        : DEFAULT_GLASS_OPACITY;
+    const root = document.documentElement;
+
+    root.style.setProperty("--glass-opacity", String(opacity / 100));
+    root.style.setProperty("--glass-alpha", String(1 - opacity / 100));
+
+    if (persist) {
+        localStorage.setItem("veyro-glass-opacity", String(opacity));
+    }
+
+    if (glassTransparency) {
+        glassTransparency.value = String(opacity);
+        glassTransparency.setAttribute("aria-valuenow", String(opacity));
+    }
+
+    if (glassTransparencyValue) {
+        glassTransparencyValue.textContent = `${opacity}%`;
+    }
+}
+
+function updateGlassControls(theme) {
+    const glassSelected = theme === "glass";
+
+    if (glassTransparencySection) {
+        glassTransparencySection.hidden = !glassSelected;
+    }
+
+    if (glassTransparency) {
+        glassTransparency.disabled = !glassSelected;
+    }
+}
+
+function applyTheme(theme, persist = true) {
+    const nextTheme = ["light", "glass"].includes(theme)
+        ? theme
+        : "dark";
+
+    document.documentElement.dataset.theme = nextTheme;
+
+    if (persist) {
+        localStorage.setItem("veyro-theme", nextTheme);
+    }
+
+    if (themeToggle) {
+        const icon = themeToggle.querySelector("i");
+        const nextLabel = nextTheme === "dark"
+            ? "Switch to light theme"
+            : "Switch to dark theme";
+
+        if (icon) {
+            icon.className = nextTheme === "dark"
+                ? "fa-regular fa-sun"
+                : "fa-regular fa-moon";
+            icon.setAttribute("aria-hidden", "true");
+        }
+
+        themeToggle.title = nextLabel;
+        themeToggle.setAttribute("aria-label", nextLabel);
+    }
+
+    document.querySelectorAll("[data-theme-choice]").forEach(function (button) {
+        const selected = button.dataset.themeChoice === nextTheme;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-pressed", String(selected));
+    });
+
+    updateGlassControls(nextTheme);
+}
+
+function applyAccent(color, persist = true) {
+    const accent = isValidHexColor(color) ? color.toLowerCase() : DEFAULT_ACCENT;
+    const root = document.documentElement;
+    const rgb = hexToRgb(accent);
+
+    root.style.setProperty("--accent-color", accent);
+    root.style.setProperty("--accent-hover", getAccentHover(accent));
+    root.style.setProperty(
+        "--accent-soft",
+        `rgba(${rgb.red}, ${rgb.green}, ${rgb.blue}, 0.16)`
+    );
+
+    if (persist) {
+        localStorage.setItem("veyro-accent", accent);
+    }
+
+    if (accentColorPicker) {
+        accentColorPicker.value = accent;
+    }
+
+    if (accentPickerValue) {
+        accentPickerValue.textContent = accent.toUpperCase();
+    }
+
+    document.querySelectorAll("[data-accent]").forEach(function (button) {
+        const selected = button.dataset.accent.toLowerCase() === accent;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-pressed", String(selected));
+    });
+}
+
+function closeAppearancePanel() {
+    if (!appearancePanel) {
+        return;
+    }
+
+    appearancePanel.hidden = true;
+
+    if (appearanceBtn) {
+        appearanceBtn.setAttribute("aria-expanded", "false");
+    }
+}
+
+function openAppearancePanel() {
+    if (!appearancePanel) {
+        return;
+    }
+
+    applyTheme(document.documentElement.dataset.theme, false);
+    applyAccent(localStorage.getItem("veyro-accent") || DEFAULT_ACCENT, false);
+    applyGlassOpacity(
+        localStorage.getItem("veyro-glass-opacity") || DEFAULT_GLASS_OPACITY,
+        false
+    );
+    appearancePanel.hidden = false;
+
+    if (appearanceBtn) {
+        appearanceBtn.setAttribute("aria-expanded", "true");
+    }
+
+    requestAnimationFrame(function () {
+        if (appearanceClose) {
+            appearanceClose.focus();
+        }
+    });
+}
+
+applyTheme(document.documentElement.dataset.theme, false);
+applyAccent(localStorage.getItem("veyro-accent") || DEFAULT_ACCENT, false);
+applyGlassOpacity(
+    localStorage.getItem("veyro-glass-opacity") || DEFAULT_GLASS_OPACITY,
+    false
+);
+
+if (themeToggle) {
+    themeToggle.addEventListener("click", function () {
+        const current = document.documentElement.dataset.theme;
+        applyTheme(current === "dark" ? "light" : "dark");
+    });
+}
+
+if (appearanceBtn) {
+    appearanceBtn.addEventListener("click", function (event) {
+        event.stopPropagation();
+
+        if (appearancePanel && !appearancePanel.hidden) {
+            closeAppearancePanel();
+        } else {
+            openAppearancePanel();
+        }
+    });
+}
+
+if (appearanceClose) {
+    appearanceClose.addEventListener("click", closeAppearancePanel);
+}
+
+document.querySelectorAll("[data-theme-choice]").forEach(function (button) {
+    button.addEventListener("click", function () {
+        applyTheme(button.dataset.themeChoice);
+    });
+});
+
+document.querySelectorAll("[data-accent]").forEach(function (button) {
+    button.style.setProperty("--swatch-color", button.dataset.accent);
+    button.addEventListener("click", function () {
+        applyAccent(button.dataset.accent);
+    });
+});
+
+if (accentColorPicker) {
+    accentColorPicker.addEventListener("input", function () {
+        applyAccent(accentColorPicker.value);
+    });
+}
+
+if (glassTransparency) {
+    glassTransparency.addEventListener("input", function () {
+        applyGlassOpacity(glassTransparency.value);
+    });
+}
+
+if (resetAppearance) {
+    resetAppearance.addEventListener("click", function () {
+        applyTheme("dark");
+        applyAccent(DEFAULT_ACCENT);
+        applyGlassOpacity(DEFAULT_GLASS_OPACITY);
+    });
+}
+
+document.addEventListener("click", function (event) {
+    if (
+        appearancePanel &&
+        !appearancePanel.hidden &&
+        !appearancePanel.contains(event.target) &&
+        !appearanceBtn?.contains(event.target)
+    ) {
+        closeAppearancePanel();
+    }
+});
+
+document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") {
+        closeAppearancePanel();
+    }
+});
+
+if (recentChats && !recentChats._veyroActionButtonBound) {
+    recentChats._veyroActionButtonBound = true;
+
+    recentChats.addEventListener("click", function (event) {
+        const actionButton = event.target.closest(".recent-chat-actions");
+
+        if (!actionButton || window.innerWidth <= 768) {
+            return;
+        }
+
+        const chatButton = actionButton.closest(".recent-chat");
+
+        if (!chatButton || !chatButton._veyroChatItem) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        showChatActionMenu(chatButton._veyroChatItem, chatButton, true);
+    });
+}
 // ======================================================
 // VEYRO HAPTIC FEEDBACK
 // ======================================================
@@ -168,6 +449,8 @@ if (mobileMenuBtn && sidebar) {
 // RESET CHAT SWIPE STATES
 // ======================================================
 
+let activeSwipeChat = null;
+
 function resetChatSwipeStates() {
 
     document
@@ -188,7 +471,17 @@ function resetChatSwipeStates() {
 
         });
 
+    activeSwipeChat = null;
+
 }
+
+document.addEventListener("touchstart", function (event) {
+
+    if (!event.target.closest(".recent-chat")) {
+        resetChatSwipeStates();
+    }
+
+}, { passive: true });
 // ======================================================
 // MOBILE SIDEBAR CONTROL
 // ======================================================
@@ -646,14 +939,17 @@ function addMessage(sender, text, type) {
     copyBtn.innerHTML =
         '<i class="fa-regular fa-copy"></i>';
 
-copyBtn.onclick = async function () {
+copyBtn.onclick = async function (event) {
+    event.preventDefault();
+    event.stopPropagation();
 
     try {
 
         if (
-            navigator.clipboard &&
-            window.isSecureContext
-        ) {
+    navigator.clipboard &&
+    navigator.clipboard.writeText &&
+    window.isSecureContext
+) {
 
             await navigator.clipboard.writeText(text);
 
@@ -673,7 +969,11 @@ copyBtn.onclick = async function () {
             temp.focus();
             temp.select();
 
-            document.execCommand("copy");
+           const copied = document.execCommand("copy");
+
+if (!copied) {
+    throw new Error("Copy command was rejected");
+}
 
             temp.remove();
         }
@@ -990,6 +1290,119 @@ async function sendMessage() {
     // Do NOT call input.focus() here.
 }
 // ======================================================
+// CHAT ACTION MENU
+// ======================================================
+
+function showChatActionMenu(chatItem, chatButton, includeDelete = false) {
+
+    const existing = document.getElementById("chatActionMenu");
+
+    if (existing) {
+        existing.remove();
+    }
+
+    const menu = document.createElement("div");
+    menu.id = "chatActionMenu";
+    menu.className = "chat-action-menu";
+    menu.setAttribute("role", "menu");
+
+    const actions = [
+        {
+            label: "Rename",
+            icon: "fa-pen",
+            run: function () {
+                renameChat(chatItem.id);
+            }
+        },
+        {
+            label: chatItem.tag ? "Edit Tag" : "Tag",
+            icon: "fa-tag",
+            run: function () {
+                editChatTag(chatItem.id, chatItem.tag || "");
+            }
+        },
+        {
+            label: chatItem.pinned ? "Unpin" : "Pin",
+            icon: chatItem.pinned ? "fa-thumbtack-slash" : "fa-thumbtack",
+            run: function () {
+                togglePinChat(chatItem.id, Boolean(chatItem.pinned));
+            }
+        }
+    ];
+
+    if (includeDelete) {
+        actions.push({
+            label: "Delete Chat",
+            icon: "fa-trash-can",
+            run: function () {
+                deleteChat(chatItem.id, chatButton, chatItem.title);
+            }
+        });
+    }
+
+    actions.forEach(function (action) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("role", "menuitem");
+        button.innerHTML = `
+            <i class="fa-solid ${action.icon}"></i>
+            <span>${action.label}</span>
+        `;
+
+        button.addEventListener("click", function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            menu.remove();
+            action.run();
+        });
+
+        menu.appendChild(button);
+    });
+
+    document.body.appendChild(menu);
+
+    const rect = chatButton.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const padding = 8;
+    const left = Math.min(
+        Math.max(padding, rect.left),
+        window.innerWidth - menuRect.width - padding
+    );
+    const top = Math.min(
+        Math.max(padding, rect.bottom),
+        window.innerHeight - menuRect.height - padding
+    );
+
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+
+    function closeMenu(event) {
+        if (event && menu.contains(event.target)) {
+            return;
+        }
+
+        menu.remove();
+        document.removeEventListener("click", closeMenu);
+        document.removeEventListener("touchstart", closeMenu);
+        document.removeEventListener("keydown", handleKeydown);
+    }
+
+    function handleKeydown(event) {
+        if (event.key === "Escape") {
+            closeMenu();
+        }
+    }
+
+    document.addEventListener("click", closeMenu);
+    document.addEventListener("touchstart", closeMenu, { passive: true });
+    document.addEventListener("keydown", handleKeydown);
+
+    const firstButton = menu.querySelector("button");
+    if (firstButton && window.innerWidth > 768) {
+        firstButton.focus();
+    }
+}
+// ======================================================
 // LOAD CONVERSATIONS
 // ======================================================
 
@@ -1016,346 +1429,165 @@ async function loadConversations() {
 
         chats.forEach(chatItem => {
 
-           const btn = document.createElement("div");
-           btn.className = "recent-chat";
-           btn.type = "button";
+            const btn = document.createElement("div");
+            btn.className = "recent-chat";
+            btn.dataset.chatId = String(chatItem.id);
+            btn.setAttribute("role", "button");
+            btn.setAttribute("tabindex", "0");
+            btn._veyroChatItem = chatItem;
 
-btn.className = "recent-chat";
-btn.dataset.chatId = chatItem.id;
-
-btn.setAttribute(
-    "role",
-    "button"
-);
-
-btn.setAttribute(
-    "tabindex",
-    "0"
-);
+            const chatContent = document.createElement("div");
+            chatContent.className = "recent-chat-content";
 
             const deleteBtn = document.createElement("button");
-
-deleteBtn.type = "button";
-deleteBtn.className = "recent-chat-delete";
-deleteBtn.setAttribute("aria-label", "Delete chat");
-deleteBtn.innerHTML =
-    '<i class="fa-regular fa-trash-can"></i>';
-
-const chatContent = document.createElement("div");
-
-chatContent.className = "recent-chat-content";
-
-const icon = document.createElement("i");
-
-icon.className = "fa-regular fa-comment";
-
-const title = document.createElement("span");
-
-title.textContent = chatItem.title;
-
-chatContent.appendChild(icon);
-chatContent.appendChild(title);
-
-btn.appendChild(deleteBtn);
-btn.appendChild(chatContent);
-// ======================================================
-// MOBILE SWIPE DELETE
-// ======================================================
-
-let swipeStartX = 0;
-let swipeStartY = 0;
-let swipeCurrentX = 0;
-let swipeTracking = false;
-let swipeOpened = false;
-
-chatContent.addEventListener("touchstart", function (e) {
-
-    if (window.innerWidth > 768) {
-        return;
-    }
-
-    if (!e.touches || !e.touches.length) {
-        return;
-    }
-
-    swipeStartX = e.touches[0].clientX;
-    swipeStartY = e.touches[0].clientY;
-    swipeCurrentX = swipeStartX;
-    swipeTracking = true;
-
-    // Previous swipe state reset
-    chatContent.style.transform =
-        "translate3d(0, 0, 0)";
-
-    deleteBtn.style.opacity = "0";
-    deleteBtn.style.pointerEvents = "none";
-
-    swipeOpened = false;
-
-}, { passive: true });
-
-
-chatContent.addEventListener("touchmove", function (e) {
-
-    if (!swipeTracking || window.innerWidth > 768) {
-        return;
-    }
-
-    if (!e.touches || !e.touches.length) {
-        return;
-    }
-
-    swipeCurrentX = e.touches[0].clientX;
-
-    const deltaX = swipeCurrentX - swipeStartX;
-
-    const deltaY = Math.abs(
-        e.touches[0].clientY - swipeStartY
-    );
-
-    // Vertical scrolling ko preserve karo
-    if (deltaY > Math.abs(deltaX)) {
-        swipeTracking = false;
-        return;
-    }
-
-    // Sirf RIGHT swipe
-    if (deltaX > 0) {
-
-        const distance = Math.min(deltaX, 90);
-
-        chatContent.style.transform =
-    `translate3d(${distance}px, 0, 0)`;
-    }
-
-}, { passive: true });
-
-
-chatContent.addEventListener("touchend", function () {
-
-    if (!swipeTracking || window.innerWidth > 768) {
-        return;
-    }
-
-    const deltaX =
-        swipeCurrentX - swipeStartX;
-
-    swipeTracking = false;
-
-    if (deltaX >= 70) {
-
-    chatContent.style.transform =
-    "translate3d(78px, 0, 0)";
-
-    deleteBtn.style.opacity = "1";
-    deleteBtn.style.pointerEvents = "auto";
-
-    swipeOpened = true;
-
-} else {
-
-    chatContent.style.transform =
-        "translate3d(0, 0, 0)";
-
-    deleteBtn.style.opacity = "0";
-    deleteBtn.style.pointerEvents = "none";
-
-    swipeOpened = false;
-}
-
-});
-// ======================================================
-// DELETE BUTTON ACTION
-// ======================================================
-
-deleteBtn.addEventListener("click", function (e) {
-
-    e.preventDefault();
-    e.stopPropagation();
-
-    deleteChat(
-        chatItem.id,
-        btn
-    );
-
-});
-
-           // ======================================================
-// CHAT ACTION MENU
-// ======================================================
-
-let chatActionMenu = null;
-
-function closeChatActionMenu() {
-
-    if (chatActionMenu) {
-        chatActionMenu.remove();
-        chatActionMenu = null;
-    }
-
-}
-
-function showChatActionMenu(chatItem, button) {
-
-    closeChatActionMenu();
-
-    const menu = document.createElement("div");
-
-    menu.className = "chat-action-menu";
-
-    menu.innerHTML = `
-        <button type="button" data-action="pin">
-            <i class="fa-solid fa-thumbtack"></i>
-            <span>${chatItem.pinned ? "Unpin" : "Pin"}</span>
-        </button>
-
-        <button type="button" data-action="rename">
-            <i class="fa-solid fa-pen"></i>
-            <span>Rename</span>
-        </button>
-
-        <button type="button" data-action="tag">
-            <i class="fa-solid fa-tag"></i>
-            <span>Tag</span>
-        </button>
-    `;
-
-    document.body.appendChild(menu);
-
-    chatActionMenu = menu;
-
-    const rect = button.getBoundingClientRect();
-
-    const menuWidth = menu.offsetWidth || 180;
-    const menuHeight = menu.offsetHeight || 150;
-
-    let left = rect.left;
-    let top = rect.bottom + 6;
-
-    if (left + menuWidth > window.innerWidth - 10) {
-        left = window.innerWidth - menuWidth - 10;
-    }
-
-    if (top + menuHeight > window.innerHeight - 10) {
-        top = rect.top - menuHeight - 6;
-    }
-
-    menu.style.left = Math.max(10, left) + "px";
-    menu.style.top = Math.max(10, top) + "px";
-
-    menu.querySelectorAll("button").forEach(function (actionButton) {
-
-        actionButton.addEventListener("click", function (event) {
-
-            event.preventDefault();
-            event.stopPropagation();
-
-            const action = actionButton.dataset.action;
-
-            closeChatActionMenu();
-
-            if (action === "rename") {
-                renameChat(chatItem.id);
-                return;
+            deleteBtn.type = "button";
+            deleteBtn.className = "recent-chat-delete";
+            deleteBtn.setAttribute("aria-label", "Delete Chat");
+            deleteBtn.innerHTML = `
+                <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                <span>Delete Chat</span>
+            `;
+
+            const icon = document.createElement("i");
+            icon.className = "fa-regular fa-comment";
+
+            const textWrap = document.createElement("div");
+            textWrap.className = "recent-chat-text";
+
+            const title = document.createElement("span");
+            title.className = "recent-chat-title";
+            title.textContent = chatItem.title;
+            textWrap.appendChild(title);
+
+            if (chatItem.tag) {
+                const tagBadge = document.createElement("span");
+                tagBadge.className = "recent-chat-tag";
+                tagBadge.textContent = String(chatItem.tag).trim();
+                textWrap.appendChild(tagBadge);
             }
 
-            if (action === "pin") {
-                togglePinChat(chatItem.id, Boolean(chatItem.pinned));
-                return;
+            chatContent.appendChild(icon);
+            chatContent.appendChild(textWrap);
+            btn.appendChild(chatContent);
+            btn.appendChild(deleteBtn);
+
+            const actionButton = document.createElement("button");
+            actionButton.type = "button";
+            actionButton.className = "recent-chat-actions";
+            actionButton.setAttribute("aria-label", "More chat actions");
+            actionButton.innerHTML = '<span aria-hidden="true">&hellip;</span>';
+            btn.appendChild(actionButton);
+
+            let swipeStartX = 0;
+            let swipeStartY = 0;
+            let swipeCurrentX = 0;
+            let swipeTracking = false;
+
+            chatContent.addEventListener("touchstart", function (e) {
+                if (window.innerWidth > 768 || !e.touches || !e.touches.length) {
+                    return;
+                }
+
+                resetChatSwipeStates();
+                activeSwipeChat = btn;
+                swipeStartX = e.touches[0].clientX;
+                swipeStartY = e.touches[0].clientY;
+                swipeCurrentX = swipeStartX;
+                swipeTracking = true;
+
+                chatContent.style.transform = "translate3d(0, 0, 0)";
+                deleteBtn.style.opacity = "0";
+                deleteBtn.style.pointerEvents = "none";
+            }, { passive: true });
+
+            chatContent.addEventListener("touchmove", function (e) {
+                if (!swipeTracking || window.innerWidth > 768 || !e.touches || !e.touches.length) {
+                    return;
+                }
+
+                swipeCurrentX = e.touches[0].clientX;
+                const deltaX = swipeCurrentX - swipeStartX;
+                const deltaY = Math.abs(e.touches[0].clientY - swipeStartY);
+
+                if (deltaY > Math.abs(deltaX)) {
+                    swipeTracking = false;
+                    resetChatSwipeStates();
+                    return;
+                }
+
+                if (deltaX > 0) {
+                    const distance = Math.min(deltaX, 108);
+                    chatContent.style.transform = `translate3d(${distance}px, 0, 0)`;
+                }
+            }, { passive: true });
+
+            chatContent.addEventListener("touchend", function () {
+                if (!swipeTracking || window.innerWidth > 768) {
+                    return;
+                }
+
+                const deltaX = swipeCurrentX - swipeStartX;
+                swipeTracking = false;
+
+                if (deltaX >= 70) {
+                    chatContent.style.transform = "translate3d(108px, 0, 0)";
+                    deleteBtn.style.opacity = "1";
+                    deleteBtn.style.pointerEvents = "auto";
+                    activeSwipeChat = btn;
+                } else {
+                    resetChatSwipeStates();
+                }
+            });
+
+            deleteBtn.addEventListener("click", function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                resetChatSwipeStates();
+                deleteChat(chatItem.id, btn, chatItem.title);
+            });
+
+            if (!btn._veyroRecentChatBound) {
+                btn._veyroRecentChatBound = true;
+
+                btn.addEventListener("contextmenu", function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    showChatActionMenu(chatItem, btn);
+                });
+
+                let longPressTimer = null;
+                let longPressFired = false;
+
+                btn.addEventListener("touchstart", function () {
+                    longPressFired = false;
+                    longPressTimer = setTimeout(function () {
+                        longPressFired = true;
+                        veyroVibrate(12);
+                        showChatActionMenu(chatItem, btn);
+                    }, 600);
+                }, { passive: true });
+
+                function cancelLongPress() {
+                    if (longPressTimer) {
+                        clearTimeout(longPressTimer);
+                        longPressTimer = null;
+                    }
+                }
+
+                btn.addEventListener("touchend", function (e) {
+                    cancelLongPress();
+                    if (longPressFired) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                });
+
+                btn.addEventListener("touchmove", function () {
+                    cancelLongPress();
+                });
             }
-
-            if (action === "tag") {
-                editChatTag(chatItem.id, chatItem.tag || "");
-            }
-
-        });
-
-    });
-}
-
-
-// Close menu when clicking somewhere else
-
-document.addEventListener("click", function (event) {
-
-    if (
-        chatActionMenu &&
-        !chatActionMenu.contains(event.target)
-    ) {
-        closeChatActionMenu();
-    }
-
-});
-
-
-// Desktop right-click
-
-btn.addEventListener("contextmenu", function (e) {
-
-    e.preventDefault();
-    e.stopPropagation();
-
-    showChatActionMenu(chatItem, btn);
-
-});
-
-
-// Mobile long press
-
-let longPressTimer = null;
-let longPressFired = false;
-
-btn.addEventListener("touchstart", function () {
-
-    longPressFired = false;
-
-    longPressTimer = setTimeout(function () {
-
-    longPressFired = true;
-
-    veyroVibrate(12);
-
-    showChatActionMenu(chatItem, btn);
-
-}, 600);
-
-}, { passive: true });
-
-
-function cancelLongPress() {
-
-    if (longPressTimer) {
-
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
-
-    }
-
-}
-
-
-btn.addEventListener("touchend", function (e) {
-
-    cancelLongPress();
-
-    if (longPressFired) {
-
-        e.preventDefault();
-        e.stopPropagation();
-
-    }
-
-});
-
-
-btn.addEventListener("touchmove", function () {
-
-    cancelLongPress();
-
-});
 
             recentChats.appendChild(btn);
-
         });
 
     }
@@ -1543,81 +1775,63 @@ async function togglePinChat(id, currentlyPinned) {
 async function editChatTag(id, currentTag) {
 
     showChatInputModal({
-
-        title: "Chat tag",
-
+        title: "Tag chat",
+        titleSubtitle: "Add or update a short label for this conversation.",
         value: currentTag || "",
-
-        placeholder: "e.g. Work, Study, Important",
-
+        placeholder: "e.g. Work, Study, Personal",
         saveText: "Save tag",
-
+        clearText: "Clear tag",
+        iconClass: "fa-tag",
+        helperText: "Tag up to 24 characters.",
+        fieldMaxLength: 24,
+        allowClear: true,
         onSave: async function (tag) {
+            const trimmed = tag.trim();
 
-            if (tag.length > 30) {
-
-                alert(
-                    "Tag must be 30 characters or less."
-                );
-
-                return false;
+            if (trimmed.length > 24) {
+                return {
+                    ok: false,
+                    error: "Tag must be 24 characters or less."
+                };
             }
 
             try {
-
                 const res = await fetch("/tag_chat", {
-
                     method: "POST",
-
                     headers: {
                         "Content-Type": "application/json"
                     },
-
                     body: JSON.stringify({
                         id: id,
-                        tag: tag
+                        tag: trimmed
                     })
-
                 });
 
                 if (isUnauthorized(res)) {
-                    return false;
+                    return { ok: false, error: "Please log in again." };
                 }
 
                 if (res.status === 403) {
                     showForbiddenError();
-                    return false;
+                    return { ok: false, error: "Forbidden." };
                 }
 
                 const data = await res.json();
 
                 if (!data.success) {
-
-                    alert(
-                        data.error ||
-                        "Could not update tag."
-                    );
-
-                    return false;
+                    return {
+                        ok: false,
+                        error: data.error || "Could not update tag."
+                    };
                 }
 
                 await loadConversations();
-
-                return true;
-
+                return { ok: true, cleared: trimmed.length === 0 };
             } catch (error) {
-
-                console.error(
-                    "TAG CHAT ERROR:",
-                    error
-                );
-
-                return false;
-
+                console.error("TAG CHAT ERROR:", error);
+                return { ok: false, error: "Could not update tag." };
             }
-
         }
-
     });
 
 }
@@ -1627,100 +1841,81 @@ async function editChatTag(id, currentTag) {
 
 function showChatInputModal({
     title,
+    titleSubtitle = "Make a change to this chat.",
     value = "",
     placeholder = "",
     saveText = "Save",
+    clearText = "Clear",
+    iconClass = "fa-pen",
+    helperText = "",
+    fieldMaxLength = 60,
+    allowClear = false,
     onSave
 }) {
 
-    const existing = document.getElementById(
-        "chatInputModal"
-    );
+    const existing = document.getElementById("chatInputModal");
 
     if (existing) {
         existing.remove();
     }
 
     const overlay = document.createElement("div");
-
     overlay.id = "chatInputModal";
     overlay.className = "chat-input-modal";
 
     overlay.innerHTML = `
         <div class="chat-input-modal-card" role="dialog" aria-modal="true">
-
             <div class="chat-input-modal-header">
-
-                <div class="chat-input-modal-icon">
-                    <i class="fa-solid fa-pen"></i>
+                <div class="chat-input-modal-icon ${title.toLowerCase().includes("tag") ? "tag" : ""}">
+                    <i class="fa-solid ${iconClass}"></i>
                 </div>
-
                 <div>
                     <h3>${title}</h3>
-                    <p>Make a change to this chat.</p>
+                    <p>${titleSubtitle}</p>
                 </div>
-
-                <button
-                    type="button"
-                    class="chat-input-modal-close"
-                    aria-label="Close"
-                >
+                <button type="button" class="chat-input-modal-close" aria-label="Close">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
-
             </div>
 
             <div class="chat-input-modal-body">
-
+                ${helperText ? `<div class="chat-input-modal-helper">${helperText}</div>` : ""}
                 <input
                     type="text"
                     class="chat-input-modal-field"
-                    maxlength="60"
+                    maxlength="${fieldMaxLength}"
                     placeholder="${placeholder}"
                     value="${value.replace(/"/g, "&quot;")}"
                     autocomplete="off"
                 >
-
+                <div class="chat-input-modal-status" aria-live="polite"></div>
             </div>
 
             <div class="chat-input-modal-actions">
-
-                <button
-                    type="button"
-                    class="chat-input-modal-cancel"
-                >
-                    Cancel
-                </button>
-
-                <button
-                    type="button"
-                    class="chat-input-modal-save"
-                >
-                    ${saveText}
-                </button>
-
+                ${allowClear ? `<button type="button" class="chat-input-modal-clear">${clearText}</button>` : ""}
+                <button type="button" class="chat-input-modal-cancel">Cancel</button>
+                <button type="button" class="chat-input-modal-save">${saveText}</button>
             </div>
-
         </div>
     `;
 
     document.body.appendChild(overlay);
 
-    const field = overlay.querySelector(
-        ".chat-input-modal-field"
-    );
+    const field = overlay.querySelector(".chat-input-modal-field");
+    const closeBtn = overlay.querySelector(".chat-input-modal-close");
+    const cancelBtn = overlay.querySelector(".chat-input-modal-cancel");
+    const saveBtn = overlay.querySelector(".chat-input-modal-save");
+    const clearBtn = overlay.querySelector(".chat-input-modal-clear");
+    const statusEl = overlay.querySelector(".chat-input-modal-status");
 
-    const closeBtn = overlay.querySelector(
-        ".chat-input-modal-close"
-    );
-
-    const cancelBtn = overlay.querySelector(
-        ".chat-input-modal-cancel"
-    );
-
-    const saveBtn = overlay.querySelector(
-        ".chat-input-modal-save"
-    );
+    function setStatus(type, text) {
+        if (!statusEl) return;
+        statusEl.className = "chat-input-modal-status";
+        if (type) {
+            statusEl.classList.add(type);
+        }
+        statusEl.textContent = text || "";
+    }
 
     function close() {
         overlay.remove();
@@ -1729,28 +1924,59 @@ function showChatInputModal({
     closeBtn.addEventListener("click", close);
     cancelBtn.addEventListener("click", close);
 
-    overlay.addEventListener("click", function (event) {
+    if (clearBtn) {
+        clearBtn.addEventListener("click", function () {
+            field.value = "";
+            setStatus("info", "Tag cleared when you save.");
+            field.focus();
+        });
+    }
 
+    overlay.addEventListener("click", function (event) {
         if (event.target === overlay) {
             close();
         }
-
     });
 
     saveBtn.addEventListener("click", async function () {
+        const rawValue = field.value.trim();
+        const originalText = saveBtn.textContent;
 
-        const result = await onSave(
-            field.value.trim()
-        );
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Saving...";
+        setStatus("info", "");
 
-        if (result !== false) {
-            close();
+        try {
+            const result = await onSave(rawValue);
+
+            if (result && typeof result === "object" && result.ok === false) {
+                setStatus("error", result.error || "Could not save.");
+                return;
+            }
+
+            if (result === false) {
+                setStatus("error", "Could not save.");
+                return;
+            }
+
+            if (result && typeof result === "object" && result.cleared) {
+                setStatus("success", "Tag cleared.");
+                setTimeout(close, 500);
+                return;
+            }
+
+            setStatus("success", "Saved successfully.");
+            setTimeout(close, 500);
+        } catch (error) {
+            console.error("CHAT MODAL SAVE ERROR:", error);
+            setStatus("error", "Unable to save right now.");
+        } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = originalText;
         }
-
     });
 
     field.addEventListener("keydown", function (event) {
-
         if (event.key === "Enter") {
             event.preventDefault();
             saveBtn.click();
@@ -1759,16 +1985,12 @@ function showChatInputModal({
         if (event.key === "Escape") {
             close();
         }
-
     });
 
     requestAnimationFrame(function () {
-
         field.focus();
         field.select();
-
     });
-
 }
 // ======================================================
 // RENAME CHAT
@@ -1855,17 +2077,140 @@ async function renameChat(id) {
 // DELETE CHAT
 // ======================================================
 
-async function deleteChat(id, button = null) {
+function showDeleteChatModal(title, onConfirm) {
 
-    const confirmed = window.confirm(
-        "Delete this chat? This removes it from your account and cannot be undone."
-    );
+    const existing = document.getElementById("chatDeleteModal");
 
-    if (!confirmed) {
+    if (existing) {
         return;
     }
 
-    try {
+    const overlay = document.createElement("div");
+    overlay.id = "chatDeleteModal";
+    overlay.className = "chat-delete-modal";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "chatDeleteModalTitle");
+    overlay.setAttribute("aria-describedby", "chatDeleteModalDescription");
+
+    overlay.innerHTML = `
+        <div class="chat-delete-modal-card">
+            <div class="chat-delete-modal-header">
+                <div class="chat-delete-modal-icon" aria-hidden="true">
+                    <i class="fa-solid fa-trash-can"></i>
+                </div>
+                <div class="chat-delete-modal-heading">
+                    <h3 id="chatDeleteModalTitle">Delete this chat?</h3>
+                    <p class="chat-delete-modal-chat-title"></p>
+                </div>
+                <button type="button" class="chat-delete-modal-close" aria-label="Close">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="chat-delete-modal-body">
+                <p id="chatDeleteModalDescription">
+                    This conversation and all of its messages will be permanently removed.
+                    This action cannot be undone.
+                </p>
+                <p class="chat-delete-modal-status" aria-live="polite"></p>
+            </div>
+
+            <div class="chat-delete-modal-actions">
+                <button type="button" class="chat-delete-modal-cancel">Cancel</button>
+                <button type="button" class="chat-delete-modal-confirm">Delete Chat</button>
+            </div>
+        </div>
+    `;
+
+    overlay.querySelector(".chat-delete-modal-chat-title").textContent =
+        String(title || "this chat");
+
+    document.body.appendChild(overlay);
+    document.body.classList.add("chat-delete-modal-open");
+
+    const closeBtn = overlay.querySelector(".chat-delete-modal-close");
+    const cancelBtn = overlay.querySelector(".chat-delete-modal-cancel");
+    const confirmBtn = overlay.querySelector(".chat-delete-modal-confirm");
+    const statusEl = overlay.querySelector(".chat-delete-modal-status");
+
+    function close() {
+        document.removeEventListener("keydown", handleKeydown);
+        document.body.classList.remove("chat-delete-modal-open");
+        overlay.remove();
+    }
+
+    function handleKeydown(event) {
+        if (event.key === "Escape") {
+            close();
+        }
+    }
+
+    function setStatus(text) {
+        statusEl.textContent = text || "";
+    }
+
+    closeBtn.addEventListener("click", close);
+    cancelBtn.addEventListener("click", close);
+    document.addEventListener("keydown", handleKeydown);
+
+    confirmBtn.addEventListener("click", async function () {
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        closeBtn.disabled = true;
+        confirmBtn.textContent = "Deleting...";
+        setStatus("");
+
+        try {
+            const result = await onConfirm();
+
+            if (result && result.ok === false) {
+                if (result.close) {
+                    close();
+                    return;
+                }
+
+                setStatus(result.error || "Could not delete this chat.");
+                confirmBtn.disabled = false;
+                cancelBtn.disabled = false;
+                closeBtn.disabled = false;
+                confirmBtn.textContent = "Delete Chat";
+                return;
+            }
+
+            close();
+        } catch (error) {
+            console.error("DELETE MODAL ERROR:", error);
+            setStatus("Could not delete this chat. Please try again.");
+            confirmBtn.disabled = false;
+            cancelBtn.disabled = false;
+            closeBtn.disabled = false;
+            confirmBtn.textContent = "Delete Chat";
+        }
+    });
+
+    requestAnimationFrame(function () {
+        cancelBtn.focus();
+    });
+}
+
+function deleteChat(id, button = null, chatTitle = "") {
+
+    const chatButton =
+        button ||
+        document.querySelector(
+            `.recent-chat[data-chat-id="${id}"]`
+        );
+
+    const title =
+        chatTitle ||
+        chatButton?._veyroChatItem?.title ||
+        chatButton?.querySelector(".recent-chat-title")?.textContent ||
+        "this chat";
+
+    showDeleteChatModal(title, async function () {
+
+        try {
 
         const res = await fetch("/delete_chat", {
             method: "POST",
@@ -1880,31 +2225,22 @@ async function deleteChat(id, button = null) {
         });
 
         if (isUnauthorized(res)) {
-            return;
+            return { ok: false, close: true };
         }
 
         if (res.status === 403) {
             showForbiddenError();
-            return;
+            return { ok: false, close: true };
         }
 
         const data = await res.json();
 
         if (!data.success) {
-
-            alert(
-                data.error ||
-                "Could not delete this chat."
-            );
-
-            return;
+            return {
+                ok: false,
+                error: data.error || "Could not delete this chat."
+            };
         }
-
-        const chatButton =
-            button ||
-            document.querySelector(
-                `.recent-chat[data-chat-id="${id}"]`
-            );
 
         if (chatButton) {
 
@@ -1928,14 +2264,21 @@ async function deleteChat(id, button = null) {
 
         }
 
-    } catch (error) {
+        return { ok: true };
 
-        console.error(
-            "DELETE CHAT ERROR:",
-            error
-        );
+        } catch (error) {
 
-    }
+            console.error(
+                "DELETE CHAT ERROR:",
+                error
+            );
+
+            return {
+                ok: false,
+                error: "Could not delete this chat. Please try again."
+            };
+        }
+    });
 
 }
 
