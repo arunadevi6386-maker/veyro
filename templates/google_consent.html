@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Review Veyro terms | Veyro</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='login.css') }}">
+    <style>
+        .consent-card { max-width: 520px; }
+        .consent-card p { line-height: 1.6; }
+        .consent-error { color: #ff9b9b; margin: 12px 0; }
+        .consent-row { display: flex; gap: 10px; align-items: flex-start; margin: 20px 0; }
+        .consent-row input { margin-top: 5px; accent-color: #16a085; }
+    </style>
+</head>
+<body>
+<div class="login-page">
+    <div class="right-panel">
+        <div class="login-card consent-card">
+            <h2>Review Veyro terms</h2>
+            <p>Before Google sign-in can create or connect a Veyro account, please review and accept the Terms of Service and Privacy Policy.</p>
+            {% if error %}<p class="consent-error">{{ error }}</p>{% endif %}
+            <form method="post">
+                <label class="consent-row">
+                    <input type="checkbox" name="terms_consent" value="true" required>
+                    <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+                </label>
+                <button type="submit" class="login-btn">Continue with Google</button>
+            </form>
+            <div class="register-link"><a href="/login">Cancel</a></div>
+        </div>
+    </div>
+</div>
+</body>
+</html>
