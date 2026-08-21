@@ -8,6 +8,7 @@ from services.ai import (
     complete_vision,
     get_active_ai_config,
     provider_capabilities,
+    _translate_to_hindi,
 )
 
 
@@ -26,7 +27,7 @@ class Day3AIRouterTests(unittest.TestCase):
     def test_registry_keeps_current_models(self):
         self.assertEqual(
             MODEL_REGISTRY["text"]["model"],
-            "google/gemma-4-26b-a4b-it:free",
+            ai.TEXT_MODEL,
         )
         self.assertEqual(
             MODEL_REGISTRY["vision_primary"]["model"],
@@ -57,6 +58,44 @@ class Day3AIRouterTests(unittest.TestCase):
         self.assertEqual(kwargs["messages"], messages)
         self.assertEqual(kwargs["temperature"], 0.3)
         self.assertEqual(kwargs["max_tokens"], 512)
+        self.assertEqual(
+            kwargs["extra_body"],
+            {"reasoning": {"exclude": True}},
+        )
+
+    @patch("services.ai.openrouter_client.chat.completions.create")
+    def test_complete_text_uses_only_structured_final_text(self, mock_create):
+        mock_create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content=[
+                {"type": "reasoning", "text": "private reasoning"},
+                {"type": "text", "text": "hello"},
+            ]))]
+        )
+
+        self.assertEqual(complete_text([]), "hello")
+
+    @patch("services.ai.openrouter_client.chat.completions.create")
+    def test_complete_text_rejects_empty_or_non_text_content(self, mock_create):
+        mock_create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content=[
+                {"type": "reasoning", "text": "private reasoning"},
+            ]))]
+        )
+
+        with self.assertRaises(ValueError):
+            complete_text([])
+
+    @patch("services.ai.openrouter_client.chat.completions.create")
+    def test_translation_excludes_reasoning(self, mock_create):
+        mock_create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="नमस्ते"))]
+        )
+
+        self.assertEqual(_translate_to_hindi("hello"), "नमस्ते")
+        self.assertEqual(
+            mock_create.call_args.kwargs["extra_body"],
+            {"reasoning": {"exclude": True}},
+        )
 
     @patch("services.ai.nvidia_vision", return_value="nvidia-ok")
     @patch("services.ai.cloudflare_vision")

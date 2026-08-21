@@ -32,7 +32,7 @@ CLOUDFLARE_VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 
 TEXT_MODEL = os.getenv(
     "TEXT_MODEL",
-    "google/gemma-4-26b-a4b-it:free",
+    "openrouter/free",
 )
 MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "512"))
 VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct"
@@ -232,8 +232,38 @@ def _translate_to_hindi(vision_reply):
             },
         ],
         temperature=0,
+        extra_body={"reasoning": {"exclude": True}},
     )
-    return translate_response.choices[0].message.content
+    return _final_message_content(translate_response.choices[0].message)
+
+
+def _final_message_content(message):
+    """Return final text from message.content without reading auxiliary fields."""
+    content = getattr(message, "content", None)
+
+    if isinstance(content, str):
+        final_text = content.strip()
+    elif isinstance(content, (list, tuple)):
+        text_parts = []
+        for part in content:
+            if isinstance(part, dict):
+                part_type = part.get("type")
+                text = part.get("text")
+            else:
+                part_type = getattr(part, "type", None)
+                text = getattr(part, "text", None)
+
+            if part_type in {"text", "output_text"} and isinstance(text, str):
+                text_parts.append(text)
+
+        final_text = "".join(text_parts).strip()
+    else:
+        final_text = ""
+
+    if not final_text:
+        raise ValueError("OpenRouter returned an empty final response.")
+
+    return final_text
 
 
 def complete_text(messages, temperature=0.3, max_tokens=None):
@@ -242,8 +272,9 @@ def complete_text(messages, temperature=0.3, max_tokens=None):
         messages=messages,
         temperature=temperature,
         max_tokens=MAX_TOKENS if max_tokens is None else max_tokens,
+        extra_body={"reasoning": {"exclude": True}},
     )
-    return response.choices[0].message.content
+    return _final_message_content(response.choices[0].message)
 
 
 def nvidia_vision(prompt, image_base64, mime_type):

@@ -38,6 +38,7 @@ import os
 import sqlite3
 import requests
 import secrets
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 from database import (
@@ -63,6 +64,8 @@ from database import (
     get_user_by_google_sub,
     create_google_user,
     link_google_sub,
+    CURRENT_TERMS_VERSION,
+    record_terms_consent,
     connect_db,
 )
 
@@ -365,6 +368,7 @@ BEHAVIOR
 - Maintain a professional, confident, and friendly tone.
 - Avoid unnecessary repetition.
 - Keep answers concise unless the user asks for detailed explanations.
+- Return only the final answer. Do not reveal, describe, or simulate private reasoning.
 
 Always remain Veyro.
 """
@@ -732,6 +736,12 @@ def register():
         if limited:
             return limited
 
+        if request.form.get("terms_consent") != "true":
+            return jsonify({
+                "success": False,
+                "error": "Please agree to the Terms of Service and Privacy Policy."
+            }), 400
+
         try:
             username, email, password = validate_register_fields(
                 username,
@@ -754,7 +764,9 @@ def register():
         create_user(
             username,
             email,
-            password
+            password,
+            datetime.now(timezone.utc).isoformat(),
+            CURRENT_TERMS_VERSION,
         )
 
         return jsonify({
@@ -785,6 +797,60 @@ def logout():
 def privacy_page():
 
     return render_template("privacy.html")
+
+
+@app.route("/terms")
+def terms_page():
+
+    return render_template("terms.html")
+
+
+@app.route("/acceptable-use")
+def acceptable_use_page():
+
+    return render_template("acceptable_use.html")
+
+
+@app.route("/auth/google/consent", methods=["GET", "POST"])
+def google_consent():
+
+    pending = session.get("pending_google")
+    if not isinstance(pending, dict):
+        return redirect_google_login_error("google_failed")
+
+    if request.method == "GET":
+        return render_template("google_consent.html")
+
+    if request.form.get("terms_consent") != "true":
+        return render_template("google_consent.html", error=(
+            "Please agree to the Terms of Service and Privacy Policy."
+        )), 400
+
+    accepted_at = datetime.now(timezone.utc).isoformat()
+    user = get_user_by_google_sub(pending["google_sub"])
+    existing_by_email = get_user_by_email(pending["email"])
+    if user is None and existing_by_email:
+        record_terms_consent(
+            existing_by_email["id"], accepted_at, CURRENT_TERMS_VERSION
+        )
+        user = link_google_sub(existing_by_email["id"], pending["google_sub"])
+    if user is None:
+        user = create_google_user(
+            pending["name"][:80] or pending["email"].split("@")[0],
+            pending["email"],
+            pending["google_sub"],
+            accepted_at,
+            CURRENT_TERMS_VERSION,
+        )
+    else:
+        record_terms_consent(
+            user["id"], accepted_at, CURRENT_TERMS_VERSION
+        )
+        user = get_user(user["id"])
+
+    session.pop("pending_google", None)
+    establish_user_session(user)
+    return redirect("/admin" if user.get("role") == "admin" else "/")
 
 
 # ==========================================================
@@ -889,20 +955,26 @@ def google_login_callback():
             print("GOOGLE OAUTH: missing verified email or subject")
             return redirect_google_login_error("google_email")
 
-        user, account_error = resolve_google_account(
-            google_sub,
-            email,
-            name
-        )
+        user = get_user_by_google_sub(google_sub)
+        existing_by_email = get_user_by_email(email)
+        if user is None and existing_by_email:
+            if (
+                existing_by_email.get("google_sub")
+                and existing_by_email["google_sub"] != google_sub
+            ):
+                return redirect_google_login_error("google_account")
+            user = existing_by_email
 
-        if account_error:
+        if user is None or not user.get("terms_accepted_at"):
+            session["pending_google"] = {
+                "google_sub": google_sub,
+                "email": email,
+                "name": name,
+            }
+            return redirect("/auth/google/consent")
 
-            return redirect_google_login_error(account_error)
-
-        if user is None:
-
-            print("GOOGLE OAUTH: account resolve returned no user")
-            return redirect_google_login_error("google_failed")
+        if not user.get("google_sub"):
+            user = link_google_sub(user["id"], google_sub)
 
         establish_user_session(user)
 
