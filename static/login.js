@@ -10,6 +10,77 @@ const password = document.getElementById("password");
 
 const togglePassword = document.getElementById("togglePassword");
 
+const loginError = document.getElementById("loginError");
+
+const loginErrorText = document.getElementById("loginErrorText");
+
+const closeLoginError = document.getElementById("closeLoginError");
+
+let loginErrorTarget = null;
+
+function clearLoginError() {
+
+    if (loginError) {
+        loginError.hidden = true;
+    }
+
+    if (loginErrorTarget) {
+        loginErrorTarget.removeAttribute("aria-invalid");
+        loginErrorTarget = null;
+    }
+
+}
+
+function showLoginError(message, focusTarget = null) {
+
+    if (loginErrorText) {
+        loginErrorText.textContent = message;
+    }
+
+    if (loginError) {
+        loginError.hidden = false;
+    }
+
+    if (focusTarget) {
+        if (loginErrorTarget && loginErrorTarget !== focusTarget) {
+            loginErrorTarget.removeAttribute("aria-invalid");
+        }
+
+        loginErrorTarget = focusTarget;
+        focusTarget.setAttribute("aria-invalid", "true");
+        focusTarget.focus();
+    }
+
+}
+
+function validateEmailField(focusOnError = false) {
+
+    if (!email) {
+        return true;
+    }
+
+    const value = email.value.trim();
+
+    if (!value) {
+        showLoginError(
+            "Enter your email address to continue.",
+            focusOnError ? email : null
+        );
+        return false;
+    }
+
+    if (!email.validity.valid) {
+        showLoginError(
+            "Enter a valid email address.",
+            focusOnError ? email : null
+        );
+        return false;
+    }
+
+    return true;
+
+}
+
 // ======================================================
 // PASSWORD SHOW / HIDE
 // ======================================================
@@ -40,20 +111,16 @@ if (togglePassword) {
 
 }
 
-// ======================================================
-// ENTER KEY
-// ======================================================
+if (closeLoginError) {
 
-document.addEventListener("keydown", function (e) {
+    closeLoginError.addEventListener("click", clearLoginError);
 
-    if (e.key === "Enter") {
+}
 
-        if (form) {
+document.addEventListener("keydown", function (event) {
 
-            form.requestSubmit();
-
-        }
-
+    if (event.key === "Escape") {
+        clearLoginError();
     }
 
 });
@@ -66,6 +133,23 @@ if (form) {
     form.addEventListener("submit", async function (e) {
 
         e.preventDefault();
+
+        if (!validateEmailField(true)) {
+            return;
+        }
+
+        if (!password || !password.value) {
+            showLoginError("Enter your password to continue.", password);
+            return;
+        }
+
+        if (password.value.length < 6) {
+            showLoginError(
+                "Password must be at least 6 characters.",
+                password
+            );
+            return;
+        }
 
         const submitBtn = document.querySelector(".login-btn");
 
@@ -105,9 +189,7 @@ if (form) {
 
             else {
 
-                alert(
-                    data.error || "Login Failed"
-                );
+                showLoginError(data.error || "Login failed. Please try again.");
 
             }
 
@@ -117,7 +199,7 @@ if (form) {
 
             console.error(err);
 
-            alert("Server Error");
+            showLoginError("Server error. Please try again.");
 
         }
 
@@ -158,7 +240,7 @@ window.addEventListener("load", function () {
                 "This email is already linked to a different Google account."
         };
 
-        alert(
+        showLoginError(
             messages[error] ||
             "Google sign-in failed. Please try again."
         );
@@ -173,19 +255,12 @@ window.addEventListener("load", function () {
 
 if (email) {
 
+    email.addEventListener("input", clearLoginError);
+
     email.addEventListener("blur", function () {
-
-        if (
-            email.value.trim() !== "" &&
-            !email.value.includes("@")
-        ) {
-
-            alert("Please enter a valid email.");
-
-            email.focus();
-
+        if (email.value.trim() !== "") {
+            validateEmailField(false);
         }
-
     });
 
 }
@@ -199,11 +274,10 @@ if (password) {
             password.value.length < 6
         ) {
 
-            alert(
-                "Password must be at least 6 characters."
+            showLoginError(
+                "Password must be at least 6 characters.",
+                password
             );
-
-            password.focus();
 
         }
 

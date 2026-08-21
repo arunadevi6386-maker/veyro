@@ -879,6 +879,55 @@ html[data-theme] .login-page .input-box input::placeholder {
     opacity: 0.76;
 }
 
+html[data-theme] .login-page .login-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 9px;
+    padding: 10px 11px 10px 12px;
+    border: 1px solid rgba(255, 139, 150, 0.42);
+    border-radius: 12px;
+    background: rgba(202, 65, 78, 0.16);
+    color: var(--auth-text);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+html[data-theme] .login-page .login-error[hidden] {
+    display: none;
+}
+
+html[data-theme="light"] .login-page .login-error,
+html[data-theme="glass"] .login-page .login-error {
+    border-color: rgba(190, 55, 65, 0.30);
+    background: rgba(202, 65, 78, 0.12);
+    color: #7d2632;
+}
+
+html[data-theme] .login-page .login-error span {
+    flex: 1;
+    min-width: 0;
+}
+
+html[data-theme] .login-page .login-error-close {
+    display: inline-flex;
+    flex: 0 0 28px;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin: -3px -3px -3px 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: currentColor;
+    cursor: pointer;
+}
+
+html[data-theme] .login-page .login-error-close:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
 html[data-theme] .login-page .eye-btn:hover,
 html[data-theme] .login-page .google-btn:hover {
     background: var(--auth-field-hover);

@@ -9,6 +9,7 @@ from flask import (
 
 from dotenv import load_dotenv
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from services.ai import (
     MAX_TOKENS,
@@ -120,6 +121,10 @@ def handle_unhandled_exception(error):
     print("UNHANDLED ERROR:", type(error).__name__)
     if request.path == "/health":
         return jsonify({"status": "unhealthy"}), 503
+    if request.path == "/auth/google/callback":
+        _log_google_oauth_failure("unhandled", error)
+        _clear_google_oauth_session()
+        return redirect_google_login_error("google_failed")
     if (
         request.method == "POST"
         or request.path.startswith((
@@ -150,6 +155,14 @@ def health():
         return jsonify({"status": "unhealthy"}), 503
 
 if _hosted_https_environment():
+    # Railway terminates HTTPS before forwarding requests to Flask. Trust only
+    # that single proxy so request security/origin information stays accurate.
+    app.wsgi_app = ProxyFix(
+        app.wsgi_app,
+        x_proto=1,
+        x_host=1,
+        x_port=1,
+    )
     app.config["SESSION_COOKIE_SECURE"] = True
 
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
@@ -569,6 +582,26 @@ def redirect_google_login_error(code):
     return redirect("/login?error=" + code)
 
 
+def _log_google_oauth_failure(stage, error):
+    """Log callback failures without including OAuth or account data."""
+    app.logger.error(
+        "Google OAuth callback failed stage=%s error_type=%s",
+        stage,
+        type(error).__name__,
+    )
+
+
+def _clear_google_oauth_session():
+    for key in (
+        "oauth_state",
+        "pending_google",
+        "user_id",
+        "role",
+        "conversation_id",
+    ):
+        session.pop(key, None)
+
+
 def resolve_google_account(google_sub, email, name):
 
     existing_by_sub = get_user_by_google_sub(google_sub)
@@ -885,6 +918,15 @@ def google_login_start():
 
 @app.route("/auth/google/callback")
 def google_login_callback():
+    try:
+        return _google_login_callback()
+    except Exception as oauth_error:
+        _log_google_oauth_failure("callback", oauth_error)
+        _clear_google_oauth_session()
+        return redirect_google_login_error("google_failed")
+
+
+def _google_login_callback():
 
     if request.args.get("error"):
 
@@ -985,12 +1027,8 @@ def google_login_callback():
 
     except Exception as oauth_error:
 
-        print("GOOGLE OAUTH: callback failed")
-        print("ERROR TYPE:", type(oauth_error).__name__)
-        session.pop("oauth_state", None)
-        session.pop("user_id", None)
-        session.pop("role", None)
-        session.pop("conversation_id", None)
+        _log_google_oauth_failure("token_or_identity", oauth_error)
+        _clear_google_oauth_session()
         return redirect_google_login_error("google_failed")
 
 
