@@ -91,14 +91,14 @@ function applyGlassOpacity(value, persist = true) {
 }
 
 function updateGlassControls(theme) {
-    const glassSelected = theme === "glass";
+    const transparencyAvailable = theme === "dark" || theme === "glass";
 
     if (glassTransparencySection) {
-        glassTransparencySection.hidden = !glassSelected;
+        glassTransparencySection.hidden = !transparencyAvailable;
     }
 
     if (glassTransparency) {
-        glassTransparency.disabled = !glassSelected;
+        glassTransparency.disabled = !transparencyAvailable;
     }
 }
 

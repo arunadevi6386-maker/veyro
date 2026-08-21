@@ -10,6 +10,30 @@
 
     <title>Admin Dashboard | Veyro</title>
 
+    <script>
+        (function () {
+            const root = document.documentElement;
+            const applyAppearance = function () {
+                const theme = localStorage.getItem("veyro-theme");
+                const accent = localStorage.getItem("veyro-accent");
+                const opacity = Number(localStorage.getItem("veyro-glass-opacity"));
+
+                root.dataset.theme = ["light", "glass"].includes(theme) ? theme : "dark";
+
+                if (Number.isFinite(opacity) && opacity >= 0 && opacity <= 80) {
+                    root.style.setProperty("--glass-alpha", String(1 - opacity / 100));
+                }
+
+                if (/^#[0-9a-f]{6}$/i.test(accent || "")) {
+                    root.style.setProperty("--accent-color", accent);
+                }
+            };
+
+            applyAppearance();
+            window.addEventListener("storage", applyAppearance);
+        }());
+    </script>
+
     <link rel="stylesheet"
           href="{{ url_for('static', filename='admin.css') }}">
 
@@ -89,6 +113,8 @@
                 Privacy
 
             </a>
+
+            <a href="/acceptable-use">Acceptable use</a>
 
         </nav>
 

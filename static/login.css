@@ -494,15 +494,46 @@ body{
 .privacy-page,
 .privacy-panel{
 
-    overflow:auto;
+    overflow:visible;
 
     align-items:flex-start;
 
 }
 
+.legal-body{
+
+    display:block;
+
+    min-height:100vh;
+
+    overflow-x:hidden;
+    overflow-y:auto;
+
+}
+
+.privacy-page{
+
+    min-height:100vh;
+    height:auto;
+    display:block;
+    overflow:visible;
+
+}
+
+.privacy-panel{
+
+    min-height:100vh;
+    height:auto;
+    display:block;
+    overflow:visible;
+    padding:40px 20px 70px;
+
+}
+
 .privacy-card{
 
-    margin:40px auto;
+    width:100%;
+    margin:0 auto;
 
     max-width:640px;
 
@@ -556,4 +587,457 @@ body{
 
     }
 
+}
+/* ================================
+   REGISTER TERMS CONSENT
+================================ */
+
+.terms-consent {
+    margin: 12px 0 14px;
+    padding: 0;
+    background: transparent !important;
+    border: none !important;
+}
+
+.terms-consent label {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    background: transparent !important;
+    border: none !important;
+
+    font-size: 12px;
+    line-height: 1.45;
+    font-weight: 400;
+    color: #a9a9a9;
+    cursor: pointer;
+}
+
+.terms-consent input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    min-width: 14px;
+    margin: 2px 0 0;
+    padding: 0;
+    accent-color: #18a884;
+    cursor: pointer;
+}
+
+.terms-consent span {
+    display: inline;
+}
+
+.terms-consent a {
+    color: #bdbdbd;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.terms-consent a:hover {
+    color: #ffffff;
+}
+
+
+/* Bottom legal links */
+
+.legal-links {
+    margin-top: 18px;
+    text-align: center;
+    font-size: 11px;
+    color: #777;
+}
+
+.legal-links a {
+    color: #888;
+    text-decoration: none;
+}
+
+.legal-links a:hover {
+    color: #bbb;
+}
+/* =========================================
+   LOGIN PAGE - INVISIBLE SCROLL
+========================================= */
+
+html,
+body,
+.login-page,
+.left-panel,
+.right-panel {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.login-page::-webkit-scrollbar,
+.left-panel::-webkit-scrollbar,
+.right-panel::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+body {
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+}
+
+.login-page {
+    min-height: 100vh !important;
+    height: auto !important;
+}
+
+.right-panel {
+    min-height: 100vh !important;
+    height: auto !important;
+}
+
+/* =====================================================
+   VEYRO AUTHENTICATION SURFACES
+   Scoped to Login/Register so legal pages retain their own layout.
+===================================================== */
+
+html[data-theme="dark"] {
+    color-scheme: dark;
+}
+
+html[data-theme="light"],
+html[data-theme="glass"] {
+    color-scheme: light;
+}
+
+html[data-theme] .login-page {
+    --auth-accent: var(--accent-color, #4f8cff);
+    --auth-text: #f7f9ff;
+    --auth-muted: #aeb9d0;
+    --auth-border: rgba(196, 216, 255, 0.14);
+    --auth-highlight: rgba(255, 255, 255, 0.12);
+    --auth-panel: rgba(14, 20, 33, var(--glass-alpha, 0.80));
+    --auth-surface: rgba(24, 31, 47, var(--glass-alpha, 0.82));
+    --auth-field: rgba(255, 255, 255, 0.07);
+    --auth-field-hover: rgba(255, 255, 255, 0.11);
+    --auth-shadow: 0 22px 64px rgba(3, 8, 20, 0.28);
+    position: relative;
+    isolation: isolate;
+    min-height: 100dvh;
+    height: 100vh;
+    overflow: hidden;
+    background:
+        radial-gradient(52rem 38rem at 90% -12%, rgba(94, 129, 255, 0.18), transparent 64%),
+        radial-gradient(42rem 32rem at -10% 108%, rgba(83, 202, 238, 0.11), transparent 66%),
+        linear-gradient(135deg, #111827 0%, #1e2940 52%, #111827 100%);
+    color: var(--auth-text);
+}
+
+html[data-theme="light"] .login-page {
+    --auth-text: #172235;
+    --auth-muted: #5e6c82;
+    --auth-border: rgba(118, 140, 176, 0.25);
+    --auth-highlight: rgba(255, 255, 255, 0.82);
+    --auth-panel: rgba(239, 246, 255, 0.82);
+    --auth-surface: rgba(255, 255, 255, 0.76);
+    --auth-field: rgba(255, 255, 255, 0.62);
+    --auth-field-hover: rgba(237, 243, 255, 0.95);
+    --auth-shadow: 0 22px 60px rgba(49, 72, 112, 0.15);
+    background:
+        radial-gradient(48rem 36rem at 92% -10%, rgba(105, 143, 255, 0.16), transparent 65%),
+        radial-gradient(42rem 32rem at -8% 108%, rgba(86, 205, 232, 0.15), transparent 66%),
+        linear-gradient(135deg, #edf4fc 0%, #dfeaf6 52%, #eff5fc 100%);
+}
+
+html[data-theme="glass"] .login-page {
+    --auth-text: #152238;
+    --auth-muted: #56677e;
+    --auth-border: rgba(255, 255, 255, 0.66);
+    --auth-highlight: rgba(255, 255, 255, 0.76);
+    --auth-panel: rgba(243, 249, 255, var(--glass-alpha, 0.45));
+    --auth-surface: rgba(250, 253, 255, var(--glass-alpha, 0.45));
+    --auth-field: rgba(255, 255, 255, 0.34);
+    --auth-field-hover: rgba(255, 255, 255, 0.56);
+    --auth-shadow: 0 22px 64px rgba(60, 83, 124, 0.16);
+    background:
+        radial-gradient(50rem 37rem at 92% -12%, rgba(149, 116, 255, 0.26), transparent 62%),
+        radial-gradient(44rem 32rem at -8% 108%, rgba(81, 205, 235, 0.24), transparent 65%),
+        linear-gradient(135deg, #d7e8fb 0%, #ebf3fc 50%, #dceafa 100%);
+}
+
+html[data-theme] .login-page::before {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    content: "";
+    pointer-events: none;
+    background: linear-gradient(116deg, transparent 24%, rgba(255, 255, 255, 0.04) 44%, transparent 62%);
+}
+
+html[data-theme] .login-page > * {
+    position: relative;
+    z-index: 1;
+}
+
+html[data-theme] .login-page .left-panel,
+html[data-theme] .login-page .right-panel {
+    background: linear-gradient(135deg, var(--auth-highlight), transparent 42%), var(--auth-panel);
+    border-color: var(--auth-border);
+}
+
+html[data-theme] .login-page .right-panel {
+    backdrop-filter: blur(20px) saturate(130%);
+    -webkit-backdrop-filter: blur(20px) saturate(130%);
+}
+
+html[data-theme] .login-page .brand {
+    max-width: 320px;
+}
+
+html[data-theme] .login-page .logo {
+    width: 78px;
+    height: 78px;
+    margin-bottom: 20px;
+    border: 1px solid var(--auth-border);
+    border-radius: 22px;
+    background: linear-gradient(135deg, var(--auth-highlight), transparent 60%), var(--auth-field);
+    box-shadow: inset 1px 1px 0 var(--auth-highlight), 0 14px 32px rgba(5, 12, 28, 0.14);
+    color: var(--auth-accent);
+    font-size: 32px;
+}
+
+html[data-theme] .login-page .brand h1,
+html[data-theme] .login-page .login-card h2,
+html[data-theme] .login-page .input-group label {
+    color: var(--auth-text);
+}
+
+html[data-theme] .login-page .brand h1 {
+    font-size: 38px;
+    letter-spacing: -0.04em;
+}
+
+html[data-theme] .login-page .brand p,
+html[data-theme] .login-page .login-card > p,
+html[data-theme] .login-page .register-link,
+html[data-theme] .login-page .remember,
+html[data-theme] .login-page .legal-links a,
+html[data-theme] .login-page .register-consent-label {
+    color: var(--auth-muted);
+}
+
+html[data-theme] .login-page .login-card {
+    width: min(430px, 100%);
+    padding: 36px;
+    border: 1px solid var(--auth-border);
+    border-radius: 22px;
+    background: linear-gradient(135deg, var(--auth-highlight), transparent 44%), var(--auth-surface);
+    box-shadow: inset 1px 1px 0 var(--auth-highlight), var(--auth-shadow);
+    backdrop-filter: blur(24px) saturate(135%);
+    -webkit-backdrop-filter: blur(24px) saturate(135%);
+}
+
+html[data-theme] .login-page .login-card h2 {
+    font-size: 30px;
+    letter-spacing: -0.03em;
+}
+
+html[data-theme] .login-page .input-group {
+    margin-bottom: 18px;
+}
+
+html[data-theme] .login-page .input-group label {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+html[data-theme] .login-page .input-box {
+    min-height: 52px;
+    height: 52px;
+    padding: 0 14px;
+    border-color: var(--auth-border);
+    border-radius: 14px;
+    background: var(--auth-field);
+}
+
+html[data-theme] .login-page .input-box:focus-within {
+    border-color: var(--auth-accent);
+    background: var(--auth-field-hover);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--auth-accent) 20%, transparent);
+}
+
+html[data-theme] .login-page .input-box i,
+html[data-theme] .login-page .eye-btn {
+    color: var(--auth-muted);
+}
+
+html[data-theme] .login-page .input-box input {
+    color: var(--auth-text);
+}
+
+html[data-theme] .login-page .input-box input::placeholder {
+    color: var(--auth-muted);
+    opacity: 0.76;
+}
+
+html[data-theme] .login-page .eye-btn:hover,
+html[data-theme] .login-page .google-btn:hover {
+    background: var(--auth-field-hover);
+    color: var(--auth-text);
+}
+
+html[data-theme] .login-page .login-options a,
+html[data-theme] .login-page .register-link a,
+html[data-theme] .login-page .legal-links a:hover,
+html[data-theme] .login-page .register-consent-label a {
+    color: var(--auth-accent);
+}
+
+html[data-theme] .login-page .login-btn {
+    min-height: 52px;
+    border-radius: 14px;
+    background: var(--auth-accent);
+    box-shadow: 0 10px 22px color-mix(in srgb, var(--auth-accent) 30%, transparent);
+}
+
+html[data-theme] .login-page .login-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--auth-accent) 86%, #000);
+    transform: translateY(-1px);
+}
+
+html[data-theme] .login-page .login-btn:disabled {
+    cursor: wait;
+    opacity: 0.72;
+}
+
+html[data-theme] .login-page .divider {
+    color: var(--auth-muted);
+}
+
+html[data-theme] .login-page .divider::before,
+html[data-theme] .login-page .divider::after {
+    height: 1px;
+    flex: 1;
+    content: "";
+    background: var(--auth-border);
+}
+
+html[data-theme] .login-page .divider span {
+    padding: 0 12px;
+}
+
+html[data-theme] .login-page .google-btn {
+    min-height: 52px;
+    border-color: var(--auth-border);
+    border-radius: 14px;
+    background: var(--auth-field);
+    color: var(--auth-text);
+}
+
+html[data-theme] .login-page input[type="checkbox"] {
+    accent-color: var(--auth-accent);
+}
+
+html[data-theme] .login-page :is(a, button, input):focus-visible {
+    outline: 2px solid var(--auth-accent);
+    outline-offset: 3px;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html[data-theme] .login-page .right-panel,
+    html[data-theme] .login-page .login-card {
+        background: #1b2639;
+    }
+
+    html[data-theme="light"] .login-page .right-panel,
+    html[data-theme="light"] .login-page .login-card,
+    html[data-theme="glass"] .login-page .right-panel,
+    html[data-theme="glass"] .login-page .login-card {
+        background: #f5f8fd;
+    }
+}
+
+@media (max-width: 767px) {
+    html[data-theme] .login-page,
+    html[data-theme] .login-page.register-page {
+        min-height: 100dvh !important;
+        height: auto !important;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        flex-direction: column;
+    }
+
+    html[data-theme] .login-page .left-panel {
+        flex: 0 0 auto;
+        min-height: 196px;
+        padding: calc(24px + env(safe-area-inset-top)) 20px 24px;
+        border-right: 0;
+        border-bottom: 1px solid var(--auth-border);
+    }
+
+    html[data-theme] .login-page.register-page .left-panel {
+        min-height: 166px;
+    }
+
+    html[data-theme] .login-page .logo {
+        width: 60px;
+        height: 60px;
+        margin-bottom: 12px;
+        border-radius: 18px;
+        font-size: 26px;
+    }
+
+    html[data-theme] .login-page .brand h1 {
+        font-size: 30px;
+    }
+
+    html[data-theme] .login-page .brand p {
+        margin-top: 6px;
+        font-size: 14px;
+    }
+
+    html[data-theme] .login-page .right-panel {
+        width: 100%;
+        flex: 1 0 auto;
+        padding: 18px 14px max(22px, env(safe-area-inset-bottom));
+    }
+
+    html[data-theme] .login-page .login-card {
+        width: min(100%, 430px);
+        padding: 24px 20px;
+        border-radius: 20px;
+    }
+
+    html[data-theme] .login-page .login-card h2 {
+        font-size: 26px;
+    }
+
+    html[data-theme] .login-page .login-options {
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 20px;
+    }
+
+    html[data-theme] .login-page .login-btn,
+    html[data-theme] .login-page .google-btn,
+    html[data-theme] .login-page .input-box {
+        min-height: 48px;
+        height: 48px;
+    }
+
+    html[data-theme] .login-page .register-consent-label {
+        align-items: flex-start;
+        font-size: 13px;
+    }
+
+    html[data-theme] .login-page .legal-links {
+        line-height: 1.8;
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    html[data-theme] .login-page .right-panel,
+    html[data-theme] .login-page .login-card {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
 }

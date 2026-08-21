@@ -124,15 +124,15 @@ async function loadUsers() {
 
             row.innerHTML = `
 
-                <td>${user.id}</td>
+                <td data-label="ID">${user.id}</td>
 
-                <td>${user.username}</td>
+                <td data-label="Username">${user.username}</td>
 
-                <td>${user.email}</td>
+                <td data-label="Email">${user.email}</td>
 
-                <td>${user.role}</td>
+                <td data-label="Role">${user.role}</td>
 
-                <td>
+                <td data-label="Status">
 
                     <span class="status">
 
@@ -142,7 +142,7 @@ async function loadUsers() {
 
                 </td>
 
-                <td>
+                <td data-label="Actions">
 
                     <button
                         class="edit-btn"
