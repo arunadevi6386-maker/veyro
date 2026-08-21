@@ -6,6 +6,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 DATABASE = os.getenv("DATABASE_PATH", "chat_history.db").strip() or "chat_history.db"
 # Bounded wait for volume + Gunicorn writers. Stays under the 30s worker timeout.
 SQLITE_BUSY_TIMEOUT_SECONDS = 15
+CURRENT_TERMS_VERSION = "2026-08-21"
 
 print("=" * 50)
 print("DATABASE: ready")
@@ -116,6 +117,19 @@ def _migrate_conversations_pin_tag(cursor, conn):
     conn.commit()
 
 
+def _migrate_users_consent(cursor, conn):
+    """Add nullable consent audit fields without changing existing rows."""
+    if not _table_has_column(cursor, "users", "terms_accepted_at"):
+        cursor.execute(
+            "ALTER TABLE users ADD COLUMN terms_accepted_at TIMESTAMP"
+        )
+    if not _table_has_column(cursor, "users", "terms_version"):
+        cursor.execute(
+            "ALTER TABLE users ADD COLUMN terms_version TEXT"
+        )
+    conn.commit()
+
+
 def init_db():
     print("INIT DB CALLED")
     ensure_database_directory()
@@ -165,6 +179,7 @@ def init_db():
 
     _migrate_conversations_user_id(cursor, conn)
     _migrate_users_google_sub(cursor, conn)
+    _migrate_users_consent(cursor, conn)
     _migrate_conversations_pin_tag(cursor, conn)
 
     cursor.execute("""
@@ -454,20 +469,36 @@ def user_exists(email):
     return row is not None
 
 
-def create_user(username, email, password):
+def _consent_values(terms_accepted_at=None, terms_version=None):
+    if terms_accepted_at is None or terms_version is None:
+        return None, None
+    return terms_accepted_at, terms_version
+
+
+def create_user(
+    username,
+    email,
+    password,
+    terms_accepted_at=None,
+    terms_version=None,
+):
 
     conn = connect_db()
     cursor = conn.cursor()
 
     password_hash = generate_password_hash(password)
 
+    accepted_at, version = _consent_values(
+        terms_accepted_at,
+        terms_version,
+    )
     cursor.execute(
         """
         INSERT INTO users
-        (username, email, password)
-        VALUES (?, ?, ?)
+        (username, email, password, terms_accepted_at, terms_version)
+        VALUES (?, ?, ?, ?, ?)
         """,
-        (username, email, password_hash)
+        (username, email, password_hash, accepted_at, version)
     )
 
     conn.commit()
@@ -520,7 +551,13 @@ def get_user_by_google_sub(google_sub):
     return None
 
 
-def create_google_user(username, email, google_sub):
+def create_google_user(
+    username,
+    email,
+    google_sub,
+    terms_accepted_at=None,
+    terms_version=None,
+):
 
     if not username or not email or not google_sub:
         raise ValueError("username, email, and google_sub are required")
@@ -529,14 +566,18 @@ def create_google_user(username, email, google_sub):
     cursor = conn.cursor()
 
     password_hash = generate_password_hash(os.urandom(32).hex())
+    accepted_at, version = _consent_values(
+        terms_accepted_at,
+        terms_version,
+    )
 
     cursor.execute(
         """
         INSERT INTO users
-        (username, email, password, google_sub)
-        VALUES (?, ?, ?, ?)
+        (username, email, password, google_sub, terms_accepted_at, terms_version)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (username, email, password_hash, google_sub)
+        (username, email, password_hash, google_sub, accepted_at, version)
     )
 
     user_id = cursor.lastrowid
@@ -569,6 +610,25 @@ def link_google_sub(user_id, google_sub):
     conn.close()
 
     return get_user(user_id)
+
+
+def record_terms_consent(user_id, terms_accepted_at, terms_version):
+    if user_id is None or not terms_accepted_at or not terms_version:
+        raise ValueError("user_id and consent values are required")
+
+    conn = connect_db()
+    try:
+        conn.execute(
+            """
+            UPDATE users
+            SET terms_accepted_at = ?, terms_version = ?
+            WHERE id = ?
+            """,
+            (terms_accepted_at, terms_version, user_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def login_user(email, password):
