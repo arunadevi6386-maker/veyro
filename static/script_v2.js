@@ -1067,6 +1067,8 @@ if (type === "user") {
    chat.appendChild(message);
 
     scrollChatToLatest();
+
+    return message;
 }
 
 function scrollChatToLatest() {
@@ -1108,6 +1110,38 @@ function hideTyping() {
 // ======================================================
 
 let authRedirecting = false;
+let askInFlight = false;
+let pendingRateLimitedRequest = null;
+let rateLimitNotice = null;
+
+function showUpstreamRateLimitError(message, retryAfter) {
+
+    const retrySuffix = Number.isInteger(retryAfter)
+        ? ` Try again in ${retryAfter} second${retryAfter === 1 ? "" : "s"}.`
+        : "";
+    const text = message + retrySuffix;
+
+    if (rateLimitNotice && rateLimitNotice.isConnected) {
+        const body = rateLimitNotice.querySelector(".text");
+        if (body) {
+            body.textContent = text;
+        }
+        return;
+    }
+
+    rateLimitNotice = addMessage("System", text, "ai");
+
+}
+
+function clearUpstreamRateLimitError() {
+
+    if (rateLimitNotice && rateLimitNotice.isConnected) {
+        rateLimitNotice.remove();
+    }
+
+    rateLimitNotice = null;
+
+}
 
 function redirectToLogin() {
 
@@ -1158,7 +1192,7 @@ function showForbiddenError() {
 
 async function sendMessage() {
 
-    if (!chat || !input || !sendBtn) {
+    if (!chat || !input || !sendBtn || askInFlight) {
         return;
     }
 
@@ -1187,13 +1221,28 @@ async function sendMessage() {
         return;
     }
 
+    const hasDocument = Boolean(
+        documentInput &&
+        documentInput.files.length
+    );
+    const isRateLimitRetry = Boolean(
+        pendingRateLimitedRequest &&
+        !image &&
+        !hasDocument &&
+        pendingRateLimitedRequest.message === message
+    );
+
+    askInFlight = true;
+
     hideWelcome();
 
-    addMessage(
-        "You",
-        message,
-        "user"
-    );
+    const userMessageElement = isRateLimitRetry
+        ? pendingRateLimitedRequest.element
+        : addMessage("You", message, "user");
+
+    if (!isRateLimitRetry) {
+        pendingRateLimitedRequest = null;
+    }
 
     input.value = "";
     input.style.height = "28px";
@@ -1246,6 +1295,29 @@ async function sendMessage() {
 
         hideTyping();
 
+        if (res.status === 429) {
+            const retryAfter = Number(data.retry_after);
+            const safeRetryAfter = (
+                Number.isInteger(retryAfter) &&
+                retryAfter >= 0 &&
+                retryAfter <= 60
+            ) ? retryAfter : null;
+
+            if (!image && !hasDocument && userMessageElement) {
+                pendingRateLimitedRequest = {
+                    message,
+                    element: userMessageElement,
+                };
+                input.value = message;
+            }
+
+            showUpstreamRateLimitError(
+                data.error || "AI service is busy right now. Please try again shortly.",
+                safeRetryAfter
+            );
+            return;
+        }
+
         addMessage(
             "AI",
             data.reply ||
@@ -1254,6 +1326,11 @@ async function sendMessage() {
             "ai"
         );
         sendSucceeded = Boolean(res.ok && data.reply);
+
+        if (sendSucceeded) {
+            pendingRateLimitedRequest = null;
+            clearUpstreamRateLimitError();
+        }
 
     } catch (err) {
 
@@ -1272,6 +1349,7 @@ async function sendMessage() {
     } finally {
     hideTyping();
 
+    askInFlight = false;
     sendBtn.classList.remove("is-sending");
     sendBtn.disabled = false;
 

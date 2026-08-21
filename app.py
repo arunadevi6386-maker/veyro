@@ -13,6 +13,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from services.ai import (
     MAX_TOKENS,
+    ProviderRateLimitError,
     VisionImageError,
     complete_text,
     complete_vision,
@@ -558,6 +559,15 @@ def persist_owned_message(user_id, conversation_id, role, text):
             fk_recovered = True
             conversation_id = create_conversation(user_id)
             session["conversation_id"] = conversation_id
+
+
+def persist_final_user_message_once(user_id, conversation_id, text):
+    """Keep a provider-retry from creating a duplicate final user message."""
+    messages = load_messages(conversation_id)
+    if messages and messages[-1] == ("user", text):
+        return conversation_id
+
+    return persist_owned_message(user_id, conversation_id, "user", text)
 
 
 def establish_user_session(user):
@@ -1274,10 +1284,9 @@ User Question:
 
         if image is None:
 
-            conversation_id = persist_owned_message(
+            conversation_id = persist_final_user_message_once(
                 user_id,
                 conversation_id,
-                "user",
                 message
             )
 
@@ -1394,6 +1403,19 @@ User Question:
             return jsonify({
                 "reply": reply
             })
+    except ProviderRateLimitError as provider_error:
+
+        payload = {
+            "error": "AI service is busy right now. Please try again shortly."
+        }
+        if isinstance(provider_error.retry_after, int):
+            payload["retry_after"] = provider_error.retry_after
+
+        response = jsonify(payload)
+        if "retry_after" in payload:
+            response.headers["Retry-After"] = str(payload["retry_after"])
+        return response, 429
+
     except Exception as e:
 
         log_ask_error(e)

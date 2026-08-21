@@ -14,12 +14,16 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import os
 import re
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 import requests
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import OpenAI, RateLimitError
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 load_dotenv()
@@ -29,6 +33,7 @@ NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
 CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
 CLOUDFLARE_VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
+CLOUDFLARE_TEXT_FALLBACK_MODEL = CLOUDFLARE_VISION_MODEL
 
 TEXT_MODEL = os.getenv(
     "TEXT_MODEL",
@@ -44,6 +49,9 @@ NVIDIA_VISION_MODEL = "meta/llama-3.2-90b-vision-instruct"
 GUNICORN_WORKER_TIMEOUT_SECONDS = 30
 NVIDIA_TIMEOUT_SECONDS = 12
 CLOUDFLARE_TIMEOUT_SECONDS = 12
+MAX_RATE_LIMIT_RETRY_DELAY_SECONDS = 1
+DEFAULT_RATE_LIMIT_RETRY_DELAY_SECONDS = 0.25
+MAX_SAFE_RETRY_AFTER_SECONDS = 60
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_VISION_DIM = 1280
@@ -64,6 +72,17 @@ class VisionImageError(Exception):
     def __init__(self, user_message):
         super().__init__(user_message)
         self.user_message = user_message
+
+
+class ProviderRateLimitError(Exception):
+    """Safe, provider-neutral representation of an upstream HTTP 429."""
+
+    def __init__(self, provider, stage, status_code=429, retry_after=None):
+        super().__init__("Upstream AI provider rate limit")
+        self.provider = provider
+        self.stage = stage
+        self.status_code = status_code
+        self.retry_after = retry_after
 
 
 def prepare_vision_image(image_bytes, declared_mime=None):
@@ -155,6 +174,12 @@ MODEL_REGISTRY = {
         "capabilities": ("text", "chat", "context"),
         "role": "active",
     },
+    "text_fallback": {
+        "provider": "cloudflare",
+        "model": CLOUDFLARE_TEXT_FALLBACK_MODEL,
+        "capabilities": ("text", "chat"),
+        "role": "fallback",
+    },
     "vision_primary": {
         "provider": "nvidia",
         "model": NVIDIA_VISION_MODEL,
@@ -193,7 +218,7 @@ def provider_capabilities():
         "cloudflare": {
             "configured": _configured(CLOUDFLARE_ACCOUNT_ID)
             and _configured(CLOUDFLARE_API_TOKEN),
-            "supports": ["vision"],
+            "supports": ["text", "chat", "vision"],
         },
     }
 
@@ -204,6 +229,8 @@ def get_active_ai_config():
     return {
         "text_provider": "openrouter",
         "text_model": TEXT_MODEL,
+        "text_fallback_provider": "cloudflare",
+        "text_fallback_model": CLOUDFLARE_TEXT_FALLBACK_MODEL,
         "max_tokens": MAX_TOKENS,
         "vision_primary_provider": "nvidia",
         "vision_primary_model": NVIDIA_VISION_MODEL,
@@ -215,8 +242,192 @@ def get_active_ai_config():
     }
 
 
+def _response_status_code(error):
+    status_code = getattr(getattr(error, "response", None), "status_code", 429)
+    return status_code if isinstance(status_code, int) else 429
+
+
+def _retry_after_seconds(error_or_response):
+    """Return a bounded retry-after value without exposing provider headers."""
+    response = error_or_response
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        response = getattr(error_or_response, "response", None)
+        headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+
+    try:
+        raw_value = headers.get("retry-after") or headers.get("Retry-After")
+    except (AttributeError, TypeError):
+        return None
+
+    if not raw_value:
+        return None
+
+    try:
+        seconds = math.ceil(float(raw_value))
+    except (TypeError, ValueError):
+        try:
+            retry_at = parsedate_to_datetime(str(raw_value))
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            seconds = math.ceil(
+                (retry_at - datetime.now(timezone.utc)).total_seconds()
+            )
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return None
+
+    if seconds < 0 or seconds > MAX_SAFE_RETRY_AFTER_SECONDS:
+        return None
+
+    return seconds
+
+
+def _log_provider_failure(provider, stage, status_code, error):
+    print(
+        "AI PROVIDER FAILURE:",
+        f"provider={provider}",
+        f"stage={stage}",
+        f"status={status_code}",
+        f"error={type(error).__name__}",
+    )
+
+
+def _openrouter_completion(stage, **request_kwargs):
+    """Run one OpenRouter request with no more than one short 429 retry."""
+    for attempt in range(2):
+        try:
+            return openrouter_client.chat.completions.create(**request_kwargs)
+        except RateLimitError as error:
+            status_code = _response_status_code(error)
+            retry_after = _retry_after_seconds(error)
+            _log_provider_failure(
+                "openrouter",
+                stage,
+                status_code,
+                error,
+            )
+
+            retry_delay = (
+                retry_after
+                if retry_after is not None
+                else DEFAULT_RATE_LIMIT_RETRY_DELAY_SECONDS
+            )
+            if (
+                attempt == 0
+                and retry_delay <= MAX_RATE_LIMIT_RETRY_DELAY_SECONDS
+            ):
+                time.sleep(retry_delay)
+                continue
+
+            raise ProviderRateLimitError(
+                "openrouter",
+                stage,
+                status_code=status_code,
+                retry_after=retry_after,
+            ) from None
+
+
+def _cloudflare_text_configured():
+    return _configured(CLOUDFLARE_ACCOUNT_ID) and _configured(
+        CLOUDFLARE_API_TOKEN
+    )
+
+
+def _cloudflare_text_reply(result):
+    """Extract only final text from Workers AI's documented response shapes."""
+    payload = result.get("result") if isinstance(result, dict) else None
+    if not isinstance(payload, dict):
+        raise ValueError("Cloudflare text response is malformed.")
+
+    response = payload.get("response")
+    if isinstance(response, str) and response.strip():
+        return response.strip()
+
+    choices = payload.get("choices")
+    if isinstance(choices, list) and choices:
+        message = (choices[0] or {}).get("message") or {}
+        content = message.get("content")
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+        if isinstance(content, list):
+            text_parts = []
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") in {"text", "output_text"}:
+                    text = part.get("text")
+                    if isinstance(text, str):
+                        text_parts.append(text)
+            final_text = "".join(text_parts).strip()
+            if final_text:
+                return final_text
+
+    raise ValueError("Cloudflare text response has no final answer.")
+
+
+def cloudflare_text(messages, temperature, max_tokens):
+    """One Workers AI text attempt; no retry is performed at this fallback."""
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_TEXT_FALLBACK_MODEL}"
+    )
+    headers = {
+        "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+
+    try:
+        response = requests.post(
+            url,
+            headers=headers,
+            json=payload,
+            timeout=CLOUDFLARE_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as error:
+        _log_provider_failure("cloudflare", "text_fallback", 0, error)
+        raise ProviderRateLimitError(
+            "cloudflare",
+            "text_fallback",
+        ) from None
+
+    status_code = response.status_code
+    if status_code != 200:
+        error = requests.HTTPError()
+        _log_provider_failure(
+            "cloudflare",
+            "text_fallback",
+            status_code,
+            error,
+        )
+        raise ProviderRateLimitError(
+            "cloudflare",
+            "text_fallback",
+            status_code=status_code,
+            retry_after=_retry_after_seconds(response),
+        ) from None
+
+    try:
+        return _cloudflare_text_reply(response.json())
+    except (AttributeError, TypeError, ValueError) as error:
+        _log_provider_failure("cloudflare", "text_fallback", status_code, error)
+        raise ProviderRateLimitError(
+            "cloudflare",
+            "text_fallback",
+            status_code=status_code,
+        ) from None
+
+
 def _translate_to_hindi(vision_reply):
-    translate_response = openrouter_client.chat.completions.create(
+    translate_response = _openrouter_completion(
+        "vision_translation",
         model=TEXT_MODEL,
         messages=[
             {
@@ -267,14 +478,33 @@ def _final_message_content(message):
 
 
 def complete_text(messages, temperature=0.3, max_tokens=None):
-    response = openrouter_client.chat.completions.create(
-        model=TEXT_MODEL,
-        messages=messages,
-        temperature=temperature,
-        max_tokens=MAX_TOKENS if max_tokens is None else max_tokens,
-        extra_body={"reasoning": {"exclude": True}},
-    )
-    return _final_message_content(response.choices[0].message)
+    token_limit = MAX_TOKENS if max_tokens is None else max_tokens
+    try:
+        response = _openrouter_completion(
+            "text_primary",
+            model=TEXT_MODEL,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=token_limit,
+            extra_body={"reasoning": {"exclude": True}},
+        )
+        return _final_message_content(response.choices[0].message)
+    except ProviderRateLimitError as primary_error:
+        if not _cloudflare_text_configured():
+            raise
+
+        try:
+            return cloudflare_text(messages, temperature, token_limit)
+        except ProviderRateLimitError as fallback_error:
+            retry_after = fallback_error.retry_after
+            if retry_after is None:
+                retry_after = primary_error.retry_after
+            raise ProviderRateLimitError(
+                "cloudflare",
+                "text_fallback",
+                status_code=fallback_error.status_code,
+                retry_after=retry_after,
+            ) from None
 
 
 def nvidia_vision(prompt, image_base64, mime_type):
