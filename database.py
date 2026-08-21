@@ -7,6 +7,10 @@ DATABASE = os.getenv("DATABASE_PATH", "chat_history.db").strip() or "chat_histor
 # Bounded wait for volume + Gunicorn writers. Stays under the 30s worker timeout.
 SQLITE_BUSY_TIMEOUT_SECONDS = 15
 
+# Current version of the Terms of Service. Bump this when terms change so
+# users can be prompted to re-accept.
+CURRENT_TERMS_VERSION = "1.0"
+
 print("=" * 50)
 print("DATABASE: ready")
 print("=" * 50)
@@ -116,6 +120,15 @@ def _migrate_conversations_pin_tag(cursor, conn):
     conn.commit()
 
 
+def _migrate_users_terms_consent(cursor, conn):
+    """Track terms-of-service consent on users."""
+    if not _table_has_column(cursor, "users", "terms_accepted_at"):
+        cursor.execute("ALTER TABLE users ADD COLUMN terms_accepted_at TEXT")
+    if not _table_has_column(cursor, "users", "terms_version"):
+        cursor.execute("ALTER TABLE users ADD COLUMN terms_version TEXT")
+    conn.commit()
+
+
 def init_db():
     print("INIT DB CALLED")
     ensure_database_directory()
@@ -166,6 +179,7 @@ def init_db():
     _migrate_conversations_user_id(cursor, conn)
     _migrate_users_google_sub(cursor, conn)
     _migrate_conversations_pin_tag(cursor, conn)
+    _migrate_users_terms_consent(cursor, conn)
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rate_limits (
@@ -454,7 +468,7 @@ def user_exists(email):
     return row is not None
 
 
-def create_user(username, email, password):
+def create_user(username, email, password, terms_accepted_at=None, terms_version=None):
 
     conn = connect_db()
     cursor = conn.cursor()
@@ -464,10 +478,10 @@ def create_user(username, email, password):
     cursor.execute(
         """
         INSERT INTO users
-        (username, email, password)
-        VALUES (?, ?, ?)
+        (username, email, password, terms_accepted_at, terms_version)
+        VALUES (?, ?, ?, ?, ?)
         """,
-        (username, email, password_hash)
+        (username, email, password_hash, terms_accepted_at, terms_version)
     )
 
     conn.commit()
@@ -520,7 +534,7 @@ def get_user_by_google_sub(google_sub):
     return None
 
 
-def create_google_user(username, email, google_sub):
+def create_google_user(username, email, google_sub, terms_accepted_at=None, terms_version=None):
 
     if not username or not email or not google_sub:
         raise ValueError("username, email, and google_sub are required")
@@ -533,13 +547,36 @@ def create_google_user(username, email, google_sub):
     cursor.execute(
         """
         INSERT INTO users
-        (username, email, password, google_sub)
-        VALUES (?, ?, ?, ?)
+        (username, email, password, google_sub, terms_accepted_at, terms_version)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (username, email, password_hash, google_sub)
+        (username, email, password_hash, google_sub, terms_accepted_at, terms_version)
     )
 
     user_id = cursor.lastrowid
+
+    conn.commit()
+    conn.close()
+
+    return get_user(user_id)
+
+
+def record_terms_consent(user_id, accepted_at, terms_version):
+
+    if user_id is None:
+        raise ValueError("user_id is required")
+
+    conn = connect_db()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        UPDATE users
+        SET terms_accepted_at = ?, terms_version = ?
+        WHERE id = ?
+        """,
+        (accepted_at, terms_version, user_id)
+    )
 
     conn.commit()
     conn.close()
