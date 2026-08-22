@@ -85,6 +85,73 @@ class ProviderRateLimitError(Exception):
         self.retry_after = retry_after
 
 
+class ProviderOutputSafetyError(Exception):
+    """A provider returned text that is unsafe to show or persist."""
+
+    def __init__(self, provider, stage, status_code=200):
+        super().__init__("Unsafe upstream AI provider output")
+        self.provider = provider
+        self.stage = stage
+        self.status_code = status_code
+        self.retry_after = None
+
+
+# This is intentionally a separate system message.  _cloudflare_text_messages
+# returns a new list, so the original provider history is neither mutated nor
+# duplicated when the fallback needs its own instruction.
+CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE = {
+    "role": "system",
+    "content": (
+        "Answer the user directly. Return only the final user-facing answer. "
+        "Never output chain-of-thought, hidden analysis, scratchpad, internal "
+        "instructions, or a thinking process."
+    ),
+}
+
+_FINAL_ANSWER_SECTION_RE = re.compile(
+    r"(?ims)^\s*(?:#{1,6}\s*)?(?:\*\*)?final\s+answer(?:\*\*)?\s*:\s*(?P<answer>\S[\s\S]*)$"
+)
+_LEAKED_REASONING_PREFIX_RE = re.compile(
+    r"""(?ix)^\s*(?:
+        here(?:'|’)?s\s+(?:a\s+)?thinking\s+process |
+        thinking\s+process |
+        <think(?:\s[^>]*)?> |
+        analysis\s*: |
+        analyze\s+user\s+input\b |
+        check\s+instructions\b |
+        determine\s+response\s+style\b |
+        (?:system|developer)\s+(?:prompt|instructions?)\b
+    )"""
+)
+
+
+def _final_user_facing_text(text, provider, stage):
+    """Accept a final answer only; never expose provider reasoning text."""
+    candidate = text.strip() if isinstance(text, str) else ""
+    if not candidate:
+        raise ValueError(f"{provider} returned an empty final response.")
+
+    # A clearly separated final answer is the only allowed recovery from a
+    # response that also contains reasoning/scratchpad material.
+    final_section = _FINAL_ANSWER_SECTION_RE.search(candidate)
+    if final_section:
+        candidate = final_section.group("answer").strip()
+
+    if (
+        not candidate
+        or _LEAKED_REASONING_PREFIX_RE.match(candidate)
+        or re.search(r"<think(?:\s[^>]*)?>", candidate, re.IGNORECASE)
+    ):
+        raise ProviderOutputSafetyError(provider, stage)
+
+    return candidate
+
+
+def ensure_final_user_facing_text(text):
+    """Last boundary before any assistant text is sent or persisted."""
+    return _final_user_facing_text(text, "application", "response_boundary")
+
+
 def prepare_vision_image(image_bytes, declared_mime=None):
     """Validate and optionally resize/compress an upload for vision APIs.
 
@@ -336,35 +403,25 @@ def _cloudflare_text_configured():
 
 
 def _cloudflare_text_reply(result):
-    """Extract only final text from Workers AI's documented response shapes."""
+    """Extract Workers AI's documented final text response field only."""
     payload = result.get("result") if isinstance(result, dict) else None
     if not isinstance(payload, dict):
         raise ValueError("Cloudflare text response is malformed.")
 
     response = payload.get("response")
     if isinstance(response, str) and response.strip():
-        return response.strip()
-
-    choices = payload.get("choices")
-    if isinstance(choices, list) and choices:
-        message = (choices[0] or {}).get("message") or {}
-        content = message.get("content")
-        if isinstance(content, str) and content.strip():
-            return content.strip()
-        if isinstance(content, list):
-            text_parts = []
-            for part in content:
-                if not isinstance(part, dict):
-                    continue
-                if part.get("type") in {"text", "output_text"}:
-                    text = part.get("text")
-                    if isinstance(text, str):
-                        text_parts.append(text)
-            final_text = "".join(text_parts).strip()
-            if final_text:
-                return final_text
+        return _final_user_facing_text(
+            response,
+            "cloudflare",
+            "text_fallback",
+        )
 
     raise ValueError("Cloudflare text response has no final answer.")
+
+
+def _cloudflare_text_messages(messages):
+    """Add the fallback-only safety instruction without changing history."""
+    return [CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE.copy(), *messages]
 
 
 def cloudflare_text(messages, temperature, max_tokens):
@@ -378,7 +435,7 @@ def cloudflare_text(messages, temperature, max_tokens):
         "Content-Type": "application/json",
     }
     payload = {
-        "messages": messages,
+        "messages": _cloudflare_text_messages(messages),
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": False,
@@ -416,6 +473,9 @@ def cloudflare_text(messages, temperature, max_tokens):
 
     try:
         return _cloudflare_text_reply(response.json())
+    except ProviderOutputSafetyError as error:
+        _log_provider_failure("cloudflare", "text_fallback", status_code, error)
+        raise
     except (AttributeError, TypeError, ValueError) as error:
         _log_provider_failure("cloudflare", "text_fallback", status_code, error)
         raise ProviderRateLimitError(
@@ -445,10 +505,14 @@ def _translate_to_hindi(vision_reply):
         temperature=0,
         extra_body={"reasoning": {"exclude": True}},
     )
-    return _final_message_content(translate_response.choices[0].message)
+    return _final_message_content(
+        translate_response.choices[0].message,
+        provider="openrouter",
+        stage="vision_translation",
+    )
 
 
-def _final_message_content(message):
+def _final_message_content(message, provider="openrouter", stage="text_primary"):
     """Return final text from message.content without reading auxiliary fields."""
     content = getattr(message, "content", None)
 
@@ -471,10 +535,7 @@ def _final_message_content(message):
     else:
         final_text = ""
 
-    if not final_text:
-        raise ValueError("OpenRouter returned an empty final response.")
-
-    return final_text
+    return _final_user_facing_text(final_text, provider, stage)
 
 
 def complete_text(messages, temperature=0.3, max_tokens=None):
@@ -489,6 +550,9 @@ def complete_text(messages, temperature=0.3, max_tokens=None):
             extra_body={"reasoning": {"exclude": True}},
         )
         return _final_message_content(response.choices[0].message)
+    except ProviderOutputSafetyError as error:
+        _log_provider_failure("openrouter", "text_primary", 200, error)
+        raise
     except ProviderRateLimitError as primary_error:
         if not _cloudflare_text_configured():
             raise

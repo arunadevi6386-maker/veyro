@@ -13,10 +13,12 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from services.ai import (
     MAX_TOKENS,
+    ProviderOutputSafetyError,
     ProviderRateLimitError,
     VisionImageError,
     complete_text,
     complete_vision,
+    ensure_final_user_facing_text,
     log_active_ai_config,
     prepare_vision_image,
 )
@@ -50,6 +52,8 @@ from database import (
     get_latest_conversation,
     save_message,
     load_messages,
+    load_message_records,
+    load_messages_before,
     get_all_conversations,
     update_conversation_title,
     get_conversation_title,
@@ -69,6 +73,11 @@ from database import (
     CURRENT_TERMS_VERSION,
     record_terms_consent,
     connect_db,
+    get_regeneration_context,
+    replace_assistant_message,
+    acquire_assistant_regeneration_lock,
+    release_assistant_regeneration_lock,
+    set_assistant_message_feedback,
 )
 
 from services.internet import internet_search
@@ -473,6 +482,22 @@ def build_chat_messages(conversation_id):
     )
 
 
+def build_chat_messages_before(conversation_id, before_message_id):
+    """Build provider history before a response that is being regenerated."""
+    messages = [SYSTEM_PROMPT.copy()]
+
+    for role, text in load_messages_before(conversation_id, before_message_id):
+        messages.append({
+            "role": role,
+            "content": (text or "")[:MAX_MESSAGE_CHARS],
+        })
+
+    return (
+        [SYSTEM_PROMPT.copy()]
+        + [m for m in messages if m["role"] != "system"][-MAX_PROVIDER_HISTORY_MESSAGES:]
+    )
+
+
 def get_session_conversation_id(user_id):
 
     conversation_id = session.get("conversation_id")
@@ -536,7 +561,13 @@ def log_ask_error(error):
         print("ASK ERROR:", name)
 
 
-def persist_owned_message(user_id, conversation_id, role, text):
+def persist_owned_message(
+    user_id,
+    conversation_id,
+    role,
+    text,
+    return_message_id=False,
+):
     """Insert one chat row. Recover once from a missing conversation or lock."""
     if not conversation_belongs_to_user(conversation_id, user_id):
         conversation_id = create_conversation(user_id)
@@ -547,7 +578,9 @@ def persist_owned_message(user_id, conversation_id, role, text):
 
     while True:
         try:
-            save_message(conversation_id, role, text)
+            message_id = save_message(conversation_id, role, text)
+            if return_message_id:
+                return conversation_id, message_id
             return conversation_id
         except sqlite3.OperationalError as error:
             if lock_retried or not _is_sqlite_lock_error(error):
@@ -561,13 +594,30 @@ def persist_owned_message(user_id, conversation_id, role, text):
             session["conversation_id"] = conversation_id
 
 
-def persist_final_user_message_once(user_id, conversation_id, text):
+def persist_final_user_message_once(
+    user_id,
+    conversation_id,
+    text,
+    return_message_id=False,
+):
     """Keep a provider-retry from creating a duplicate final user message."""
-    messages = load_messages(conversation_id)
-    if messages and messages[-1] == ("user", text):
+    message_records = load_message_records(conversation_id)
+    if (
+        message_records
+        and message_records[-1]["role"] == "user"
+        and message_records[-1]["message"] == text
+    ):
+        if return_message_id:
+            return conversation_id, message_records[-1]["id"]
         return conversation_id
 
-    return persist_owned_message(user_id, conversation_id, "user", text)
+    return persist_owned_message(
+        user_id,
+        conversation_id,
+        "user",
+        text,
+        return_message_id=return_message_id,
+    )
 
 
 def establish_user_session(user):
@@ -1142,15 +1192,21 @@ def conversation(conversation_id):
 
         session["conversation_id"] = conversation_id
 
-        messages = load_messages(conversation_id)
+        # Keep the established history read on this route, then enrich it with
+        # stable IDs and the current user's private feedback state.
+        load_messages(conversation_id)
+        messages = load_message_records(conversation_id, user_id)
 
         result = []
 
-        for role, text in messages:
-
+        for message in messages:
             result.append({
-                "role": role,
-                "content": text
+                "id": message["id"],
+                "role": message["role"],
+                "content": message["message"],
+                "feedback": message.get("rating")
+                if message["role"] == "assistant"
+                else None,
             })
 
         return jsonify(result)
@@ -1158,6 +1214,157 @@ def conversation(conversation_id):
     except Exception:
         print("CONVERSATION ERROR:", "Exception")
         return _generic_json_error()
+
+
+# ==========================================================
+# ASSISTANT RESPONSE FEEDBACK / REGENERATION
+# ==========================================================
+
+@app.route("/message_feedback", methods=["POST"])
+def message_feedback():
+    """Store only the signed-in user's rating for one owned assistant row."""
+    try:
+        user_id, auth_error = require_login()
+        if auth_error:
+            return auth_error
+
+        limited = enforce_limit("feedback_user", user_id)
+        if limited:
+            return limited
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid request."}), 400
+
+        try:
+            conversation_id = int(data.get("conversation_id"))
+            assistant_message_id = int(data.get("assistant_message_id"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Message ID is required."}), 400
+
+        rating = data.get("rating")
+        if rating not in {"good", "bad"}:
+            return jsonify({"error": "Invalid rating."}), 400
+
+        saved, active_rating = set_assistant_message_feedback(
+            user_id,
+            conversation_id,
+            assistant_message_id,
+            rating,
+        )
+        if not saved:
+            return jsonify({"error": "Forbidden"}), 403
+
+        return jsonify({
+            "assistant_message_id": assistant_message_id,
+            "rating": active_rating,
+        })
+    except Exception as feedback_error:
+        print("MESSAGE FEEDBACK ERROR:", type(feedback_error).__name__)
+        return _generic_json_error()
+
+
+@app.route("/regenerate_response", methods=["POST"])
+def regenerate_response():
+    """Replace an owned assistant response without adding a user history row."""
+    assistant_message_id = None
+    lock_acquired = False
+    try:
+        user_id, auth_error = require_login()
+        if auth_error:
+            return auth_error
+
+        # Regeneration is the same expensive provider flow as /ask.
+        limited = enforce_limit("ask_user", user_id)
+        if limited:
+            return limited
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid request."}), 400
+
+        try:
+            conversation_id = int(data.get("conversation_id"))
+            assistant_message_id = int(data.get("assistant_message_id"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Message ID is required."}), 400
+
+        access_error = require_conversation_access(conversation_id, user_id)
+        if access_error:
+            return access_error
+
+        context = get_regeneration_context(
+            user_id,
+            conversation_id,
+            assistant_message_id,
+        )
+        if context is None:
+            return jsonify({
+                "error": "This response cannot be regenerated."
+            }), 400
+
+        lock_acquired = acquire_assistant_regeneration_lock(
+            user_id,
+            assistant_message_id,
+        )
+        if not lock_acquired:
+            return jsonify({
+                "error": "Response regeneration is already in progress."
+            }), 409
+
+        messages = build_chat_messages_before(
+            conversation_id,
+            assistant_message_id,
+        )
+        if not messages or messages[-1]["role"] != "user":
+            return jsonify({
+                "error": "This response cannot be regenerated."
+            }), 400
+
+        # Use the direct, stored preceding prompt exactly; old assistant text
+        # is intentionally not sent to the provider.
+        messages[-1]["content"] = (context["prompt"] or "")[:MAX_MESSAGE_CHARS]
+        reply = complete_text(
+            messages,
+            temperature=0.3,
+            max_tokens=MAX_TOKENS,
+        )
+        reply = ensure_final_user_facing_text(reply)
+
+        if not replace_assistant_message(
+            user_id,
+            conversation_id,
+            assistant_message_id,
+            reply,
+        ):
+            return jsonify({
+                "error": "This response is no longer available."
+            }), 404
+
+        return jsonify({
+            "reply": reply,
+            "assistant_message_id": assistant_message_id,
+        })
+    except (ProviderRateLimitError, ProviderOutputSafetyError) as provider_error:
+        payload = {
+            "error": "AI service is busy right now. Please try again shortly."
+        }
+        if isinstance(provider_error.retry_after, int):
+            payload["retry_after"] = provider_error.retry_after
+        response = jsonify(payload)
+        if "retry_after" in payload:
+            response.headers["Retry-After"] = str(payload["retry_after"])
+        return response, 429
+    except Exception as regenerate_error:
+        log_ask_error(regenerate_error)
+        return _generic_json_error()
+    finally:
+        if lock_acquired and assistant_message_id is not None:
+            try:
+                release_assistant_regeneration_lock(assistant_message_id)
+            except Exception as release_error:
+                print("REGENERATION LOCK RELEASE ERROR:", type(release_error).__name__)
+
 # =====================================
 # ASK AI
 # =====================================
@@ -1284,10 +1491,11 @@ User Question:
 
         if image is None:
 
-            conversation_id = persist_final_user_message_once(
+            conversation_id, user_message_id = persist_final_user_message_once(
                 user_id,
                 conversation_id,
-                message
+                message,
+                return_message_id=True,
             )
 
             if get_conversation_title(
@@ -1318,15 +1526,20 @@ User Question:
                 temperature=0.3,
                 max_tokens=MAX_TOKENS
             )
+            reply = ensure_final_user_facing_text(reply)
 
-            conversation_id = persist_owned_message(
+            conversation_id, assistant_message_id = persist_owned_message(
                 user_id,
                 conversation_id,
                 "assistant",
-                reply
+                reply,
+                return_message_id=True,
             )
             return jsonify({
-                "reply": reply
+                "reply": reply,
+                "conversation_id": conversation_id,
+                "user_message_id": user_message_id,
+                "assistant_message_id": assistant_message_id,
             })
 
         # ==================================================
@@ -1386,24 +1599,31 @@ User Question:
                     "Please image dobara try karo."
                 )
 
-            conversation_id = persist_owned_message(
+            reply = ensure_final_user_facing_text(reply)
+
+            conversation_id, user_message_id = persist_owned_message(
                 user_id,
                 conversation_id,
                 "user",
-                message
+                message,
+                return_message_id=True,
             )
 
-            conversation_id = persist_owned_message(
+            conversation_id, assistant_message_id = persist_owned_message(
                 user_id,
                 conversation_id,
                 "assistant",
-                reply
+                reply,
+                return_message_id=True,
             )
 
             return jsonify({
-                "reply": reply
+                "reply": reply,
+                "conversation_id": conversation_id,
+                "user_message_id": user_message_id,
+                "assistant_message_id": assistant_message_id,
             })
-    except ProviderRateLimitError as provider_error:
+    except (ProviderRateLimitError, ProviderOutputSafetyError) as provider_error:
 
         payload = {
             "error": "AI service is busy right now. Please try again shortly."

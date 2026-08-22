@@ -13,7 +13,14 @@ from database import (
     get_user_by_email,
     load_messages,
 )
-from services.ai import ProviderRateLimitError, complete_text
+from services.ai import (
+    CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE,
+    ProviderOutputSafetyError,
+    ProviderRateLimitError,
+    _cloudflare_text_reply,
+    complete_text,
+    ensure_final_user_facing_text,
+)
 
 
 def _completion(text):
@@ -99,7 +106,16 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
         mock_post.assert_called_once()
         kwargs = mock_post.call_args.kwargs
         self.assertIn("@cf/meta/llama-4-scout-17b-16e-instruct", mock_post.call_args.args[0])
-        self.assertEqual(kwargs["json"]["messages"], messages)
+        self.assertEqual(kwargs["json"]["messages"][1:], messages)
+        self.assertEqual(messages, [{"role": "user", "content": "hello"}])
+        self.assertEqual(
+            kwargs["json"]["messages"][0],
+            CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE,
+        )
+        self.assertIn(
+            "Return only the final user-facing answer.",
+            kwargs["json"]["messages"][0]["content"],
+        )
         self.assertNotIn("reasoning", kwargs["json"])
 
     @patch("services.ai._cloudflare_text_configured", return_value=True)
@@ -151,6 +167,18 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
                 complete_text([])
 
         mock_post.assert_called_once()
+
+    def test_cloudflare_reads_only_the_documented_final_response_field(self):
+        with self.assertRaises(ValueError):
+            _cloudflare_text_reply({
+                "result": {
+                    "choices": [{
+                        "message": {
+                            "content": "This undocumented shape must not be read."
+                        }
+                    }]
+                }
+            })
 
 
 class AskUpstreamRateLimitTests(unittest.TestCase):
@@ -234,6 +262,127 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
             {"error": "Something went wrong. Please try again."},
         )
         self.assertNotIn("provider details", response.get_data(as_text=True))
+
+    def test_openrouter_reasoning_leak_never_reaches_response_or_database(self):
+        self._login()
+        leaked = (
+            "Here's a thinking process:\n"
+            "1. Analyze User Input\n"
+            "2. Determine Response Style"
+        )
+        with patch("app.enforce_limit", return_value=None):
+            with patch(
+                "services.ai.openrouter_client.chat.completions.create",
+                return_value=_completion(leaked),
+            ):
+                with patch("services.ai.cloudflare_text") as mock_fallback:
+                    with patch("builtins.print") as mock_print:
+                        response = self.client.post("/ask", data={"message": "hi"})
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.get_json(), {
+            "error": "AI service is busy right now. Please try again shortly."
+        })
+        self.assertNotIn(leaked, response.get_data(as_text=True))
+        self.assertEqual(load_messages(self.conversation), [("user", "hi")])
+        mock_fallback.assert_not_called()
+        logged = " ".join(
+            str(value)
+            for call in mock_print.call_args_list
+            for value in call.args
+        )
+        self.assertIn("provider=openrouter", logged)
+        self.assertIn("stage=text_primary", logged)
+        self.assertIn("status=200", logged)
+        self.assertIn("error=ProviderOutputSafetyError", logged)
+        self.assertNotIn(leaked, logged)
+
+        with patch("app.enforce_limit", return_value=None):
+            with patch(
+                "services.ai.openrouter_client.chat.completions.create",
+                return_value=_completion("Hi! How can I help?"),
+            ):
+                retry = self.client.post("/ask", data={"message": "hi"})
+
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.get_json()["reply"], "Hi! How can I help?")
+        self.assertEqual(load_messages(self.conversation), [
+            ("user", "hi"),
+            ("assistant", "Hi! How can I help?"),
+        ])
+
+    def test_cloudflare_reasoning_leak_never_reaches_response_or_database(self):
+        self._login()
+        leaked = (
+            "Thinking process\n"
+            "Analyze User Input\n"
+            "Check Instructions\n"
+            "Determine Response Style"
+        )
+        with patch("app.enforce_limit", return_value=None):
+            with patch(
+                "services.ai.openrouter_client.chat.completions.create",
+                side_effect=[_rate_limit_error(), _rate_limit_error()],
+            ):
+                with patch(
+                    "services.ai._cloudflare_text_configured",
+                    return_value=True,
+                ):
+                    with patch(
+                        "services.ai.requests.post",
+                        return_value=MagicMock(
+                            status_code=200,
+                            headers={},
+                            json=lambda: {"result": {"response": leaked}},
+                        ),
+                    ) as mock_post:
+                        with patch("services.ai.time.sleep"):
+                            with patch("builtins.print") as mock_print:
+                                response = self.client.post(
+                                    "/ask",
+                                    data={"message": "Hu"},
+                                )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.get_json(), {
+            "error": "AI service is busy right now. Please try again shortly."
+        })
+        self.assertNotIn(leaked, response.get_data(as_text=True))
+        self.assertEqual(load_messages(self.conversation), [("user", "Hu")])
+        self.assertEqual(mock_post.call_count, 1)
+        logged = " ".join(
+            str(value)
+            for call in mock_print.call_args_list
+            for value in call.args
+        )
+        self.assertIn("provider=cloudflare", logged)
+        self.assertIn("stage=text_fallback", logged)
+        self.assertIn("status=200", logged)
+        self.assertIn("error=ProviderOutputSafetyError", logged)
+        self.assertNotIn(leaked, logged)
+
+    def test_final_output_boundary_rejects_think_and_returns_only_safe_final_section(self):
+        with self.assertRaises(ProviderOutputSafetyError):
+            ensure_final_user_facing_text(
+                "<think>Analyze User Input</think>\nDetermine Response Style"
+            )
+
+        self.assertEqual(
+            ensure_final_user_facing_text(
+                "Analysis: private notes\n\nFinal answer: Hi! How can I help?"
+            ),
+            "Hi! How can I help?",
+        )
+
+    def test_clean_short_conversational_responses_are_unchanged(self):
+        self.assertEqual(
+            ensure_final_user_facing_text("Hi! How can I help?"),
+            "Hi! How can I help?",
+        )
+        self.assertEqual(
+            ensure_final_user_facing_text("Hu! Kaise help karun?"),
+            "Hu! Kaise help karun?",
+        )
 
 
 if __name__ == "__main__":

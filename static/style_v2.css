@@ -5607,6 +5607,345 @@ html[data-theme="glass"] .mobile-menu-btn:active {
 }
 
 /* =====================================================
+   VEYRO MESSAGE INTERACTIONS + FLAT ASSISTANT RESPONSES
+===================================================== */
+
+.edit-resend-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 0 10px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 45%, transparent);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent-color) 13%, transparent);
+    color: inherit;
+    font-size: 13px;
+    line-height: 1.35;
+}
+
+.edit-resend-notice[hidden] {
+    display: none;
+}
+
+.edit-resend-notice button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 40px;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    border-radius: 9px;
+    color: inherit;
+}
+
+.message.user {
+    flex-direction: column;
+    align-items: flex-end;
+}
+
+.user-message-actions,
+.assistant-response-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.user-message-actions {
+    margin-top: 4px;
+    padding-right: 2px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-2px);
+    transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+}
+
+.message.user:hover .user-message-actions,
+.message.user:focus-within .user-message-actions {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+
+.message-action-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+    min-height: 42px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    transition: transform 140ms ease, opacity 140ms ease, background 140ms ease;
+}
+
+.message-action-button:hover,
+.message-action-button:focus-visible,
+.edit-resend-notice button:focus-visible,
+.message-action-menu button:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+    background: color-mix(in srgb, var(--accent-color) 13%, transparent);
+}
+
+.message-action-button.is-selected {
+    color: var(--accent-color);
+    background: color-mix(in srgb, var(--accent-color) 17%, transparent);
+}
+
+.message-action-button.is-copied {
+    animation: veyro-copy-success 220ms ease-out;
+}
+
+.message-action-menu button.is-copied {
+    animation: veyro-copy-success 220ms ease-out;
+}
+
+.message-action-button.is-copied::after {
+    content: "Copied";
+    position: absolute;
+    right: 50%;
+    bottom: calc(100% + 6px);
+    transform: translateX(50%);
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: #151515;
+    color: #fff;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+@keyframes veyro-copy-success {
+    0% { transform: scale(0.92); opacity: 0.55; }
+    65% { transform: scale(1.1); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+.message-action-menu {
+    position: fixed;
+    z-index: 30050;
+    display: flex;
+    flex-direction: column;
+    width: min(220px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--surface-divider, #454545);
+    border-radius: 12px;
+    background: var(--surface-control, #2b2b2b);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+
+.message-action-menu-scrim {
+    position: fixed;
+    z-index: 30040;
+    inset: 0;
+    pointer-events: auto;
+    background: transparent;
+}
+
+.message-action-menu button {
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    color: var(--surface-text, #f4f4f4);
+    text-align: left;
+}
+
+.message.user .bubble:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 3px;
+}
+
+/* Assistant content is intentionally flat: the user message remains the only bubble. */
+.message.ai {
+    display: block;
+    width: min(100%, 860px);
+    max-width: 100%;
+    margin-right: auto;
+}
+
+.message.ai .bubble {
+    width: min(100%, 820px);
+    max-width: 100%;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+.message.ai .name {
+    display: none;
+}
+
+.message.ai .text {
+    color: #f4f5f7;
+    font-size: 15px;
+    line-height: 1.72;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.assistant-response-actions {
+    width: min(100%, 820px);
+    margin-top: 7px;
+    color: #aeb5bf;
+}
+
+.message.ai .message-action-button:hover,
+.message.ai .message-action-button:focus-visible {
+    color: inherit;
+}
+
+.message.ai.feedback-pending .message-action-button[data-feedback-rating],
+.message.ai.is-regenerating .message-action-button[data-regenerate] {
+    pointer-events: none;
+    opacity: 0.56;
+}
+
+html[data-theme="light"] .message.ai .text,
+html[data-theme="glass"] .message.ai .text {
+    color: #162033;
+}
+
+html[data-theme="light"] .assistant-response-actions,
+html[data-theme="glass"] .assistant-response-actions {
+    color: #5d6b7e;
+}
+
+@media (max-width: 767px) {
+html[data-theme="light"] .message-action-menu {
+    background: #f5f7f9;
+    border-color: #c5ced8;
+}
+
+html[data-theme="glass"] .message-action-menu {
+    background: rgba(245, 249, 255, 0.94);
+    border-color: rgba(137, 153, 173, 0.45);
+}
+
+/* Dark phone menus are a fixed body-level portal. Their material is
+   deliberately independent from the appearance transparency control so reply
+   text cannot show through and visually merge with the action labels. */
+html[data-theme="dark"] .message-action-menu {
+    isolation: isolate;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border-color: rgba(188, 209, 255, 0.27);
+    background:
+        linear-gradient(145deg, rgba(112, 150, 230, 0.18), transparent 56%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.10), transparent 72%),
+        rgba(12, 20, 36, 0.97);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 18px 44px rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(30px) saturate(175%);
+    -webkit-backdrop-filter: blur(30px) saturate(175%);
+}
+
+html[data-theme="dark"] .message-action-menu-scrim {
+    background: rgba(3, 8, 20, 0.38);
+}
+
+html[data-theme="dark"] .message-action-menu > button {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 48px;
+    box-sizing: border-box;
+    line-height: normal;
+    white-space: normal;
+}
+
+html[data-theme="dark"] .message-action-menu > button:hover,
+html[data-theme="dark"] .message-action-menu > button:active,
+html[data-theme="dark"] .message-action-menu > button:focus-visible {
+    background: rgba(166, 191, 255, 0.16);
+    color: #ffffff;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html[data-theme="dark"] .message-action-menu {
+        background: rgba(12, 20, 36, 0.98);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+}
+
+@media (max-width: 768px) {
+    .message.user .user-message-actions {
+        display: none !important;
+    }
+
+    .message.user.mobile-long-press-pending .bubble,
+    .message.user.mobile-long-press-pending .bubble .text,
+    .message.user.mobile-long-press-menu-open .bubble,
+    .message.user.mobile-long-press-menu-open .bubble .text {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+    }
+
+    .message.user.native-text-selection .bubble,
+    .message.user.native-text-selection .text {
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
+    }
+
+    .message.ai,
+    .message.ai .bubble,
+    .assistant-response-actions {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .message.ai .text {
+        font-size: 15px;
+        line-height: 1.68;
+    }
+
+    .assistant-response-actions {
+        margin-top: 5px;
+    }
+
+    .message-action-button {
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
+        min-height: 44px;
+    }
+
+    .message-action-menu {
+        width: min(230px, calc(100vw - 24px));
+        max-width: calc(100vw - 24px);
+    }
+}
+
+/* =====================================================
    LIQUID GLASS SYSTEM
    Large surfaces carry the blur; smaller controls use the same material
    language without the rendering cost of a backdrop filter.
@@ -6443,5 +6782,94 @@ html[data-theme="dark"] .recent-chat.active {
         top: 0;
         bottom: 0;
         align-items: center;
+    }
+}
+
+/* =====================================================
+   PHONE-ONLY COMPOSER / MESSAGE MENU REGRESSION FIXES
+   Keep the menu portal and interaction code unchanged; these rules only
+   provide its light material and give the textarea a stable first row.
+===================================================== */
+
+@media (max-width: 767px) {
+html[data-theme="light"] .message-action-menu {
+    background:
+        linear-gradient(135deg, var(--glass-highlight), transparent 58%),
+        linear-gradient(118deg, var(--glass-tint), transparent 70%),
+        rgba(255, 255, 255, var(--glass-alpha, 0.45));
+    border-color: var(--glass-border);
+    box-shadow:
+        inset 1px 1px 0 var(--glass-highlight),
+        var(--glass-shadow);
+    color: var(--surface-text, #172235);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+html[data-theme="light"] .message-action-menu button {
+    background: transparent;
+    border-color: transparent;
+    color: var(--surface-text, #172235);
+}
+
+html[data-theme="light"] .message-action-menu button:hover,
+html[data-theme="light"] .message-action-menu button:active,
+html[data-theme="light"] .message-action-menu button:focus-visible {
+    background: rgba(23, 34, 53, 0.08);
+    color: var(--surface-text, #172235);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html[data-theme="light"] .message-action-menu {
+        background: rgba(245, 249, 255, 0.96);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+    .bottom .input-box {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        overflow: visible;
+    }
+
+    .bottom #message {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+        max-width: none;
+        padding: 10px 14px;
+        line-height: 1.4;
+        overflow-y: auto;
+        flex: 0 0 auto;
+        align-self: stretch;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    html[data-theme] .bottom #message::placeholder {
+        opacity: 1;
+        color: var(--surface-muted, #aeb9d0);
+        line-height: 1.4;
+        white-space: normal;
+    }
+
+    html[data-theme="light"] .bottom #message::placeholder {
+        color: var(--surface-muted, #5c6a80);
+    }
+
+    html[data-theme="glass"] .bottom #message::placeholder {
+        color: var(--surface-muted, #56677e);
+    }
+
+    .bottom .input-toolbar {
+        display: flex;
+        width: 100%;
+        min-width: 0;
+        flex: 0 0 auto;
     }
 }

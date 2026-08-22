@@ -130,6 +130,41 @@ def _migrate_users_consent(cursor, conn):
     conn.commit()
 
 
+def _migrate_assistant_message_feedback(cursor, conn):
+    """Create per-user assistant feedback and short-lived regen locks safely."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS assistant_message_feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            conversation_id INTEGER NOT NULL,
+            assistant_message_id INTEGER NOT NULL,
+            rating TEXT NOT NULL CHECK (rating IN ('good', 'bad')),
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(user_id, assistant_message_id),
+            FOREIGN KEY (user_id) REFERENCES users(id),
+            FOREIGN KEY (conversation_id) REFERENCES conversations(id),
+            FOREIGN KEY (assistant_message_id) REFERENCES chats(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_assistant_feedback_conversation_user
+        ON assistant_message_feedback(conversation_id, user_id)
+    """)
+    # A database-backed lock prevents two workers from regenerating one row.
+    # Locks are removed in request cleanup and stale locks expire defensively.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS assistant_regeneration_locks (
+            assistant_message_id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (assistant_message_id) REFERENCES chats(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        )
+    """)
+    conn.commit()
+
+
 def init_db():
     print("INIT DB CALLED")
     ensure_database_directory()
@@ -181,6 +216,7 @@ def init_db():
     _migrate_users_google_sub(cursor, conn)
     _migrate_users_consent(cursor, conn)
     _migrate_conversations_pin_tag(cursor, conn)
+    _migrate_assistant_message_feedback(cursor, conn)
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rate_limits (
@@ -270,8 +306,12 @@ def save_message(conversation_id, role, message):
         (conversation_id, role, message)
     )
 
+    message_id = cursor.lastrowid
+
     conn.commit()
     conn.close()
+
+    return message_id
 
 
 def load_messages(conversation_id):
@@ -295,10 +335,283 @@ def load_messages(conversation_id):
     return rows
 
 
+def load_message_records(conversation_id, user_id=None):
+    """Return stable message IDs and only the requesting user's feedback."""
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    if user_id is None:
+        cursor.execute(
+            """
+            SELECT id, role, message
+            FROM chats
+            WHERE conversation_id = ?
+            ORDER BY id
+            """,
+            (conversation_id,),
+        )
+    else:
+        cursor.execute(
+            """
+            SELECT chats.id, chats.role, chats.message, feedback.rating
+            FROM chats
+            LEFT JOIN assistant_message_feedback AS feedback
+              ON feedback.assistant_message_id = chats.id
+             AND feedback.user_id = ?
+            WHERE chats.conversation_id = ?
+            ORDER BY chats.id
+            """,
+            (user_id, conversation_id),
+        )
+
+    records = [dict(row) for row in cursor.fetchall()]
+    conn.close()
+    return records
+
+
+def load_messages_before(conversation_id, before_message_id):
+    """Load history before a response, excluding the response being replaced."""
+    conn = connect_db()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT role, message
+        FROM chats
+        WHERE conversation_id = ? AND id < ?
+        ORDER BY id
+        """,
+        (conversation_id, before_message_id),
+    )
+    rows = cursor.fetchall()
+    conn.close()
+    return rows
+
+
+def get_regeneration_context(user_id, conversation_id, assistant_message_id):
+    """Validate ownership and return the immediately preceding user prompt."""
+    try:
+        user_id = int(user_id)
+        conversation_id = int(conversation_id)
+        assistant_message_id = int(assistant_message_id)
+    except (TypeError, ValueError):
+        return None
+
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT chats.id, chats.conversation_id, chats.message
+        FROM chats
+        JOIN conversations ON conversations.id = chats.conversation_id
+        WHERE chats.id = ?
+          AND chats.conversation_id = ?
+          AND chats.role = 'assistant'
+          AND conversations.user_id = ?
+        """,
+        (assistant_message_id, conversation_id, user_id),
+    )
+    assistant = cursor.fetchone()
+    if assistant is None:
+        conn.close()
+        return None
+
+    cursor.execute(
+        """
+        SELECT id, role, message
+        FROM chats
+        WHERE conversation_id = ? AND id < ?
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (conversation_id, assistant_message_id),
+    )
+    prompt = cursor.fetchone()
+    conn.close()
+
+    if prompt is None or prompt["role"] != "user":
+        return None
+
+    return {
+        "assistant_message_id": assistant["id"],
+        "conversation_id": assistant["conversation_id"],
+        "prompt_message_id": prompt["id"],
+        "prompt": prompt["message"],
+    }
+
+
+def replace_assistant_message(user_id, conversation_id, assistant_message_id, message):
+    """Replace one owned assistant row; no history rows are inserted."""
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE chats
+            SET message = ?
+            WHERE id = ?
+              AND conversation_id = ?
+              AND role = 'assistant'
+              AND EXISTS (
+                  SELECT 1 FROM conversations
+                  WHERE conversations.id = chats.conversation_id
+                    AND conversations.user_id = ?
+              )
+            """,
+            (message, assistant_message_id, conversation_id, user_id),
+        )
+        replaced = cursor.rowcount > 0
+        conn.commit()
+        return replaced
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def acquire_assistant_regeneration_lock(user_id, assistant_message_id):
+    """Atomically acquire a temporary regeneration lock across workers."""
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            DELETE FROM assistant_regeneration_locks
+            WHERE created_at < datetime('now', '-10 minutes')
+            """
+        )
+        conn.commit()
+        try:
+            cursor.execute(
+                """
+                INSERT INTO assistant_regeneration_locks
+                (assistant_message_id, user_id)
+                VALUES (?, ?)
+                """,
+                (assistant_message_id, user_id),
+            )
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            return False
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def release_assistant_regeneration_lock(assistant_message_id):
+    conn = connect_db()
+    try:
+        conn.execute(
+            """
+            DELETE FROM assistant_regeneration_locks
+            WHERE assistant_message_id = ?
+            """,
+            (assistant_message_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def set_assistant_message_feedback(
+    user_id,
+    conversation_id,
+    assistant_message_id,
+    rating,
+):
+    """Toggle/upsert a single owned rating and return the active value."""
+    if rating not in {"good", "bad"}:
+        raise ValueError("rating must be good or bad")
+    try:
+        user_id = int(user_id)
+        conversation_id = int(conversation_id)
+        assistant_message_id = int(assistant_message_id)
+    except (TypeError, ValueError):
+        return False, None
+
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT chats.id
+            FROM chats
+            JOIN conversations ON conversations.id = chats.conversation_id
+            WHERE chats.id = ?
+              AND chats.conversation_id = ?
+              AND chats.role = 'assistant'
+              AND conversations.user_id = ?
+            """,
+            (assistant_message_id, conversation_id, user_id),
+        )
+        if cursor.fetchone() is None:
+            conn.rollback()
+            return False, None
+
+        cursor.execute(
+            """
+            SELECT rating
+            FROM assistant_message_feedback
+            WHERE user_id = ? AND assistant_message_id = ?
+            """,
+            (user_id, assistant_message_id),
+        )
+        current = cursor.fetchone()
+        if current and current[0] == rating:
+            cursor.execute(
+                """
+                DELETE FROM assistant_message_feedback
+                WHERE user_id = ? AND assistant_message_id = ?
+                """,
+                (user_id, assistant_message_id),
+            )
+            conn.commit()
+            return True, None
+
+        cursor.execute(
+            """
+            INSERT INTO assistant_message_feedback
+            (user_id, conversation_id, assistant_message_id, rating)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id, assistant_message_id) DO UPDATE SET
+                conversation_id = excluded.conversation_id,
+                rating = excluded.rating,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (user_id, conversation_id, assistant_message_id, rating),
+        )
+        conn.commit()
+        return True, rating
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def clear_chat(conversation_id):
     conn = connect_db()
     cursor = conn.cursor()
 
+    cursor.execute(
+        "DELETE FROM assistant_message_feedback WHERE conversation_id = ?",
+        (conversation_id,)
+    )
+    cursor.execute(
+        """
+        DELETE FROM assistant_regeneration_locks
+        WHERE assistant_message_id IN (
+            SELECT id FROM chats WHERE conversation_id = ?
+        )
+        """,
+        (conversation_id,)
+    )
     cursor.execute(
         "DELETE FROM chats WHERE conversation_id = ?",
         (conversation_id,)
@@ -332,6 +645,19 @@ def delete_conversation(conversation_id, user_id):
         if cursor.fetchone() is None:
             return False
 
+        cursor.execute(
+            "DELETE FROM assistant_message_feedback WHERE conversation_id = ?",
+            (conversation_id,),
+        )
+        cursor.execute(
+            """
+            DELETE FROM assistant_regeneration_locks
+            WHERE assistant_message_id IN (
+                SELECT id FROM chats WHERE conversation_id = ?
+            )
+            """,
+            (conversation_id,),
+        )
         cursor.execute(
             "DELETE FROM chats WHERE conversation_id = ?",
             (conversation_id,),
@@ -833,6 +1159,27 @@ def delete_user_conversations(user_id):
 
     cursor.execute(
         """
+        DELETE FROM assistant_message_feedback
+        WHERE conversation_id IN (
+            SELECT id FROM conversations WHERE user_id = ?
+        )
+        """,
+        (user_id,),
+    )
+    cursor.execute(
+        """
+        DELETE FROM assistant_regeneration_locks
+        WHERE assistant_message_id IN (
+            SELECT chats.id
+            FROM chats
+            JOIN conversations ON conversations.id = chats.conversation_id
+            WHERE conversations.user_id = ?
+        )
+        """,
+        (user_id,),
+    )
+    cursor.execute(
+        """
         DELETE FROM chats
         WHERE conversation_id IN (
             SELECT id FROM conversations WHERE user_id = ?
@@ -858,6 +1205,27 @@ def delete_user(user_id):
     conn = connect_db()
     try:
         cursor = conn.cursor()
+        cursor.execute(
+            """
+            DELETE FROM assistant_message_feedback
+            WHERE conversation_id IN (
+                SELECT id FROM conversations WHERE user_id = ?
+            )
+            """,
+            (user_id,),
+        )
+        cursor.execute(
+            """
+            DELETE FROM assistant_regeneration_locks
+            WHERE assistant_message_id IN (
+                SELECT chats.id
+                FROM chats
+                JOIN conversations ON conversations.id = chats.conversation_id
+                WHERE conversations.user_id = ?
+            )
+            """,
+            (user_id,),
+        )
         cursor.execute(
             """
             DELETE FROM chats
