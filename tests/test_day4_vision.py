@@ -162,7 +162,9 @@ class Day4AskImageRouteTests(unittest.TestCase):
         response = self.client.post("/ask", data=data)
         self.assertEqual(response.status_code, 401)
 
-    @patch("app.complete_vision", return_value="seen")
+    @patch("app.describe_images", return_value=[{
+        "positions": (0,), "display_name": "photo.jpg", "text": "seen",
+    }])
     def test_valid_image_upload_route(self, _mock_vision):
         with self.client.session_transaction() as sess:
             sess["user_id"] = self.user["id"]

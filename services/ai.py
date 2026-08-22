@@ -1,13 +1,10 @@
 """
 Day 3: AI provider abstraction / router.
 
-Application routes call complete_text / complete_vision.
-Provider SDKs and fallback stay here so /ask does not need rewriting
-when a future model is evaluated.
-
-Active path (unchanged from pre-Day-3 behavior):
-- text: OpenRouter TEXT_MODEL
-- vision: NVIDIA primary, Cloudflare fallback
+Application routes call complete_text / complete_vision only. Provider SDKs,
+payload adapters, model selection, fallback, and final-output enforcement stay
+behind this boundary so /ask does not change when environment configuration
+selects a different supported model or provider.
 """
 
 from __future__ import annotations
@@ -23,8 +20,17 @@ from email.utils import parsedate_to_datetime
 
 import requests
 from dotenv import load_dotenv
-from openai import OpenAI, RateLimitError
+from openai import APIConnectionError, APITimeoutError, OpenAI, RateLimitError
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+from services.provider_adapters import (
+    CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE,
+    build_cloudflare_text_payload,
+    build_cloudflare_vision_payload,
+    build_nvidia_vision_payload,
+    cloudflare_vision_final_text,
+)
+from services.operational_metrics import observed_provider_call
 
 load_dotenv()
 
@@ -32,23 +38,62 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
 CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
 CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
-CLOUDFLARE_VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
-CLOUDFLARE_TEXT_FALLBACK_MODEL = CLOUDFLARE_VISION_MODEL
 
-TEXT_MODEL = os.getenv(
-    "TEXT_MODEL",
-    "openrouter/free",
+
+def _configured_capabilities(name, default):
+    """Read declared model capabilities from configuration, not model names."""
+    raw = os.getenv(name)
+    if raw is None:
+        return frozenset(default)
+    return frozenset(
+        capability.strip().lower()
+        for capability in raw.split(",")
+        if capability.strip()
+    )
+
+
+# All model IDs and provider selection are configured here.  A deployment
+# changes these environment values and restarts the worker; no route, upload
+# handler, extraction logic, or frontend code needs changing.
+TEXT_PRIMARY_PROVIDER = os.getenv("TEXT_PRIMARY_PROVIDER", "openrouter").strip().lower()
+TEXT_MODEL = os.getenv("TEXT_MODEL", "openrouter/free").strip()
+TEXT_FALLBACK_PROVIDER = os.getenv("TEXT_FALLBACK_PROVIDER", "cloudflare").strip().lower()
+TEXT_FALLBACK_MODEL = os.getenv(
+    "TEXT_FALLBACK_MODEL",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+).strip()
+VISION_PRIMARY_PROVIDER = os.getenv("VISION_PRIMARY_PROVIDER", "nvidia").strip().lower()
+VISION_PRIMARY_MODEL = os.getenv(
+    "VISION_PRIMARY_MODEL",
+    "meta/llama-3.2-90b-vision-instruct",
+).strip()
+VISION_FALLBACK_PROVIDER = os.getenv("VISION_FALLBACK_PROVIDER", "cloudflare").strip().lower()
+VISION_FALLBACK_MODEL = os.getenv(
+    "VISION_FALLBACK_MODEL",
+    "@cf/meta/llama-4-scout-17b-16e-instruct",
+).strip()
+VISION_PRIMARY_CAPABILITIES = _configured_capabilities(
+    "VISION_PRIMARY_CAPABILITIES", ("vision", "ocr", "multi_image")
 )
+VISION_FALLBACK_CAPABILITIES = _configured_capabilities(
+    "VISION_FALLBACK_CAPABILITIES", ("vision", "ocr", "multi_image")
+)
+
+# Public aliases retain compatibility with earlier tests and integrations.
+CLOUDFLARE_VISION_MODEL = VISION_FALLBACK_MODEL
+CLOUDFLARE_TEXT_FALLBACK_MODEL = TEXT_FALLBACK_MODEL
+NVIDIA_VISION_MODEL = VISION_PRIMARY_MODEL
 MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "512"))
-VISION_MODEL = "qwen/qwen2.5-vl-72b-instruct"
-NVIDIA_VISION_MODEL = "meta/llama-3.2-90b-vision-instruct"
 # Procfile is `web: gunicorn app:app` with no --timeout, so Gunicorn
 # uses its default worker timeout of 30 seconds. Provider waits must
 # fit sequentially (NVIDIA then Cloudflare) with leftover margin for
 # image prep and response handling.
 GUNICORN_WORKER_TIMEOUT_SECONDS = 30
+# OpenRouter can make one short 429 retry before Cloudflare is used.  The
+# combined worst case stays below Gunicorn's 30 second default timeout.
+OPENROUTER_TIMEOUT_SECONDS = 8
 NVIDIA_TIMEOUT_SECONDS = 12
-CLOUDFLARE_TIMEOUT_SECONDS = 12
+CLOUDFLARE_TIMEOUT_SECONDS = 8
 MAX_RATE_LIMIT_RETRY_DELAY_SECONDS = 1
 DEFAULT_RATE_LIMIT_RETRY_DELAY_SECONDS = 0.25
 MAX_SAFE_RETRY_AFTER_SECONDS = 60
@@ -96,17 +141,16 @@ class ProviderOutputSafetyError(Exception):
         self.retry_after = None
 
 
-# This is intentionally a separate system message.  _cloudflare_text_messages
-# returns a new list, so the original provider history is neither mutated nor
-# duplicated when the fallback needs its own instruction.
-CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE = {
-    "role": "system",
-    "content": (
-        "Answer the user directly. Return only the final user-facing answer. "
-        "Never output chain-of-thought, hidden analysis, scratchpad, internal "
-        "instructions, or a thinking process."
-    ),
-}
+class ProviderUnavailableError(RuntimeError):
+    """Safe provider-neutral transport/timeout failure for retryable JSON."""
+
+    def __init__(self, provider, stage, status_code=503):
+        super().__init__("Upstream AI provider is unavailable")
+        self.provider = provider
+        self.stage = stage
+        self.status_code = status_code
+        self.retry_after = None
+
 
 _FINAL_ANSWER_SECTION_RE = re.compile(
     r"(?ims)^\s*(?:#{1,6}\s*)?(?:\*\*)?final\s+answer(?:\*\*)?\s*:\s*(?P<answer>\S[\s\S]*)$"
@@ -236,34 +280,28 @@ openrouter_client = OpenAI(
 
 MODEL_REGISTRY = {
     "text": {
-        "provider": "openrouter",
+        "provider": TEXT_PRIMARY_PROVIDER,
         "model": TEXT_MODEL,
         "capabilities": ("text", "chat", "context"),
         "role": "active",
     },
     "text_fallback": {
-        "provider": "cloudflare",
-        "model": CLOUDFLARE_TEXT_FALLBACK_MODEL,
+        "provider": TEXT_FALLBACK_PROVIDER,
+        "model": TEXT_FALLBACK_MODEL,
         "capabilities": ("text", "chat"),
         "role": "fallback",
     },
     "vision_primary": {
-        "provider": "nvidia",
-        "model": NVIDIA_VISION_MODEL,
-        "capabilities": ("vision", "ocr"),
+        "provider": VISION_PRIMARY_PROVIDER,
+        "model": VISION_PRIMARY_MODEL,
+        "capabilities": tuple(sorted(VISION_PRIMARY_CAPABILITIES)),
         "role": "active",
     },
     "vision_fallback": {
-        "provider": "cloudflare",
-        "model": CLOUDFLARE_VISION_MODEL,
-        "capabilities": ("vision",),
+        "provider": VISION_FALLBACK_PROVIDER,
+        "model": VISION_FALLBACK_MODEL,
+        "capabilities": tuple(sorted(VISION_FALLBACK_CAPABILITIES)),
         "role": "fallback",
-    },
-    "vision_openrouter_unused": {
-        "provider": "openrouter",
-        "model": VISION_MODEL,
-        "capabilities": ("vision",),
-        "role": "registered_unused",
     },
 }
 
@@ -294,15 +332,17 @@ def get_active_ai_config():
     """Safe metadata only — never includes secrets."""
     caps = provider_capabilities()
     return {
-        "text_provider": "openrouter",
+        "text_provider": TEXT_PRIMARY_PROVIDER,
         "text_model": TEXT_MODEL,
-        "text_fallback_provider": "cloudflare",
-        "text_fallback_model": CLOUDFLARE_TEXT_FALLBACK_MODEL,
+        "text_fallback_provider": TEXT_FALLBACK_PROVIDER,
+        "text_fallback_model": TEXT_FALLBACK_MODEL,
         "max_tokens": MAX_TOKENS,
-        "vision_primary_provider": "nvidia",
-        "vision_primary_model": NVIDIA_VISION_MODEL,
-        "vision_fallback_provider": "cloudflare",
-        "vision_fallback_model": CLOUDFLARE_VISION_MODEL,
+        "vision_primary_provider": VISION_PRIMARY_PROVIDER,
+        "vision_primary_model": VISION_PRIMARY_MODEL,
+        "vision_primary_capabilities": sorted(VISION_PRIMARY_CAPABILITIES),
+        "vision_fallback_provider": VISION_FALLBACK_PROVIDER,
+        "vision_fallback_model": VISION_FALLBACK_MODEL,
+        "vision_fallback_capabilities": sorted(VISION_FALLBACK_CAPABILITIES),
         "openrouter": "PRESENT" if caps["openrouter"]["configured"] else "MISSING",
         "nvidia": "PRESENT" if caps["nvidia"]["configured"] else "MISSING",
         "cloudflare": "PRESENT" if caps["cloudflare"]["configured"] else "MISSING",
@@ -310,8 +350,8 @@ def get_active_ai_config():
 
 
 def _response_status_code(error):
-    status_code = getattr(getattr(error, "response", None), "status_code", 429)
-    return status_code if isinstance(status_code, int) else 429
+    status_code = getattr(getattr(error, "response", None), "status_code", 0)
+    return status_code if isinstance(status_code, int) else 0
 
 
 def _retry_after_seconds(error_or_response):
@@ -363,6 +403,7 @@ def _log_provider_failure(provider, stage, status_code, error):
 
 def _openrouter_completion(stage, **request_kwargs):
     """Run one OpenRouter request with no more than one short 429 retry."""
+    request_kwargs.setdefault("timeout", OPENROUTER_TIMEOUT_SECONDS)
     for attempt in range(2):
         try:
             return openrouter_client.chat.completions.create(**request_kwargs)
@@ -394,6 +435,9 @@ def _openrouter_completion(stage, **request_kwargs):
                 status_code=status_code,
                 retry_after=retry_after,
             ) from None
+        except (APITimeoutError, APIConnectionError) as error:
+            _log_provider_failure("openrouter", stage, 0, error)
+            raise ProviderUnavailableError("openrouter", stage) from None
 
 
 def _cloudflare_text_configured():
@@ -410,36 +454,33 @@ def _cloudflare_text_reply(result):
 
     response = payload.get("response")
     if isinstance(response, str) and response.strip():
-        return _final_user_facing_text(
-            response,
-            "cloudflare",
-            "text_fallback",
-        )
+        return response
 
     raise ValueError("Cloudflare text response has no final answer.")
 
 
 def _cloudflare_text_messages(messages):
     """Add the fallback-only safety instruction without changing history."""
-    return [CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE.copy(), *messages]
+    return build_cloudflare_text_payload(messages, 0, 0)["messages"]
 
 
-def cloudflare_text(messages, temperature, max_tokens):
+def cloudflare_text(
+    messages,
+    temperature,
+    max_tokens,
+    model=None,
+    stage="text_fallback",
+):
     """One Workers AI text attempt; no retry is performed at this fallback."""
     url = (
         f"https://api.cloudflare.com/client/v4/accounts/"
-        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_TEXT_FALLBACK_MODEL}"
+        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{model or TEXT_FALLBACK_MODEL}"
     )
     headers = {
         "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
         "Content-Type": "application/json",
     }
-    payload = {
-        "messages": _cloudflare_text_messages(messages),
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-        "stream": False,
-    }
+    payload = build_cloudflare_text_payload(messages, temperature, max_tokens)
 
     try:
         response = requests.post(
@@ -449,10 +490,10 @@ def cloudflare_text(messages, temperature, max_tokens):
             timeout=CLOUDFLARE_TIMEOUT_SECONDS,
         )
     except requests.RequestException as error:
-        _log_provider_failure("cloudflare", "text_fallback", 0, error)
+        _log_provider_failure("cloudflare", stage, 0, error)
         raise ProviderRateLimitError(
             "cloudflare",
-            "text_fallback",
+            stage,
         ) from None
 
     status_code = response.status_code
@@ -460,36 +501,36 @@ def cloudflare_text(messages, temperature, max_tokens):
         error = requests.HTTPError()
         _log_provider_failure(
             "cloudflare",
-            "text_fallback",
+            stage,
             status_code,
             error,
         )
         raise ProviderRateLimitError(
             "cloudflare",
-            "text_fallback",
+            stage,
             status_code=status_code,
             retry_after=_retry_after_seconds(response),
         ) from None
 
     try:
-        return _cloudflare_text_reply(response.json())
+        reply = _cloudflare_text_reply(response.json())
+        return _final_user_facing_text(reply, "cloudflare", stage)
     except ProviderOutputSafetyError as error:
-        _log_provider_failure("cloudflare", "text_fallback", status_code, error)
+        _log_provider_failure("cloudflare", stage, status_code, error)
         raise
     except (AttributeError, TypeError, ValueError) as error:
-        _log_provider_failure("cloudflare", "text_fallback", status_code, error)
+        _log_provider_failure("cloudflare", stage, status_code, error)
         raise ProviderRateLimitError(
             "cloudflare",
-            "text_fallback",
+            stage,
             status_code=status_code,
         ) from None
 
 
 def _translate_to_hindi(vision_reply):
-    translate_response = _openrouter_completion(
-        "vision_translation",
-        model=TEXT_MODEL,
-        messages=[
+    """Use the configured text chain; do not pin translation to a provider."""
+    return complete_text(
+        [
             {
                 "role": "system",
                 "content": (
@@ -497,18 +538,9 @@ def _translate_to_hindi(vision_reply):
                     "Do not add, remove, or change any information."
                 ),
             },
-            {
-                "role": "user",
-                "content": vision_reply,
-            },
+            {"role": "user", "content": vision_reply},
         ],
         temperature=0,
-        extra_body={"reasoning": {"exclude": True}},
-    )
-    return _final_message_content(
-        translate_response.choices[0].message,
-        provider="openrouter",
-        stage="vision_translation",
     )
 
 
@@ -538,231 +570,311 @@ def _final_message_content(message, provider="openrouter", stage="text_primary")
     return _final_user_facing_text(final_text, provider, stage)
 
 
+def _openrouter_text(messages, temperature, token_limit, model, stage):
+    response = _openrouter_completion(
+        stage,
+        model=model,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=token_limit,
+        extra_body={"reasoning": {"exclude": True}},
+    )
+    return _final_message_content(
+        response.choices[0].message,
+        provider="openrouter",
+        stage=stage,
+    )
+
+
+def _run_text_provider(provider, model, messages, temperature, token_limit, stage):
+    """Dispatch only centrally configured supported text adapters."""
+    def call_adapter():
+        if provider == "openrouter":
+            return _openrouter_text(messages, temperature, token_limit, model, stage)
+        if provider == "cloudflare":
+            if not _cloudflare_text_configured():
+                raise ProviderRateLimitError("cloudflare", stage, status_code=503)
+            return cloudflare_text(
+                messages,
+                temperature,
+                token_limit,
+                model=model,
+                stage=stage,
+            )
+        raise ProviderRateLimitError(provider or "configured", stage, status_code=503)
+
+    return observed_provider_call(provider, model, stage, call_adapter)
+
+
 def complete_text(messages, temperature=0.3, max_tokens=None):
     token_limit = MAX_TOKENS if max_tokens is None else max_tokens
     try:
-        response = _openrouter_completion(
+        return _run_text_provider(
+            TEXT_PRIMARY_PROVIDER,
+            TEXT_MODEL,
+            messages,
+            temperature,
+            token_limit,
             "text_primary",
-            model=TEXT_MODEL,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=token_limit,
-            extra_body={"reasoning": {"exclude": True}},
         )
-        return _final_message_content(response.choices[0].message)
     except ProviderOutputSafetyError as error:
-        _log_provider_failure("openrouter", "text_primary", 200, error)
+        _log_provider_failure(TEXT_PRIMARY_PROVIDER, "text_primary", 200, error)
         raise
     except ProviderRateLimitError as primary_error:
-        if not _cloudflare_text_configured():
+        if TEXT_FALLBACK_PROVIDER == TEXT_PRIMARY_PROVIDER:
             raise
 
         try:
-            return cloudflare_text(messages, temperature, token_limit)
+            return _run_text_provider(
+                TEXT_FALLBACK_PROVIDER,
+                TEXT_FALLBACK_MODEL,
+                messages,
+                temperature,
+                token_limit,
+                "text_fallback",
+            )
         except ProviderRateLimitError as fallback_error:
             retry_after = fallback_error.retry_after
             if retry_after is None:
                 retry_after = primary_error.retry_after
             raise ProviderRateLimitError(
-                "cloudflare",
+                TEXT_FALLBACK_PROVIDER,
                 "text_fallback",
                 status_code=fallback_error.status_code,
                 retry_after=retry_after,
             ) from None
 
 
-def nvidia_vision(prompt, image_base64, mime_type):
-    print("######## NVIDIA FUNCTION ENTERED ########")
+def _vision_result_in_requested_language(prompt, vision_reply):
+    if bool(re.search(r"[\u0900-\u097F]", prompt)):
+        return _translate_to_hindi(vision_reply)
+    return vision_reply
 
-    url = "https://integrate.api.nvidia.com/v1/chat/completions"
 
-    headers = {
-        "Authorization": f"Bearer {NVIDIA_API_KEY}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-
-    payload = {
-        "model": NVIDIA_VISION_MODEL,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You are an advanced vision AI assistant. "
-                    "Understand both the user's question and the uploaded image. "
-                    "If the user asks about the image, answer normally. "
-                    "If the user asks to read text, perform OCR accurately. "
-                    "If the user asks about objects, logos, products or designs, explain them and their uses. "
-                    "Never invent information. "
-                    "Reply in the same language as the user's question."
-                ),
-            },
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": (
-                            f"User question: {prompt}\n\n"
-                            "Answer the user's question about the image.\n"
-                            "If the user asks what the image is, explain it.\n"
-                            "If the user asks for its uses, explain its uses.\n"
-                            "If the user asks about the purpose or uses of an object, logo, product or design, answer that question directly.\n"
-                            "Do not only describe the image.\n"
-                            "Give practical uses as bullet points whenever the user asks for uses.\n"
-                            "If the user asks to read text, extract the text exactly.\n"
-                            "If the image contains code, documents or screenshots, perform OCR accurately.\n"
-                            "Do not make assumptions beyond what is visible in the image.\n"
-                            "If any text is a placeholder (such as 'xyz', 'sample', or 'lorem ipsum'), clearly mention that it is placeholder text.\n"
-                            "Only infer information that is directly supported by the image.\n"
-                            "Do not invent information.\n"
-                            "Reply only in the same language as the user's question."
-                        ),
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime_type};base64,{image_base64}"
-                        },
-                    },
-                ],
-            },
-        ],
-        "max_tokens": 2048,
-        "temperature": 0.2,
-        "top_p": 0.8,
-        "stream": False,
-    }
-
+def _nvidia_vision_request(prompt, images, model):
+    """Run NVIDIA with a provider-adapter payload for ordered image inputs."""
     response = requests.post(
-        url,
-        headers=headers,
-        json=payload,
+        "https://integrate.api.nvidia.com/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {NVIDIA_API_KEY}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        json=build_nvidia_vision_payload(model, prompt, images),
         timeout=NVIDIA_TIMEOUT_SECONDS,
     )
-
-    print("STATUS CODE:", response.status_code)
-    print("========== NVIDIA RESPONSE ==========")
-    print("bytes:", len(response.content or b""))
-    print("=====================================")
-
     response.raise_for_status()
-
     result = response.json()
-    vision_reply = result["choices"][0]["message"]["content"]
+    return _vision_result_in_requested_language(
+        prompt,
+        result["choices"][0]["message"]["content"],
+    )
 
-    is_hindi = bool(re.search(r"[\u0900-\u097F]", prompt))
 
-    if is_hindi:
-        return _translate_to_hindi(vision_reply)
+def nvidia_vision(prompt, image_base64, mime_type):
+    """Legacy single-image NVIDIA adapter entry point."""
+    return _nvidia_vision_request(
+        prompt,
+        [{"image_base64": image_base64, "mime_type": mime_type}],
+        VISION_PRIMARY_MODEL,
+    )
 
-    return vision_reply
+
+def nvidia_vision_many(prompt, images, model=VISION_PRIMARY_MODEL):
+    return _nvidia_vision_request(prompt, images, model)
 
 
 def _cloudflare_vision_payload(prompt, image_base64, mime_type):
-    """Workers AI Llama 4 Scout accepts image_url, not Anthropic image.source."""
-    return {
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": f"""
-User question:
-{prompt}
-
-Instructions:
-- Answer only in the same language as the user's question.
-- If the user asks in Hindi, answer only in Hindi.
-- Analyze the image carefully.
-- Read any visible text exactly.
-- If you are unsure, say you are unsure instead of guessing.
-""",
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime_type};base64,{image_base64}",
-                        },
-                    },
-                ],
-            }
-        ]
-    }
+    """Compatibility wrapper for the former single-image payload helper."""
+    return build_cloudflare_vision_payload(
+        prompt,
+        [{"image_base64": image_base64, "mime_type": mime_type}],
+    )
 
 
 def _cloudflare_vision_reply(result):
-    payload = result.get("result") or {}
-    reply = payload.get("response")
-    if reply:
-        return reply
-    choices = payload.get("choices") or []
-    if choices:
-        message = (choices[0] or {}).get("message") or {}
-        return message.get("content") or ""
-    return ""
+    return cloudflare_vision_final_text(result)
+
+
+def _cloudflare_vision_request(prompt, images, model):
+    """Run Workers AI with a provider-adapter payload for ordered images."""
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{model}"
+    )
+    response = requests.post(
+        url,
+        headers={
+            "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+            "Content-Type": "application/json",
+        },
+        json=build_cloudflare_vision_payload(prompt, images),
+        timeout=CLOUDFLARE_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    vision_reply = cloudflare_vision_final_text(response.json())
+    if not vision_reply:
+        raise ValueError("Cloudflare Vision returned an empty response.")
+    return _vision_result_in_requested_language(prompt, vision_reply)
 
 
 def cloudflare_vision(prompt, image_base64, mime_type):
-    url = (
-        f"https://api.cloudflare.com/client/v4/accounts/"
-        f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{CLOUDFLARE_VISION_MODEL}"
+    """Legacy single-image Cloudflare adapter entry point."""
+    return _cloudflare_vision_request(
+        prompt,
+        [{"image_base64": image_base64, "mime_type": mime_type}],
+        VISION_FALLBACK_MODEL,
     )
 
-    headers = {
-        "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
-        "Content-Type": "application/json",
-    }
 
-    payload = _cloudflare_vision_payload(prompt, image_base64, mime_type)
+def cloudflare_vision_many(prompt, images, model=VISION_FALLBACK_MODEL):
+    return _cloudflare_vision_request(prompt, images, model)
 
-    response = requests.post(
-        url,
-        headers=headers,
-        json=payload,
-        timeout=CLOUDFLARE_TIMEOUT_SECONDS,
-    )
 
-    print("STATUS CODE:", response.status_code)
-    print("========== CLOUDFLARE VISION RESPONSE ==========")
-    print("bytes:", len(response.content or b""))
-    print("body_trunc:", (response.text or "")[:500])
-    print("=================================================")
+def _run_vision_provider(provider, model, prompt, images, stage):
+    """Dispatch configured providers without exposing their payloads to routes."""
+    def call_adapter():
+        if provider == "nvidia":
+            if stage == "vision_primary" and len(images) == 1:
+                image = images[0]
+                return nvidia_vision(prompt, image["image_base64"], image["mime_type"])
+            return nvidia_vision_many(prompt, images, model)
+        if provider == "cloudflare":
+            if stage == "vision_fallback" and len(images) == 1:
+                image = images[0]
+                return cloudflare_vision(prompt, image["image_base64"], image["mime_type"])
+            return cloudflare_vision_many(prompt, images, model)
+        raise ValueError("Configured vision provider is unavailable.")
 
-    response.raise_for_status()
+    return observed_provider_call(provider, model, stage, call_adapter)
 
-    result = response.json()
 
-    vision_reply = _cloudflare_vision_reply(result)
+def _complete_vision_images(prompt, images, fallback_images=None):
+    """One configured primary attempt followed by one configured fallback."""
+    try:
+        reply = _run_vision_provider(
+            VISION_PRIMARY_PROVIDER,
+            VISION_PRIMARY_MODEL,
+            prompt,
+            images,
+            "vision_primary",
+        )
+        return _final_user_facing_text(
+            reply,
+            VISION_PRIMARY_PROVIDER,
+            "vision_primary",
+        )
+    except ProviderOutputSafetyError as error:
+        _log_provider_failure(VISION_PRIMARY_PROVIDER, "vision_primary", 200, error)
+        raise
+    except Exception as primary_error:
+        _log_provider_failure(
+            VISION_PRIMARY_PROVIDER,
+            "vision_primary",
+            _response_status_code(primary_error),
+            primary_error,
+        )
 
-    if not vision_reply:
-        raise ValueError("Cloudflare Vision returned an empty response.")
-
-    is_hindi = bool(re.search(r"[\u0900-\u097F]", prompt))
-
-    if is_hindi:
-        return _translate_to_hindi(vision_reply)
-
-    return vision_reply
+    try:
+        reply = _run_vision_provider(
+            VISION_FALLBACK_PROVIDER,
+            VISION_FALLBACK_MODEL,
+            prompt,
+            fallback_images or images,
+            "vision_fallback",
+        )
+        return _final_user_facing_text(
+            reply,
+            VISION_FALLBACK_PROVIDER,
+            "vision_fallback",
+        )
+    except ProviderOutputSafetyError as error:
+        _log_provider_failure(VISION_FALLBACK_PROVIDER, "vision_fallback", 200, error)
+        raise
+    except Exception as error:
+        _log_provider_failure(
+            VISION_FALLBACK_PROVIDER,
+            "vision_fallback",
+            _response_status_code(error),
+            error,
+        )
+        raise ProviderUnavailableError(
+            VISION_FALLBACK_PROVIDER,
+            "vision_fallback",
+        ) from None
 
 
 def complete_vision(prompt, image_base64, mime_type, fallback_mime_type=None):
-    """NVIDIA primary, Cloudflare fallback. Same order as the previous /ask path."""
-    try:
-        return nvidia_vision(prompt, image_base64, mime_type)
-    except Exception as vision_error:
-        print("========== NVIDIA VISION FAILED ==========")
-        print("ERROR TYPE:", type(vision_error).__name__)
-        print("==========================================")
-        print("######## TRYING CLOUDFLARE VISION ########")
-        reply = cloudflare_vision(
-            prompt,
-            image_base64,
-            fallback_mime_type or mime_type,
-        )
-        print("######## CLOUDFLARE VISION SUCCESS ########")
-        return reply
+    """Compatibility single-image wrapper around the configured vision chain."""
+    primary_images = [{
+        "image_base64": image_base64,
+        "mime_type": mime_type,
+    }]
+    fallback_images = [{
+        "image_base64": image_base64,
+        "mime_type": fallback_mime_type or mime_type,
+    }]
+    return _complete_vision_images(prompt, primary_images, fallback_images)
+
+
+def complete_vision_batch(prompt, images):
+    """Describe one ordered image batch through the same safe provider chain."""
+    if not images:
+        raise ValueError("At least one image is required.")
+    return _complete_vision_images(prompt, images)
+
+
+def vision_chain_supports(capability):
+    """A capability is usable only when both configured attempts support it."""
+    normalized = str(capability or "").strip().lower()
+    return bool(normalized) and (
+        normalized in VISION_PRIMARY_CAPABILITIES
+        and normalized in VISION_FALLBACK_CAPABILITIES
+    )
+
+
+def describe_images(prompt, attachments):
+    """Return provider-neutral final descriptions in the original upload order.
+
+    Multi-image batching is driven by declared configured capabilities, never
+    a hardcoded provider or model-name allowlist.  If either configured link
+    lacks the capability, each image keeps an independent primary/fallback
+    pass so fallback behavior remains predictable.
+    """
+    images = [
+        {
+            "position": attachment.position,
+            "display_name": attachment.display_name,
+            "image_base64": attachment.image_base64,
+            "mime_type": attachment.image_mime_type,
+        }
+        for attachment in attachments
+        if attachment.kind == "image"
+    ]
+    if not images:
+        return []
+
+    request_prompt = prompt or "Describe the attached image."
+    if len(images) > 1 and vision_chain_supports("multi_image"):
+        reply = complete_vision_batch(request_prompt, images)
+        return [{
+            "positions": tuple(image["position"] for image in images),
+            "display_name": ", ".join(image["display_name"] for image in images),
+            "text": reply,
+        }]
+
+    return [
+        {
+            "positions": (image["position"],),
+            "display_name": image["display_name"],
+            "text": complete_vision(
+                request_prompt,
+                image["image_base64"],
+                image["mime_type"],
+            ),
+        }
+        for image in images
+    ]
 
 
 def log_active_ai_config():

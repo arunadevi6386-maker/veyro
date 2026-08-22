@@ -18,6 +18,7 @@ LIMITS = {
     "pin_chat_user": (30, 60),
     "tag_chat_user": (30, 60),
     "feedback_user": (60, 60),
+    "admin_sensitive_user": (10, 600),
 }
 
 

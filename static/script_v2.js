@@ -15,8 +15,7 @@ const cameraInput = document.getElementById("cameraInput");
 const attachCamera = document.getElementById("attachCamera");
 const attachDocument = document.getElementById("attachDocument");
 const imagePreview = document.getElementById("imagePreview");
-const previewImg = document.getElementById("previewImg");
-const removeImage = document.getElementById("removeImage");
+const attachmentError = document.getElementById("attachmentError");
 const micBtn = document.getElementById("micBtn");
 const modelBtn = document.getElementById("modelBtn");
 const newChatBtn = document.getElementById("newChatBtn");
@@ -53,6 +52,7 @@ let editResendMode = false;
 let activeMessageActionMenu = null;
 let activeNativeTextSelection = null;
 let activeMobileLongPressCancel = null;
+let sendSuccessResetTimer = null;
 const regeneratingAssistantMessages = new Set();
 
 function isValidHexColor(value) {
@@ -347,6 +347,10 @@ function veyroVibrate(pattern) {
 }
 
 const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const MAX_ATTACHMENTS_PER_MESSAGE = 4;
+const EMPTY_DOCUMENT_MESSAGE =
+    "This document is empty or not downloaded. Download it in Files and select it again.";
 const ALLOWED_IMAGE_TYPES = {
     "image/jpeg": true,
     "image/jpg": true,
@@ -354,6 +358,8 @@ const ALLOWED_IMAGE_TYPES = {
     "image/webp": true,
     "image/gif": true
 };
+const ALLOWED_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
+const ALLOWED_DOCUMENT_EXTENSIONS = new Set([".pdf", ".docx", ".txt"]);
 
 function isAllowedImageFile(file) {
     if (!file) {
@@ -795,122 +801,240 @@ if (attachCamera && cameraInput) {
     };
 
 }
-let composerImagePreviewSrc = "";
+let composerAttachments = [];
+let nextAttachmentId = 1;
 
-function showImagePreview(file) {
-
-    if (!file || !previewImg || !imagePreview) {
-        return;
-    }
-
-    if (!isAllowedImageFile(file)) {
-        alert("Unsupported image format. Please use JPG, PNG, WEBP, or GIF.");
-        clearImageInputs();
-        return;
-    }
-
-    if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
-        alert("Image is too large. Please upload a smaller photo or screenshot.");
-        clearImageInputs();
-        return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onload = function () {
-        composerImagePreviewSrc = reader.result;
-        previewImg.src = composerImagePreviewSrc;
-        previewImg.alt = "Selected image";
-        imagePreview.style.display = "flex";
-        if (typeof syncMobileViewportHeight === "function") {
-            syncMobileViewportHeight();
-        }
-    };
-
-    reader.onerror = function () {
-        alert("Could not preview this image. Please try another photo.");
-        clearImageInputs();
-    };
-
-    reader.readAsDataURL(file);
-
+function attachmentExtension(file) {
+    const name = (file && file.name ? file.name : "").toLowerCase();
+    const dot = name.lastIndexOf(".");
+    return dot >= 0 ? name.slice(dot) : "";
 }
 
-function clearImageInputs() {
-
-    composerImagePreviewSrc = "";
-
-    if (imageInput) {
-        imageInput.value = "";
+function attachmentKind(file) {
+    // iPhone Safari may provide an empty MIME string for Files selections.
+    // Extension is only a frontend hint; the backend performs signature checks.
+    const extension = attachmentExtension(file);
+    if (ALLOWED_IMAGE_EXTENSIONS.has(extension)) {
+        return "image";
     }
-
-    if (cameraInput) {
-        cameraInput.value = "";
+    if (ALLOWED_DOCUMENT_EXTENSIONS.has(extension)) {
+        return "document";
     }
+    return null;
+}
 
-    if (imagePreview) {
-        imagePreview.style.display = "none";
+function formatAttachmentSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 1024) {
+        return `${Math.max(0, Number(bytes) || 0)} B`;
     }
+    const units = ["KB", "MB", "GB"];
+    let value = bytes / 1024;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit += 1;
+    }
+    return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+}
 
-    if (previewImg) {
-        previewImg.removeAttribute("src");
-        previewImg.alt = "Selected image";
+function showAttachmentError(message) {
+    if (!attachmentError) {
+        return;
     }
+    attachmentError.textContent = message || "";
+    attachmentError.hidden = !message;
+}
+
+function revokeAttachmentPreview(attachment) {
+    if (attachment && attachment.objectUrl) {
+        URL.revokeObjectURL(attachment.objectUrl);
+        attachment.objectUrl = null;
+    }
+}
+
+function resetAttachmentInputs() {
+    [imageInput, documentInput, cameraInput].forEach(function (fileInput) {
+        if (fileInput) {
+            fileInput.value = "";
+        }
+    });
+}
+
+function renderComposerAttachments() {
+    if (!imagePreview) {
+        return;
+    }
+    imagePreview.replaceChildren();
+    imagePreview.style.display = composerAttachments.length ? "flex" : "none";
+
+    composerAttachments.forEach(function (attachment) {
+        const card = document.createElement("div");
+        card.className = `attachment-preview-item attachment-preview-${attachment.kind}`;
+
+        if (attachment.kind === "image") {
+            const thumbnail = document.createElement("img");
+            thumbnail.src = attachment.objectUrl;
+            thumbnail.alt = attachment.file.name || "Selected image";
+            card.appendChild(thumbnail);
+        } else {
+            const icon = document.createElement("i");
+            icon.className = "fa-regular fa-file-lines";
+            icon.setAttribute("aria-hidden", "true");
+            const details = document.createElement("span");
+            details.className = "attachment-preview-details";
+            const filename = document.createElement("span");
+            filename.className = "attachment-preview-name";
+            filename.textContent = attachment.file.name || "Document";
+            const size = document.createElement("span");
+            size.className = "attachment-preview-size";
+            size.textContent = formatAttachmentSize(attachment.file.size);
+            details.append(filename, size);
+            card.append(icon, details);
+        }
+
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "attachment-preview-remove";
+        removeButton.title = `Remove ${attachment.file.name || "attachment"}`;
+        removeButton.setAttribute("aria-label", removeButton.title);
+        const removeIcon = document.createElement("i");
+        removeIcon.className = "fa-solid fa-xmark";
+        removeIcon.setAttribute("aria-hidden", "true");
+        removeButton.appendChild(removeIcon);
+        removeButton.addEventListener("click", function () {
+            removeComposerAttachment(attachment.id);
+        });
+        card.appendChild(removeButton);
+        imagePreview.appendChild(card);
+    });
 
     if (typeof syncMobileViewportHeight === "function") {
         syncMobileViewportHeight();
     }
-
 }
 
-// ======================================================
-// IMAGE PREVIEW
-// ======================================================
+function removeComposerAttachment(attachmentId) {
+    const attachment = composerAttachments.find(function (item) {
+        return item.id === attachmentId;
+    });
+    revokeAttachmentPreview(attachment);
+    composerAttachments = composerAttachments.filter(function (item) {
+        return item.id !== attachmentId;
+    });
+    resetAttachmentInputs();
+    showAttachmentError("");
+    renderComposerAttachments();
+}
+
+function discardInvalidComposerAttachment(attachment, message) {
+    if (attachment) {
+        revokeAttachmentPreview(attachment);
+        composerAttachments = composerAttachments.filter(function (item) {
+            return item !== attachment && item.id !== attachment.id;
+        });
+    }
+    resetAttachmentInputs();
+    renderComposerAttachments();
+    showAttachmentError(message);
+}
+
+function clearComposerAttachments() {
+    composerAttachments.forEach(revokeAttachmentPreview);
+    composerAttachments = [];
+    resetAttachmentInputs();
+    showAttachmentError("");
+    renderComposerAttachments();
+}
+
+// Compatibility name for existing composer cleanup call sites.
+function clearImageInputs() {
+    clearComposerAttachments();
+}
+
+function addComposerFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) {
+        return;
+    }
+    if (askInFlight) {
+        showAttachmentError("Wait for the current message to finish before adding attachments.");
+        resetAttachmentInputs();
+        return;
+    }
+    if (composerAttachments.length + files.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+        showAttachmentError("You can attach up to 4 files per message.");
+        resetAttachmentInputs();
+        return;
+    }
+
+    const candidates = [];
+    let selectionError = "";
+    let totalBytes = composerAttachments.reduce(function (total, attachment) {
+        return total + (attachment.file ? attachment.file.size : 0);
+    }, 0);
+    for (const file of files) {
+        const kind = attachmentKind(file);
+        if (!kind) {
+            showAttachmentError("Unsupported file type. Use JPG, JPEG, PNG, WEBP, GIF, PDF, DOCX, or TXT.");
+            resetAttachmentInputs();
+            return;
+        }
+        if (file.size === 0) {
+            selectionError = kind === "document"
+                ? EMPTY_DOCUMENT_MESSAGE
+                : "This image is empty or unavailable. Select it again.";
+            continue;
+        }
+        if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+            showAttachmentError("Each attachment must be 10 MB or smaller.");
+            resetAttachmentInputs();
+            return;
+        }
+        totalBytes += file.size;
+        if (totalBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+            showAttachmentError("Attachments must total 20 MB or less.");
+            resetAttachmentInputs();
+            return;
+        }
+        candidates.push({
+            id: nextAttachmentId++,
+            kind,
+            file,
+            objectUrl: null,
+        });
+    }
+
+    candidates.forEach(function (attachment) {
+        if (attachment.kind === "image") {
+            attachment.objectUrl = URL.createObjectURL(attachment.file);
+        }
+    });
+    composerAttachments = composerAttachments.concat(candidates);
+    resetAttachmentInputs();
+    renderComposerAttachments();
+    showAttachmentError(selectionError);
+}
+
+function showImagePreview(file) {
+    addComposerFiles([file]);
+}
 
 if (imageInput) {
+    imageInput.addEventListener("change", function () {
+        addComposerFiles(imageInput.files);
+    });
+}
 
-    imageInput.onchange = function () {
-
-        const file = imageInput.files[0];
-
-        if (!file) return;
-
-        if (cameraInput) {
-            cameraInput.value = "";
-        }
-
-        showImagePreview(file);
-
-    };
-
+if (documentInput) {
+    documentInput.addEventListener("change", function () {
+        addComposerFiles(documentInput.files);
+    });
 }
 
 if (cameraInput) {
-
-    cameraInput.onchange = function () {
-
-        const file = cameraInput.files[0];
-
-        if (!file) return;
-
-        if (imageInput) {
-            imageInput.value = "";
-        }
-
-        showImagePreview(file);
-
-    };
-
-}
-
-if (removeImage) {
-
-    removeImage.onclick = function () {
-
-        clearImageInputs();
-
-    };
-
+    cameraInput.addEventListener("change", function () {
+        addComposerFiles(cameraInput.files);
+    });
 }
 
 // ======================================================
@@ -1755,6 +1879,272 @@ if (chat) {
     }, { passive: true });
 }
 
+function openReportResponseDialog(message) {
+    closeMessageActionMenu();
+    const assistantMessageId = Number(message.dataset.messageId);
+    const conversationId = Number(message.dataset.conversationId || activeConversationId);
+    if (!Number.isInteger(assistantMessageId) || !Number.isInteger(conversationId)) {
+        return;
+    }
+
+    const previousFocus = document.activeElement;
+    const overlay = document.createElement("div");
+    overlay.className = "report-response-overlay";
+    const dialog = document.createElement("div");
+    dialog.className = "report-response-dialog";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "reportResponseTitle");
+
+    const title = document.createElement("h2");
+    title.id = "reportResponseTitle";
+    title.textContent = "Report this response";
+    const description = document.createElement("p");
+    description.textContent = "Choose a category. Veyro stores only message references and your optional note.";
+    const categoryLabel = document.createElement("label");
+    categoryLabel.textContent = "Category";
+    const category = document.createElement("select");
+    [
+        ["incorrect", "Incorrect or misleading"],
+        ["harmful", "Harmful or unsafe"],
+        ["privacy", "Privacy concern"],
+        ["spam", "Spam"],
+        ["copyright", "Copyright concern"],
+        ["other", "Other"],
+    ].forEach(function (entry) {
+        const option = document.createElement("option");
+        option.value = entry[0];
+        option.textContent = entry[1];
+        category.appendChild(option);
+    });
+    categoryLabel.appendChild(category);
+    const noteLabel = document.createElement("label");
+    noteLabel.textContent = "Optional note";
+    const note = document.createElement("textarea");
+    note.maxLength = 500;
+    note.rows = 4;
+    note.placeholder = "Add brief context without including passwords or sensitive data.";
+    noteLabel.appendChild(note);
+    const status = document.createElement("div");
+    status.className = "report-response-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    const actions = document.createElement("div");
+    actions.className = "report-response-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Cancel";
+    const submit = document.createElement("button");
+    submit.type = "button";
+    submit.textContent = "Submit report";
+    actions.append(cancel, submit);
+    dialog.append(title, description, categoryLabel, noteLabel, status, actions);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+
+    function closeDialog() {
+        document.removeEventListener("keydown", onKeydown);
+        overlay.remove();
+        if (previousFocus && previousFocus.isConnected) {
+            previousFocus.focus();
+        }
+    }
+    function onKeydown(event) {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeDialog();
+            return;
+        }
+        if (event.key !== "Tab") {
+            return;
+        }
+        const focusable = [category, note, cancel, submit].filter(function (node) {
+            return !node.disabled;
+        });
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    }
+    cancel.addEventListener("click", closeDialog);
+    overlay.addEventListener("pointerdown", function (event) {
+        if (event.target === overlay) {
+            closeDialog();
+        }
+    });
+    submit.addEventListener("click", async function () {
+        submit.disabled = true;
+        cancel.disabled = true;
+        status.textContent = "Submitting report…";
+        try {
+            const response = await fetch("/report_response", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    conversation_id: conversationId,
+                    assistant_message_id: assistantMessageId,
+                    category: category.value,
+                    note: note.value,
+                }),
+            });
+            if (isUnauthorized(response)) {
+                closeDialog();
+                return;
+            }
+            const data = await response.json().catch(function () { return {}; });
+            if (!response.ok) {
+                throw new Error(data.error || "The report could not be submitted.");
+            }
+            status.textContent = "Report submitted. Thank you.";
+            window.setTimeout(closeDialog, 700);
+        } catch (error) {
+            status.textContent = error.message || "The report could not be submitted.";
+            submit.disabled = false;
+            cancel.disabled = false;
+        }
+    });
+    document.addEventListener("keydown", onKeydown);
+    category.focus();
+}
+
+function attachmentDisplayName(attachment) {
+    return attachment.display_name || attachment.file?.name || "Attachment";
+}
+
+function documentPresentation(attachment) {
+    const displayName = attachmentDisplayName(attachment).toLowerCase();
+    if (displayName.endsWith(".pdf")) {
+        return { label: "PDF", icon: "fa-regular fa-file-pdf" };
+    }
+    if (displayName.endsWith(".docx")) {
+        return { label: "DOCX", icon: "fa-regular fa-file-word" };
+    }
+    return { label: "TXT", icon: "fa-regular fa-file-lines" };
+}
+
+function createMessageAttachmentChip(attachment, position) {
+    const chip = document.createElement("div");
+    chip.className = `message-attachment-chip message-attachment-${attachment.kind}`;
+    chip.dataset.attachmentPosition = String(position);
+    const presentation = documentPresentation(attachment);
+    const iconArea = document.createElement("span");
+    iconArea.className = "message-attachment-icon";
+    iconArea.title = presentation.label;
+    const icon = document.createElement("i");
+    icon.className = presentation.icon;
+    icon.setAttribute("aria-hidden", "true");
+    iconArea.appendChild(icon);
+    const details = document.createElement("span");
+    details.className = "message-attachment-details";
+    const label = document.createElement("span");
+    label.className = "message-attachment-name";
+    label.textContent = attachmentDisplayName(attachment);
+    const size = document.createElement("span");
+    size.className = "message-attachment-size";
+    size.textContent = formatAttachmentSize(attachment.size ?? attachment.file?.size);
+    details.append(label, size);
+    chip.append(iconArea, details);
+    return chip;
+}
+
+function createUnavailableImageContent(attachment) {
+    const content = document.createElement("span");
+    content.className = "sent-image-unavailable-content";
+    const icon = document.createElement("i");
+    icon.className = "fa-regular fa-image";
+    icon.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.textContent = attachmentDisplayName(attachment);
+    content.append(icon, name);
+    return content;
+}
+
+function createSentImageTile(attachment, position) {
+    const tile = document.createElement("div");
+    tile.className = "sent-image-tile";
+    tile.dataset.attachmentPosition = String(position);
+
+    if (attachment.file) {
+        const image = document.createElement("img");
+        image.className = "chat-image";
+        image.alt = attachmentDisplayName(attachment);
+        image.addEventListener("click", function () {
+            if (image.src) {
+                openImageLightbox(image.src);
+            }
+        });
+        image.addEventListener("error", function () {
+            tile.classList.add("sent-image-tile-unavailable");
+            tile.replaceChildren(createUnavailableImageContent(attachment));
+        }, { once: true });
+        const reader = new FileReader();
+        reader.onload = function () {
+            image.src = typeof reader.result === "string" ? reader.result : "";
+        };
+        reader.onerror = function () {
+            tile.classList.add("sent-image-tile-unavailable");
+            tile.replaceChildren(createUnavailableImageContent(attachment));
+        };
+        reader.readAsDataURL(attachment.file);
+        tile.appendChild(image);
+        return tile;
+    }
+
+    // Only safe metadata is persisted. Preserve the same count-based gallery
+    // structure on history reload without inventing a URL for unavailable bytes.
+    tile.classList.add("sent-image-tile-unavailable");
+    tile.appendChild(createUnavailableImageContent(attachment));
+    return tile;
+}
+
+function appendUserAttachments(bubble, attachments) {
+    if (!attachments || !attachments.length) {
+        return;
+    }
+
+    const orderedAttachments = attachments.map(function (attachment, index) {
+        const position = Number.isInteger(Number(attachment.position))
+            ? Number(attachment.position)
+            : index;
+        return { attachment, position };
+    });
+    const documents = orderedAttachments.filter(function (item) {
+        return item.attachment.kind === "document";
+    });
+    const images = orderedAttachments.filter(function (item) {
+        return item.attachment.kind === "image";
+    });
+
+    bubble.classList.add("has-user-attachments");
+
+    if (documents.length) {
+        const documentStack = document.createElement("div");
+        documentStack.className = `user-document-stack user-document-stack-${documents.length}`;
+        documentStack.setAttribute("aria-label", "Attached documents");
+        documents.forEach(function (item) {
+            documentStack.appendChild(
+                createMessageAttachmentChip(item.attachment, item.position)
+            );
+        });
+        bubble.appendChild(documentStack);
+    }
+
+    if (images.length) {
+        const gallery = document.createElement("div");
+        gallery.className = `sent-user-image-gallery sent-user-image-gallery-${images.length}`;
+        gallery.setAttribute("aria-label", `Attached images: ${images.length}`);
+        images.forEach(function (item) {
+            gallery.appendChild(createSentImageTile(item.attachment, item.position));
+        });
+        bubble.appendChild(gallery);
+    }
+}
+
 function addMessage(sender, text, type, options = {}) {
     closeMessageActionMenu();
     const rawText = typeof text === "string" ? text : String(text || "");
@@ -1768,7 +2158,7 @@ function addMessage(sender, text, type, options = {}) {
     }
 
     const bubble = document.createElement("div");
-    bubble.className = "bubble";
+    bubble.className = type === "user" ? "bubble user-message-shell" : "bubble";
     if (type === "user") {
         bubble.tabIndex = 0;
         bubble.setAttribute("aria-label", "User message. Focus to show message actions.");
@@ -1785,44 +2175,33 @@ function addMessage(sender, text, type, options = {}) {
     ].includes(caption);
     const body = document.createElement("div");
     body.className = "text";
+    const messageAttachments = Array.isArray(options.attachments)
+        ? options.attachments
+        : [];
     body.textContent = isImageFallbackLabel ? "" : rawText;
+    if (type === "user" && isImageFallbackLabel && !messageAttachments.length) {
+        body.textContent = rawText;
+    }
     if (!body.textContent) {
         body.style.display = "none";
     }
-    bubble.append(name, body);
-    message.appendChild(bubble);
 
     if (type === "user") {
+        bubble.appendChild(name);
+        if (body.textContent) {
+            const textBubble = document.createElement("div");
+            textBubble.className = "user-message-text-bubble";
+            textBubble.appendChild(body);
+            bubble.appendChild(textBubble);
+        }
+        appendUserAttachments(bubble, messageAttachments);
+        message.appendChild(bubble);
         message._veyroUserMessageText = rawText;
         message.appendChild(createUserMessageActions(message, rawText));
         setupMobileUserLongPress(message, bubble, rawText);
-        if (!options.ignoreComposerAttachment) {
-            const imageFile = (imageInput && imageInput.files.length)
-                ? imageInput.files[0]
-                : (cameraInput && cameraInput.files.length ? cameraInput.files[0] : null);
-            const chatImageSrc = composerImagePreviewSrc || "";
-            if (chatImageSrc || imageFile) {
-                const image = document.createElement("img");
-                image.className = "chat-image";
-                image.alt = "Uploaded image";
-                image.src = chatImageSrc || URL.createObjectURL(imageFile.slice(
-                    0, imageFile.size, imageFile.type || "image/jpeg"
-                ));
-                image.addEventListener("click", function () { openImageLightbox(image.src); });
-                image.addEventListener("error", function () {
-                    image.remove();
-                    body.textContent = rawText || "Image could not be displayed";
-                    body.style.display = "";
-                });
-                bubble.appendChild(image);
-                if (!caption || isImageFallbackLabel) {
-                    body.style.display = "none";
-                }
-            } else if (isImageFallbackLabel) {
-                body.textContent = rawText;
-                body.style.display = "";
-            }
-        }
+    } else {
+        bubble.append(name, body);
+        message.appendChild(bubble);
     }
 
     if (type === "ai") {
@@ -1844,10 +2223,16 @@ function addMessage(sender, text, type, options = {}) {
             const moreButton = createMessageActionButton("More response actions", "solid fa-ellipsis");
             moreButton.dataset.regenerate = "true";
             moreButton.addEventListener("click", function () {
-                showMessageActionMenu(moreButton, [{
-                    label: "Regenerate response",
-                    run: function () { regenerateAssistantMessage(message); },
-                }]);
+                showMessageActionMenu(moreButton, [
+                    {
+                        label: "Regenerate response",
+                        run: function () { regenerateAssistantMessage(message); },
+                    },
+                    {
+                        label: "Report response",
+                        run: function () { openReportResponseDialog(message); },
+                    },
+                ]);
             });
             assistantActions.append(goodButton, badButton, moreButton);
             updateFeedbackButtons(message, options.feedback || null);
@@ -1858,6 +2243,17 @@ function addMessage(sender, text, type, options = {}) {
     chat.appendChild(message);
     scrollChatToLatest();
     return message;
+}
+
+const siteAnnouncement = document.getElementById("siteAnnouncement");
+const dismissAnnouncement = document.getElementById("dismissAnnouncement");
+if (siteAnnouncement && dismissAnnouncement) {
+    dismissAnnouncement.addEventListener("click", function () {
+        siteAnnouncement.remove();
+        if (typeof syncMobileViewportHeight === "function") {
+            syncMobileViewportHeight();
+        }
+    });
 }
 
 function scrollChatToLatest() {
@@ -1874,25 +2270,25 @@ function scrollChatToLatest() {
 // SHOW / HIDE TYPING
 // ======================================================
 
-function showTyping() {
+function showTyping(requestState) {
     closeMessageActionMenu();
 
     if (typing) {
-
+        typing.dataset.requestId = String(requestState ? requestState.id : "");
         typing.style.display = "flex";
-
     }
-
 }
 
-function hideTyping() {
-
-    if (typing) {
-
-        typing.style.display = "none";
-
+function hideTyping(requestState) {
+    if (!typing) {
+        return;
     }
 
+    const requestId = requestState ? String(requestState.id) : "";
+    if (!requestId || typing.dataset.requestId === requestId) {
+        typing.style.display = "none";
+        delete typing.dataset.requestId;
+    }
 }
 
 // ======================================================
@@ -1903,6 +2299,175 @@ let authRedirecting = false;
 let askInFlight = false;
 let pendingRateLimitedRequest = null;
 let rateLimitNotice = null;
+let activeAskRequest = null;
+let nextAskRequestId = 1;
+const ASK_REQUEST_TIMEOUT_MS = 28_000;
+const ASK_TERMINAL_STATE = Object.freeze({
+    PENDING: "pending",
+    SUCCESS: "success",
+    VALIDATION_ERROR: "validation_error",
+    RETRYABLE_ERROR: "retryable_error",
+    ABORTED: "aborted",
+});
+
+function createImmutableRequestSnapshot(message, attachments) {
+    return Object.freeze({
+        message,
+        attachments: Object.freeze(attachments.slice()),
+    });
+}
+
+function detachComposerAttachmentsForRequest() {
+    const attachments = composerAttachments.slice();
+    composerAttachments = [];
+    resetAttachmentInputs();
+    showAttachmentError("");
+    renderComposerAttachments();
+    return attachments;
+}
+
+function restoreRetryableRequestSnapshot(requestState) {
+    if (
+        !requestState
+        || !requestState.snapshot
+        || requestState.snapshotRestored
+        || requestState.cancelled
+        || requestState.terminalState !== ASK_TERMINAL_STATE.RETRYABLE_ERROR
+    ) {
+        return;
+    }
+    composerAttachments = requestState.snapshot.attachments.slice();
+    requestState.snapshotRestored = true;
+    if (input) {
+        input.value = requestState.snapshot.message;
+    }
+    resetAttachmentInputs();
+    renderComposerAttachments();
+}
+
+function releaseRequestAttachments(requestState) {
+    if (!requestState || !requestState.snapshot || requestState.attachmentsReleased) {
+        return;
+    }
+    requestState.snapshot.attachments.forEach(revokeAttachmentPreview);
+    requestState.attachmentsReleased = true;
+}
+
+function setAskTerminalState(requestState, terminalState) {
+    if (!requestState || requestState.terminalState !== ASK_TERMINAL_STATE.PENDING) {
+        return;
+    }
+    requestState.terminalState = terminalState;
+}
+
+function removeOptimisticUserMessage(requestState) {
+    const element = requestState ? requestState.element : null;
+    if (element && element.isConnected) {
+        element.remove();
+    }
+}
+
+function validationAttachmentIndex(requestState, data, status) {
+    const attachments = requestState.snapshot.attachments;
+    const suppliedIndex = Number(data.invalid_attachment_index);
+    if (
+        data.invalid_attachment_index !== null
+        && data.invalid_attachment_index !== undefined
+        && Number.isInteger(suppliedIndex)
+        && suppliedIndex >= 0
+        && suppliedIndex < attachments.length
+    ) {
+        return suppliedIndex;
+    }
+
+    if (typeof data.invalid_attachment_name === "string") {
+        const suppliedName = data.invalid_attachment_name.trim().toLowerCase();
+        const namedIndex = attachments.findIndex(function (attachment) {
+            return (attachment.file?.name || "").trim().toLowerCase() === suppliedName;
+        });
+        if (namedIndex >= 0) {
+            return namedIndex;
+        }
+    }
+
+    // Flask cannot safely parse an over-limit multipart body. The final item
+    // is the one that crosses the bounded aggregate limit in normal UI order.
+    return status === 413 && attachments.length ? attachments.length - 1 : -1;
+}
+
+function applyAttachmentValidationError(requestState, data, status) {
+    const invalidIndex = validationAttachmentIndex(requestState, data, status);
+    const remainingAttachments = [];
+
+    requestState.snapshot.attachments.forEach(function (attachment, index) {
+        if (index === invalidIndex) {
+            revokeAttachmentPreview(attachment);
+            return;
+        }
+        remainingAttachments.push(attachment);
+    });
+
+    composerAttachments = remainingAttachments;
+    requestState.validationComposerApplied = true;
+    if (input) {
+        input.value = requestState.snapshot.message;
+    }
+    resetAttachmentInputs();
+    renderComposerAttachments();
+    showAttachmentError(data.error || "Please remove the invalid attachment and try again.");
+    removeOptimisticUserMessage(requestState);
+    pendingRateLimitedRequest = null;
+}
+
+function finishAskRequest(requestState) {
+    if (!requestState || requestState.finished) {
+        return;
+    }
+    requestState.finished = true;
+    if (requestState.timeoutId) {
+        window.clearTimeout(requestState.timeoutId);
+        requestState.timeoutId = null;
+    }
+
+    if (requestState.terminalState === ASK_TERMINAL_STATE.RETRYABLE_ERROR) {
+        restoreRetryableRequestSnapshot(requestState);
+    } else if (
+        requestState.terminalState !== ASK_TERMINAL_STATE.VALIDATION_ERROR
+        || !requestState.validationComposerApplied
+    ) {
+        releaseRequestAttachments(requestState);
+    }
+
+    if (requestState.terminalState === ASK_TERMINAL_STATE.SUCCESS) {
+        showAttachmentError("");
+        resetAttachmentInputs();
+    }
+
+    if (activeAskRequest === requestState) {
+        hideTyping(requestState);
+        activeAskRequest = null;
+        askInFlight = false;
+        if (sendBtn) {
+            sendBtn.classList.remove("is-sending");
+            sendBtn.disabled = false;
+        }
+    }
+    requestState.snapshot = null;
+    requestState.element = null;
+}
+
+function abortActiveAskRequest() {
+    const requestState = activeAskRequest;
+    if (!requestState) {
+        return;
+    }
+    requestState.cancelled = true;
+    setAskTerminalState(requestState, ASK_TERMINAL_STATE.ABORTED);
+    if (requestState.controller) {
+        requestState.controller.abort();
+    }
+    finishAskRequest(requestState);
+}
 
 function showUpstreamRateLimitError(message, retryAfter) {
 
@@ -1993,60 +2558,89 @@ async function sendMessage(options = {}) {
     const wasEditing = editResendMode;
     const suppressAttachments = Boolean(options.suppressAttachments);
 
-    const image = !suppressAttachments && imageInput && imageInput.files.length
-            ? imageInput.files[0]
-            : !suppressAttachments && cameraInput && cameraInput.files.length
-                ? cameraInput.files[0]
-                : null;
+    let attachments = suppressAttachments ? [] : composerAttachments.slice();
 
-    console.log("IMAGE =", image);
-
-    if (message === "" && !image) {
+    if (message === "" && !attachments.length) {
         return;
     }
 
-    if (image && !isAllowedImageFile(image)) {
-        alert("Unsupported image format. Please use JPG, PNG, WEBP, or GIF.");
+    const invalidAttachment = attachments.find(function (attachment) {
+        return (
+            !attachment.file
+            || !attachmentKind(attachment.file)
+            || attachment.file.size === 0
+            || attachment.file.size > MAX_IMAGE_UPLOAD_BYTES
+        );
+    });
+    if (invalidAttachment) {
+        const kind = invalidAttachment.file
+            ? attachmentKind(invalidAttachment.file)
+            : null;
+        discardInvalidComposerAttachment(
+            invalidAttachment,
+            invalidAttachment.file?.size === 0 && kind === "document"
+                ? EMPTY_DOCUMENT_MESSAGE
+                : "This attachment is invalid. Select it again before sending."
+        );
         return;
     }
 
-    if (image && image.size > MAX_IMAGE_UPLOAD_BYTES) {
-        alert("Image is too large. Please upload a smaller photo or screenshot.");
-        return;
+    if (sendSuccessResetTimer) {
+        window.clearTimeout(sendSuccessResetTimer);
+        sendSuccessResetTimer = null;
     }
 
-    const hasDocument = !suppressAttachments && Boolean(
-        documentInput &&
-        documentInput.files.length
-    );
     const isRateLimitRetry = Boolean(
         pendingRateLimitedRequest &&
-        !image &&
-        !hasDocument &&
-        pendingRateLimitedRequest.message === message
+        pendingRateLimitedRequest.message === message &&
+        pendingRateLimitedRequest.attachments.length === attachments.length &&
+        pendingRateLimitedRequest.attachments.every(function (attachment, index) {
+            return attachment.file === attachments[index].file;
+        })
     );
 
+    if (!suppressAttachments) {
+        attachments = detachComposerAttachmentsForRequest();
+    }
+
+    const snapshot = createImmutableRequestSnapshot(message, attachments);
+    attachments = snapshot.attachments;
+
+    input.value = "";
+    input.style.height = "28px";
+    resetAttachmentInputs();
+    showAttachmentError("");
+    clearEditResendMode();
+
+    const requestState = {
+        id: nextAskRequestId++,
+        snapshot,
+        controller: new AbortController(),
+        timeoutId: null,
+        terminalState: ASK_TERMINAL_STATE.PENDING,
+        snapshotRestored: false,
+        attachmentsReleased: false,
+        validationComposerApplied: false,
+        cancelled: false,
+        finished: false,
+        timedOut: false,
+        responseReceived: false,
+    };
+    activeAskRequest = requestState;
     askInFlight = true;
 
     hideWelcome();
 
     const userMessageElement = isRateLimitRetry
         ? pendingRateLimitedRequest.element
-        : addMessage("You", message, "user", {
-            ignoreComposerAttachment: suppressAttachments,
-        });
+        : addMessage("You", message, "user", { attachments });
+    requestState.element = userMessageElement;
 
     if (!isRateLimitRetry) {
         pendingRateLimitedRequest = null;
     }
 
-    input.value = "";
-    input.style.height = "28px";
-    clearEditResendMode();
-
-    clearImageInputs();
-
-    showTyping();
+    showTyping(requestState);
     scrollChatToLatest();
 
     sendBtn.disabled = true;
@@ -2054,44 +2648,57 @@ async function sendMessage(options = {}) {
     sendBtn.classList.add("is-sending");
     let sendSucceeded = false;
 
+    requestState.timeoutId = window.setTimeout(function () {
+        if (activeAskRequest === requestState && !requestState.finished) {
+            requestState.timedOut = true;
+            requestState.controller.abort();
+        }
+    }, ASK_REQUEST_TIMEOUT_MS);
+
     const formData = new FormData();
-
     formData.append("message", message);
-
-    if (
-        !suppressAttachments &&
-        documentInput &&
-        documentInput.files.length
-    ) {
-        formData.append(
-            "document",
-            documentInput.files[0]
-        );
-    }
-
-    if (image) {
-        formData.append("image", image);
-    }
+    attachments.forEach(function (attachment) {
+        formData.append("attachments", attachment.file, attachment.file.name);
+    });
 
     try {
-
         const res = await fetch("/ask", {
             method: "POST",
-            body: formData
+            body: formData,
+            signal: requestState.controller.signal,
         });
+        requestState.responseReceived = true;
+
+        if (requestState.cancelled) {
+            return;
+        }
+        if (requestState.timedOut) {
+            throw new DOMException("Request timed out", "AbortError");
+        }
 
         if (isUnauthorized(res)) {
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.ABORTED);
+            removeOptimisticUserMessage(requestState);
             return;
         }
 
         if (res.status === 403) {
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.ABORTED);
+            removeOptimisticUserMessage(requestState);
             showForbiddenError();
             return;
         }
 
-        const data = await res.json();
+        const data = await res.json().catch(function () { return {}; });
 
-        hideTyping();
+        if (
+            res.status === 413
+            || (res.status === 400 && typeof data.error_code === "string")
+        ) {
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.VALIDATION_ERROR);
+            applyAttachmentValidationError(requestState, data, res.status);
+            return;
+        }
 
         if (res.status === 429) {
             const retryAfter = Number(data.retry_after);
@@ -2101,20 +2708,42 @@ async function sendMessage(options = {}) {
                 retryAfter <= 60
             ) ? retryAfter : null;
 
-            if (!image && !hasDocument && userMessageElement) {
-                pendingRateLimitedRequest = {
-                    message,
-                    element: userMessageElement,
-                };
-                input.value = message;
-                if (wasEditing) {
-                    setEditResendMode(message);
-                }
+            pendingRateLimitedRequest = {
+                message,
+                attachments,
+                element: userMessageElement,
+            };
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.RETRYABLE_ERROR);
+            if (wasEditing) {
+                setEditResendMode(message);
             }
-
             showUpstreamRateLimitError(
                 data.error || "AI service is busy right now. Please try again shortly.",
                 safeRetryAfter
+            );
+            return;
+        }
+
+        if (res.status === 503 && data.retryable === true) {
+            pendingRateLimitedRequest = {
+                message,
+                attachments,
+                element: userMessageElement,
+            };
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.RETRYABLE_ERROR);
+            if (wasEditing) {
+                setEditResendMode(message);
+            }
+            showAttachmentError(
+                data.error || "AI service is unavailable. Your message and attachments are ready to retry."
+            );
+            return;
+        }
+
+        if (!res.ok || !data.reply) {
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.ABORTED);
+            showAttachmentError(
+                data.error || "The message could not be completed. Please start a new send."
             );
             return;
         }
@@ -2128,62 +2757,50 @@ async function sendMessage(options = {}) {
                 userMessageElement.dataset.conversationId = String(activeConversationId);
             }
         }
-        addMessage(
-            "AI",
-            data.reply ||
-            data.error ||
-            "No response",
-            "ai",
-            {
-                messageId: data.assistant_message_id,
-                conversationId: data.conversation_id || activeConversationId,
-            }
-        );
-        sendSucceeded = Boolean(res.ok && data.reply);
-
-        if (sendSucceeded) {
-            pendingRateLimitedRequest = null;
-            clearUpstreamRateLimitError();
-        }
-
+        addMessage("AI", data.reply, "ai", {
+            messageId: data.assistant_message_id,
+            conversationId: data.conversation_id || activeConversationId,
+        });
+        setAskTerminalState(requestState, ASK_TERMINAL_STATE.SUCCESS);
+        sendSucceeded = true;
+        pendingRateLimitedRequest = null;
+        clearUpstreamRateLimitError();
     } catch (err) {
-
-        console.error(
-            "SEND MESSAGE ERROR:",
-            err
-        );
-
-        hideTyping();
-
-        if (wasEditing) {
-            setEditResendMode(message);
+        if (requestState.cancelled) {
+            return;
         }
-
-        addMessage(
-            "System",
-            "Server Error",
-            "ai"
-        );
-    } finally {
-    hideTyping();
-
-    askInFlight = false;
-    sendBtn.classList.remove("is-sending");
-    sendBtn.disabled = false;
-
-    if (sendSucceeded) {
-        sendBtn.classList.add("is-sent");
-
-        window.setTimeout(function () {
-            if (sendBtn) {
-                sendBtn.classList.remove("is-sent");
+        if (requestState.timedOut || !requestState.responseReceived) {
+            pendingRateLimitedRequest = {
+                message,
+                attachments,
+                element: userMessageElement,
+            };
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.RETRYABLE_ERROR);
+            if (wasEditing) {
+                setEditResendMode(message);
             }
-        }, 280);
-    }
-}
+            showAttachmentError(
+                requestState.timedOut
+                    ? "The AI request timed out. Your message and attachments are ready to retry."
+                    : "AI service is unavailable. Your message and attachments are ready to retry."
+            );
+        } else {
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.ABORTED);
+            showAttachmentError("The message could not be completed. Please start a new send.");
+        }
+    } finally {
+        finishAskRequest(requestState);
 
-    // IMPORTANT:
-    // Do NOT call input.focus() here.
+        if (sendSucceeded && !requestState.cancelled && sendBtn) {
+            sendBtn.classList.add("is-sent");
+            sendSuccessResetTimer = window.setTimeout(function () {
+                if (sendBtn) {
+                    sendBtn.classList.remove("is-sent");
+                }
+                sendSuccessResetTimer = null;
+            }, 280);
+        }
+    }
 }
 // ======================================================
 // CHAT ACTION MENU
@@ -2505,6 +3122,8 @@ async function loadConversations() {
 
 async function loadConversation(id) {
     closeMessageActionMenu();
+    abortActiveAskRequest();
+    clearComposerAttachments();
 
     try {
 
@@ -2546,6 +3165,7 @@ async function loadConversation(id) {
                     messageId: msg.id,
                     conversationId: activeConversationId,
                     feedback: msg.feedback || null,
+                    attachments: msg.attachments || [],
                 }
 
             );
@@ -2571,6 +3191,8 @@ if (newChatBtn) {
 
     newChatBtn.onclick = async function () {
         closeMessageActionMenu();
+        abortActiveAskRequest();
+        clearComposerAttachments();
 
         try {
 

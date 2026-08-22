@@ -25,7 +25,7 @@ class Day5Step5HealthTests(unittest.TestCase):
     def test_health_is_ok_and_does_not_leak(self):
         client = app.test_client()
         with patch("app.complete_text") as mock_text:
-            with patch("app.complete_vision") as mock_vision:
+            with patch("app.describe_images") as mock_vision:
                 response = client.get("/health")
         self.assertEqual(response.status_code, 200)
         body = response.get_json()
@@ -99,7 +99,7 @@ class Day5Step5RecoveryTests(unittest.TestCase):
         self.assertNotIn("provider down", text)
         self.assertNotIn("Traceback", text)
 
-    @patch("app.complete_vision", side_effect=RuntimeError("both vision down"))
+    @patch("app.describe_images", side_effect=RuntimeError("both vision down"))
     def test_ask_vision_both_providers_fail_safely(self, _mock_vision):
         self._login()
         data = {
@@ -107,10 +107,10 @@ class Day5Step5RecoveryTests(unittest.TestCase):
             "image": (io.BytesIO(jpeg_bytes(20, 20)), "dot.jpg"),
         }
         response = self.client.post("/ask", data=data)
-        self.assertEqual(response.status_code, 200)
-        reply = response.get_json().get("reply", "")
-        self.assertTrue(reply)
-        self.assertNotIn("both vision down", reply)
+        self.assertEqual(response.status_code, 500)
+        body = response.get_json()
+        self.assertIn("error", body)
+        self.assertNotIn("both vision down", response.get_data(as_text=True))
 
     def test_nvidia_timeout_still_falls_back(self):
         import requests

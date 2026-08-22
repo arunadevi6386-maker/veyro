@@ -273,6 +273,22 @@
             </div>
 
         </header>
+
+        {% if announcement and announcement.announcement_enabled %}
+        <div
+            id="siteAnnouncement"
+            class="site-announcement"
+            role="status"
+            data-announcement-expiry="{{ announcement.announcement_expires_at or '' }}">
+            <span>{{ announcement.announcement_text }}</span>
+            <button
+                id="dismissAnnouncement"
+                type="button"
+                aria-label="Dismiss announcement">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+        {% endif %}
                 <!-- ================= CHAT AREA ================= -->
 
         <section id="chat"
@@ -414,26 +430,24 @@
                 <input
                     type="file"
                     id="imageInput"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    multiple
                     hidden
                 >
                 <input
     type="file"
     id="documentInput"
-    accept=".pdf,.doc,.docx,.txt"
+    accept=".pdf,.docx,.txt"
+    multiple
     hidden
 >
-                <div id="imagePreview" class="image-preview" style="display:none;">
-
-    <img id="previewImg" alt="Selected image" width="70" height="70">
-
-    <button id="removeImage">
-
-        <i class="fa-solid fa-xmark"></i>
-
-    </button>
-
-</div>
+                <div
+                    id="imagePreview"
+                    class="image-preview attachment-preview"
+                    style="display:none;"
+                    aria-label="Selected attachments"
+                ></div>
+                <div id="attachmentError" class="attachment-error" role="alert" hidden></div>
 
                 <!-- Bottom Tools -->
 

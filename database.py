@@ -53,13 +53,13 @@ def _migrate_conversations_user_id(cursor, conn):
         UPDATE conversations
         SET user_id = (
             SELECT id FROM users
-            WHERE role = 'admin'
+            WHERE role IN ('superadmin', 'admin')
             ORDER BY id
             LIMIT 1
         )
         WHERE user_id IS NULL
           AND EXISTS (
-            SELECT 1 FROM users WHERE role = 'admin'
+            SELECT 1 FROM users WHERE role IN ('superadmin', 'admin')
           )
     """)
 
@@ -165,6 +165,28 @@ def _migrate_assistant_message_feedback(cursor, conn):
     conn.commit()
 
 
+def _migrate_message_attachments(cursor, conn):
+    """Persist safe attachment metadata only; uploaded bytes and extracted text stay transient."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS message_attachments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id INTEGER NOT NULL,
+            position INTEGER NOT NULL CHECK (position >= 0 AND position < 4),
+            kind TEXT NOT NULL CHECK (kind IN ('image', 'document')),
+            display_name TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
+            UNIQUE(message_id, position),
+            FOREIGN KEY (message_id) REFERENCES chats(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_message_attachments_message_position
+        ON message_attachments(message_id, position)
+    """)
+    conn.commit()
+
+
 def init_db():
     print("INIT DB CALLED")
     ensure_database_directory()
@@ -217,6 +239,7 @@ def init_db():
     _migrate_users_consent(cursor, conn)
     _migrate_conversations_pin_tag(cursor, conn)
     _migrate_assistant_message_feedback(cursor, conn)
+    _migrate_message_attachments(cursor, conn)
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rate_limits (
@@ -229,13 +252,19 @@ def init_db():
     conn.commit()
     conn.close()
 
+    # Keep dashboard-specific schema work outside the core chat repository.
+    # The lazy import avoids a module cycle while retaining init_db as the
+    # single idempotent migration entry point used by tests and deployments.
+    from services.admin_repository import migrate_admin_schema
+    migrate_admin_schema()
+
 
 def get_first_admin_user_id():
     conn = connect_db()
     cursor = conn.cursor()
 
     cursor.execute(
-        "SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1"
+        "SELECT id FROM users WHERE role IN ('superadmin', 'admin') ORDER BY id LIMIT 1"
     )
 
     row = cursor.fetchone()
@@ -300,8 +329,8 @@ def save_message(conversation_id, role, message):
 
     cursor.execute(
         """
-        INSERT INTO chats (conversation_id, role, message)
-        VALUES (?, ?, ?)
+        INSERT INTO chats (conversation_id, role, message, created_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
         """,
         (conversation_id, role, message)
     )
@@ -312,6 +341,40 @@ def save_message(conversation_id, role, message):
     conn.close()
 
     return message_id
+
+
+def save_message_attachments(message_id, attachments):
+    """Insert safe metadata idempotently for one already-owned user message."""
+    if not attachments:
+        return
+
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        for attachment in attachments:
+            if hasattr(attachment, "metadata"):
+                attachment = attachment.metadata()
+            cursor.execute(
+                """
+                INSERT OR IGNORE INTO message_attachments
+                    (message_id, position, kind, display_name, mime_type, byte_size)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(message_id),
+                    int(attachment["position"]),
+                    attachment["kind"],
+                    attachment["display_name"],
+                    attachment["mime_type"],
+                    int(attachment["size"]),
+                ),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def load_messages(conversation_id):
@@ -366,6 +429,30 @@ def load_message_records(conversation_id, user_id=None):
         )
 
     records = [dict(row) for row in cursor.fetchall()]
+    message_ids = [record["id"] for record in records]
+    attachments_by_message = {message_id: [] for message_id in message_ids}
+    if message_ids:
+        placeholders = ", ".join("?" for _ in message_ids)
+        cursor.execute(
+            f"""
+            SELECT message_id, position, kind, display_name, mime_type, byte_size
+            FROM message_attachments
+            WHERE message_id IN ({placeholders})
+            ORDER BY message_id, position
+            """,
+            message_ids,
+        )
+        for attachment in cursor.fetchall():
+            message_id, position, kind, display_name, mime_type, byte_size = attachment
+            attachments_by_message[message_id].append({
+                "position": position,
+                "kind": kind,
+                "display_name": display_name,
+                "mime_type": mime_type,
+                "size": byte_size,
+            })
+    for record in records:
+        record["attachments"] = attachments_by_message[record["id"]]
     conn.close()
     return records
 
@@ -1120,8 +1207,7 @@ def count_admins():
     cursor = conn.cursor()
 
     cursor.execute(
-        "SELECT COUNT(*) FROM users WHERE role = ?",
-        ("admin",)
+        "SELECT COUNT(*) FROM users WHERE role IN ('superadmin', 'admin')",
     )
 
     count = cursor.fetchone()[0]
@@ -1266,7 +1352,7 @@ def get_dashboard_stats():
     cursor.execute("SELECT COUNT(*) FROM chats")
     total_requests = cursor.fetchone()[0]
 
-    cursor.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'")
+    cursor.execute("SELECT COUNT(*) FROM users WHERE role IN ('superadmin', 'admin')")
     admin_count = cursor.fetchone()[0]
 
     cursor.execute(
@@ -1292,7 +1378,72 @@ def get_dashboard_stats():
 # CREATE DEFAULT ADMIN
 # ==========================================================
 
+def _ensure_configured_superadmin():
+    """Promote ADMIN_EMAIL idempotently; create it only with an explicit password."""
+    admin_email = os.getenv("ADMIN_EMAIL", "").strip().lower()
+    admin_password = os.getenv("ADMIN_PASSWORD", "")
+    if not admin_email:
+        return False
+
+    conn = connect_db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT id FROM users WHERE LOWER(email) = ?",
+            (admin_email,),
+        ).fetchone()
+        if row is None:
+            if not admin_password:
+                conn.rollback()
+                print(
+                    "WARNING: configured ADMIN_EMAIL has no account and "
+                    "ADMIN_PASSWORD is not set; skipping account creation"
+                )
+                return True
+            cursor = conn.execute(
+                """
+                INSERT INTO users (username, email, password, role, status)
+                VALUES (?, ?, ?, 'superadmin', 'active')
+                """,
+                (
+                    "Administrator",
+                    admin_email,
+                    generate_password_hash(admin_password),
+                ),
+            )
+            user_id = cursor.lastrowid
+        else:
+            user_id = row[0]
+            conn.execute(
+                "UPDATE users SET role = 'superadmin' WHERE id = ?",
+                (user_id,),
+            )
+
+        conn.execute(
+            "UPDATE admin_user_roles SET is_primary = 0 WHERE user_id = ?",
+            (user_id,),
+        )
+        conn.execute(
+            """
+            INSERT INTO admin_user_roles (user_id, role_id, is_primary)
+            SELECT ?, id, 1 FROM admin_roles WHERE name = 'superadmin'
+            ON CONFLICT(user_id, role_id) DO UPDATE SET is_primary = 1
+            """,
+            (user_id,),
+        )
+        conn.commit()
+        print(f"Configured superadmin ready: {admin_email}")
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
 def create_default_admin():
+
+    if _ensure_configured_superadmin():
+        return
 
     conn = connect_db()
 

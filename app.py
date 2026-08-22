@@ -4,7 +4,8 @@ from flask import (
     request,
     jsonify,
     redirect,
-    session
+    session,
+    g,
 )
 
 from dotenv import load_dotenv
@@ -14,24 +15,27 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from services.ai import (
     MAX_TOKENS,
     ProviderOutputSafetyError,
+    ProviderUnavailableError,
     ProviderRateLimitError,
-    VisionImageError,
     complete_text,
-    complete_vision,
+    describe_images,
     ensure_final_user_facing_text,
     log_active_ai_config,
-    prepare_vision_image,
 )
+from services.attachment_context import build_attachment_context
 from services.rate_limit import client_ip, enforce_limit
 from services.input_protection import (
-    MAX_DOCUMENT_EXTRACT_CHARS,
     MAX_EMAIL_CHARS,
     MAX_MESSAGE_CHARS,
     MAX_PASSWORD_CHARS,
     MAX_PROVIDER_HISTORY_MESSAGES,
-    DocumentInputError,
-    extract_document_text,
     has_file_upload,
+    validate_attachments,
+    AttachmentInputError,
+    ALLOWED_DOCUMENT_EXTENSIONS,
+    ALLOWED_IMAGE_EXTENSIONS,
+    document_extension,
+    safe_attachment_filename,
     validate_chat_title,
     validate_message_length,
     validate_register_fields,
@@ -51,6 +55,7 @@ from database import (
     create_conversation,
     get_latest_conversation,
     save_message,
+    save_message_attachments,
     load_messages,
     load_message_records,
     load_messages_before,
@@ -82,11 +87,25 @@ from database import (
 
 from services.internet import internet_search
 from services.admin import admin
+from services.admin_repository import (
+    get_user_security_state,
+    mark_login_success,
+    record_attachment_rejection,
+    record_auth_event,
+)
+from services.admin_security import (
+    admin_page_allowed,
+    establish_secure_session,
+    install_request_security,
+)
+from services.admin_settings import get_setting, public_runtime_settings
 
 load_dotenv()
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
+# Multipart framing needs a little room above the enforced 20 MB attachment
+# payload cap.  Attachment validation still rejects anything above that cap.
+app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
 
 _secret_key = os.getenv("SECRET_KEY") or os.getenv("FLASK_SECRET_KEY")
 
@@ -113,8 +132,13 @@ def _hosted_https_environment():
 
 @app.errorhandler(413)
 def request_entity_too_large(_error):
+    record_attachment_rejection("attachment_request_too_large")
     return jsonify({
-        "error": "Image is too large. Please upload a smaller photo or screenshot."
+        "error": "Attachments are too large. Keep each file under 10 MB and the total under 20 MB.",
+        "error_code": "attachment_request_too_large",
+        "invalid_attachment_index": None,
+        "invalid_attachment_name": None,
+        "retryable": False,
     }), 413
 
 
@@ -186,6 +210,8 @@ init_db()
 create_default_admin()
 
 app.register_blueprint(admin)
+
+install_request_security(app)
 
 log_active_ai_config()
 
@@ -561,6 +587,71 @@ def log_ask_error(error):
         print("ASK ERROR:", name)
 
 
+def request_attachments():
+    """Return ordered repeated uploads plus legacy single-file fields."""
+    uploads = list(request.files.getlist("attachments"))
+    legacy_image = request.files.get("image")
+    if has_file_upload(legacy_image):
+        position = len(uploads)
+        if document_extension(legacy_image.filename) not in ALLOWED_IMAGE_EXTENSIONS:
+            raise AttachmentInputError(
+                "Unsupported image format. Please use JPG, JPEG, PNG, WEBP, or GIF.",
+                error_code="unsupported_attachment",
+                invalid_attachment_index=position,
+                invalid_attachment_name=safe_attachment_filename(
+                    legacy_image.filename,
+                    position,
+                ),
+            )
+        uploads.append(legacy_image)
+
+    legacy_document = request.files.get("document")
+    if has_file_upload(legacy_document):
+        position = len(uploads)
+        if document_extension(legacy_document.filename) not in ALLOWED_DOCUMENT_EXTENSIONS:
+            raise AttachmentInputError(
+                "Unsupported document type. Please use TXT, PDF, or DOCX.",
+                error_code="unsupported_attachment",
+                invalid_attachment_index=position,
+                invalid_attachment_name=safe_attachment_filename(
+                    legacy_document.filename,
+                    position,
+                ),
+            )
+        uploads.append(legacy_document)
+    return validate_attachments(uploads)
+
+
+def attachment_validation_response(error, status=400):
+    """Return safe attachment context without exposing file contents."""
+    return jsonify({
+        "error": error.user_message,
+        "error_code": error.error_code,
+        "invalid_attachment_index": error.invalid_attachment_index,
+        "invalid_attachment_name": error.invalid_attachment_name,
+        "retryable": False,
+    }), status
+
+
+def append_search_context(prompt, message):
+    """Keep optional web context additive so it cannot discard attachment context."""
+    if not message or not needs_internet(message):
+        return prompt
+
+    search = internet_search(message)
+    if "error" in search:
+        return prompt
+
+    results = []
+    for item in search.get("results", []):
+        results.append(
+            f"Title: {item.get('title', '')}\nContent: {item.get('content', '')}"
+        )
+    if not results:
+        return prompt
+    return f"{prompt}\n\nWeb search context:\n" + "\n\n".join(results)
+
+
 def persist_owned_message(
     user_id,
     conversation_id,
@@ -621,11 +712,10 @@ def persist_final_user_message_once(
 
 
 def establish_user_session(user):
-
-    session.clear()
-    session["user_id"] = user["id"]
-    session["role"] = user["role"]
-    session["conversation_id"] = get_latest_conversation(user["id"])
+    establish_secure_session(
+        user,
+        get_latest_conversation(user["id"]),
+    )
 
 
 def google_oauth_configured():
@@ -658,6 +748,10 @@ def _clear_google_oauth_session():
         "user_id",
         "role",
         "conversation_id",
+        "session_version",
+        "authenticated_at",
+        "reauthenticated_at",
+        "admin_csrf_token",
     ):
         session.pop(key, None)
 
@@ -748,6 +842,14 @@ def login():
             or len(password) > MAX_PASSWORD_CHARS
         ):
 
+            record_auth_event(
+                None,
+                "login_local",
+                "failure",
+                getattr(g, "request_id", None),
+                "invalid_length",
+            )
+
             return jsonify({
                 "success": False,
                 "error": "Invalid Email or Password"
@@ -760,14 +862,43 @@ def login():
 
         if user is None:
 
+            record_auth_event(
+                None,
+                "login_local",
+                "failure",
+                getattr(g, "request_id", None),
+                "invalid_credentials",
+            )
+
             return jsonify({
                 "success": False,
                 "error": "Invalid Email or Password"
             })
 
-        establish_user_session(user)
+        if user.get("status", "active") != "active":
+            record_auth_event(
+                user["id"],
+                "login_local",
+                "failure",
+                getattr(g, "request_id", None),
+                "inactive_account",
+            )
+            return jsonify({
+                "success": False,
+                "error": "Invalid Email or Password"
+            })
 
-        if user["role"] == "admin":
+        mark_login_success(user["id"])
+        user = get_user_security_state(user["id"])
+        establish_user_session(user)
+        record_auth_event(
+            user["id"],
+            "login_local",
+            "success",
+            getattr(g, "request_id", None),
+        )
+
+        if admin_page_allowed(user["id"]):
 
             return jsonify({
                 "success": True,
@@ -805,6 +936,12 @@ def register_page():
 def register():
 
     try:
+
+        if not get_setting("registration_enabled"):
+            return jsonify({
+                "success": False,
+                "error": "New account registration is temporarily disabled."
+            }), 403
 
         username = request.form.get(
             "username",
@@ -922,6 +1059,11 @@ def google_consent():
     accepted_at = datetime.now(timezone.utc).isoformat()
     user = get_user_by_google_sub(pending["google_sub"])
     existing_by_email = get_user_by_email(pending["email"])
+    if user is None and existing_by_email is None and not get_setting("registration_enabled"):
+        return render_template(
+            "google_consent.html",
+            error="New account registration is temporarily disabled.",
+        ), 403
     if user is None and existing_by_email:
         record_terms_consent(
             existing_by_email["id"], accepted_at, CURRENT_TERMS_VERSION
@@ -942,8 +1084,26 @@ def google_consent():
         user = get_user(user["id"])
 
     session.pop("pending_google", None)
+    if user.get("status", "active") != "active":
+        session.clear()
+        record_auth_event(
+            user["id"],
+            "login_google",
+            "failure",
+            getattr(g, "request_id", None),
+            "inactive_account",
+        )
+        return redirect_google_login_error("google_account")
+    mark_login_success(user["id"])
+    user = get_user_security_state(user["id"])
     establish_user_session(user)
-    return redirect("/admin" if user.get("role") == "admin" else "/")
+    record_auth_event(
+        user["id"],
+        "login_google",
+        "success",
+        getattr(g, "request_id", None),
+    )
+    return redirect("/admin" if admin_page_allowed(user["id"]) else "/")
 
 
 # ==========================================================
@@ -1068,6 +1228,8 @@ def _google_login_callback():
             user = existing_by_email
 
         if user is None or not user.get("terms_accepted_at"):
+            if user is None and existing_by_email is None and not get_setting("registration_enabled"):
+                return redirect_google_login_error("registration_disabled")
             session["pending_google"] = {
                 "google_sub": google_sub,
                 "email": email,
@@ -1078,9 +1240,27 @@ def _google_login_callback():
         if not user.get("google_sub"):
             user = link_google_sub(user["id"], google_sub)
 
-        establish_user_session(user)
+        if user.get("status", "active") != "active":
+            record_auth_event(
+                user["id"],
+                "login_google",
+                "failure",
+                getattr(g, "request_id", None),
+                "inactive_account",
+            )
+            return redirect_google_login_error("google_account")
 
-        if user.get("role") == "admin":
+        mark_login_success(user["id"])
+        user = get_user_security_state(user["id"])
+        establish_user_session(user)
+        record_auth_event(
+            user["id"],
+            "login_google",
+            "success",
+            getattr(g, "request_id", None),
+        )
+
+        if admin_page_allowed(user["id"]):
             return redirect("/admin")
 
         return redirect("/")
@@ -1102,7 +1282,10 @@ def home():
     if "user_id" not in session:
         return redirect("/login")
 
-    return render_template("index_v2.html")
+    return render_template(
+        "index_v2.html",
+        announcement=public_runtime_settings(),
+    )
 
 
 # ==========================================================
@@ -1207,6 +1390,9 @@ def conversation(conversation_id):
                 "feedback": message.get("rating")
                 if message["role"] == "assistant"
                 else None,
+                "attachments": message.get("attachments", [])
+                if message["role"] == "user"
+                else [],
             })
 
         return jsonify(result)
@@ -1371,260 +1557,93 @@ def regenerate_response():
 
 @app.route("/ask", methods=["POST"])
 def ask():
-
     try:
-
         user_id, auth_error = require_login()
-
         if auth_error:
-
             limited = enforce_limit("ask_ip", client_ip())
             if limited:
                 return limited
-
             return auth_error
-
         limited = enforce_limit("ask_user", user_id)
         if limited:
             return limited
-
         conversation_id = get_session_conversation_id(user_id)
-
-        message = request.form.get(
-            "message",
-            ""
-        ).strip()
-
-        image = request.files.get(
-            "image"
-        )
-
-        document = request.files.get(
-            "document"
-        )
-
-        if not has_file_upload(image):
-            image = None
-
-        if not has_file_upload(document):
-            document = None
-
-        if (
-            not message
-            and image is None
-            and document is None
-        ):
-
-            return jsonify({
-                "error": "Please enter a message."
-            }), 400
+        message = request.form.get("message", "").strip()
 
         try:
+            attachments = request_attachments()
             message = validate_message_length(message)
-        except ValueError as length_error:
+        except AttachmentInputError as input_error:
+            record_attachment_rejection(input_error.error_code)
+            return attachment_validation_response(input_error)
+        except ValueError as input_error:
             return jsonify({
-                "error": str(length_error)
+                "error": str(input_error),
+                "error_code": "invalid_message",
+                "invalid_attachment_index": None,
+                "invalid_attachment_name": None,
+                "retryable": False,
             }), 400
 
-        prompt = message
-        # ==================================================
-        # DOCUMENT
-        # ==================================================
+        if not message and not attachments:
+            return jsonify({"error": "Please enter a message or attach a file."}), 400
 
-        if document and image is None:
+        conversation_id, user_message_id = persist_final_user_message_once(
+            user_id,
+            conversation_id,
+            message,
+            return_message_id=True,
+        )
+        save_message_attachments(user_message_id, attachments)
 
-            try:
-                doc_text = extract_document_text(document)
-            except DocumentInputError as document_error:
-                return jsonify({
-                    "error": document_error.user_message
-                }), 400
-
-            prompt = f"""
-The user uploaded a document.
-
-Document Content:
-
-{doc_text[:MAX_DOCUMENT_EXTRACT_CHARS]}
-
-User Question:
-
-{message if message else "Summarize this document."}
-"""
-        
-
-        # ==================================================
-        # INTERNET SEARCH
-        # ==================================================
-
-        if message and needs_internet(message):
-
-            search = internet_search(message)
-
-            if "error" not in search:
-
-                context = ""
-
-                for item in search.get("results", []):
-
-                    context += (
-
-                        f"Title: {item.get('title','')}\n"
-
-                        f"Content: {item.get('content','')}\n\n"
-
-                    )
-
-                prompt = (
-
-                    "Use the following search results to answer.\n\n"
-
-                    f"Question:\n{message}\n\n"
-
-                    f"{context}"
-
-                )
-
-        # ==================================================
-        # TEXT CHAT
-        # ==================================================
-
-        if image is None:
-
-            conversation_id, user_message_id = persist_final_user_message_once(
-                user_id,
+        if get_conversation_title(conversation_id) == "New Chat":
+            update_conversation_title(
                 conversation_id,
-                message,
-                return_message_id=True,
+                message[:40] or "Attachments",
+                user_id,
             )
 
-            if get_conversation_title(
-                conversation_id
-            ) == "New Chat":
+        images = [attachment for attachment in attachments if attachment.kind == "image"]
+        image_descriptions = describe_images(message, images)
 
-                update_conversation_title(
-
-                    conversation_id,
-
-                    message[:40],
-
-                    user_id
-
-                )
-
+        # Keep the established one-image vision response backward compatible;
+        # mixed and multi-image requests produce one final text-model answer.
+        documents = [attachment for attachment in attachments if attachment.kind == "document"]
+        if len(images) == 1 and not documents:
+            reply = image_descriptions[0]["text"]
+        else:
+            prompt = (
+                build_attachment_context(message, attachments, image_descriptions)
+                if attachments
+                else message
+            )
+            prompt = append_search_context(prompt, message)
             messages = build_chat_messages(conversation_id)
-
-            if (
-                messages
-                and messages[-1]["role"] == "user"
-            ):
-
+            if messages and messages[-1]["role"] == "user":
                 messages[-1]["content"] = prompt
-
             reply = complete_text(
                 messages,
                 temperature=0.3,
-                max_tokens=MAX_TOKENS
+                max_tokens=MAX_TOKENS,
             )
             reply = ensure_final_user_facing_text(reply)
 
-            conversation_id, assistant_message_id = persist_owned_message(
-                user_id,
-                conversation_id,
-                "assistant",
-                reply,
-                return_message_id=True,
-            )
-            return jsonify({
-                "reply": reply,
-                "conversation_id": conversation_id,
-                "user_message_id": user_message_id,
-                "assistant_message_id": assistant_message_id,
-            })
+        conversation_id, assistant_message_id = persist_owned_message(
+            user_id,
+            conversation_id,
+            "assistant",
+            reply,
+            return_message_id=True,
+        )
+        return jsonify({
+            "reply": reply,
+            "conversation_id": conversation_id,
+            "user_message_id": user_message_id,
+            "assistant_message_id": assistant_message_id,
+            "attachments": [attachment.metadata() for attachment in attachments],
+        })
 
-        # ==================================================
-        # IMAGE CHAT
-        # ==================================================
-
-        else:
-
-            print("######## IMAGE BLOCK ########")
-
-            try:
-                prepared = prepare_vision_image(
-                    image.read(),
-                    image.mimetype,
-                )
-            except VisionImageError as image_error:
-                return jsonify({
-                    "error": image_error.user_message
-                }), 400
-
-            print("======================================")
-            print("IMAGE TYPE :", prepared["mime_type"])
-            print("IMAGE SIZE :", prepared["byte_size"])
-            print("IMAGE DIMS :", prepared["width"], "x", prepared["height"])
-            print("======================================")
-
-            try:
-
-                reply = complete_vision(
-                    prompt=(
-                        message
-                        if message
-                        else "Describe this image."
-                    ),
-                    image_base64=prepared["image_base64"],
-                    mime_type=prepared["mime_type"],
-                    fallback_mime_type=prepared["mime_type"]
-                )
-
-            except Exception as cloudflare_error:
-
-                print(
-                    "========== CLOUDFLARE VISION FAILED =========="
-                )
-
-                print(
-                    "ERROR TYPE:",
-                    type(cloudflare_error).__name__
-                )
-
-                print(
-                    "=============================================="
-                )
-
-                reply = (
-                    "Image process nahi ho paayi. "
-                    "Please image dobara try karo."
-                )
-
-            reply = ensure_final_user_facing_text(reply)
-
-            conversation_id, user_message_id = persist_owned_message(
-                user_id,
-                conversation_id,
-                "user",
-                message,
-                return_message_id=True,
-            )
-
-            conversation_id, assistant_message_id = persist_owned_message(
-                user_id,
-                conversation_id,
-                "assistant",
-                reply,
-                return_message_id=True,
-            )
-
-            return jsonify({
-                "reply": reply,
-                "conversation_id": conversation_id,
-                "user_message_id": user_message_id,
-                "assistant_message_id": assistant_message_id,
-            })
     except (ProviderRateLimitError, ProviderOutputSafetyError) as provider_error:
-
         payload = {
             "error": "AI service is busy right now. Please try again shortly."
         }
@@ -1636,13 +1655,19 @@ User Question:
             response.headers["Retry-After"] = str(payload["retry_after"])
         return response, 429
 
-    except Exception as e:
-
-        log_ask_error(e)
-
+    except ProviderUnavailableError:
         return jsonify({
-            "error": "Something went wrong. Please try again."
-        }), 500
+            "error": "AI service timed out or is unavailable. Please try again.",
+            "error_code": "ai_service_unavailable",
+            "retryable": True,
+        }), 503
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+        log_ask_error(error)
+        return _generic_json_error()
 
 # ==========================================================
 # RENAME CHAT

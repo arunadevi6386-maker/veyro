@@ -1,441 +1,188 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-
-    <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
-    <title>Admin Dashboard | Veyro</title>
-
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark light">
+    <title>Administration | Veyro</title>
     <script>
         (function () {
             const root = document.documentElement;
-            const applyAppearance = function () {
-                const theme = localStorage.getItem("veyro-theme");
-                const accent = localStorage.getItem("veyro-accent");
-                const opacity = Number(localStorage.getItem("veyro-glass-opacity"));
-
-                root.dataset.theme = ["light", "glass"].includes(theme) ? theme : "dark";
-
-                if (Number.isFinite(opacity) && opacity >= 0 && opacity <= 80) {
-                    root.style.setProperty("--glass-alpha", String(1 - opacity / 100));
-                }
-
-                if (/^#[0-9a-f]{6}$/i.test(accent || "")) {
-                    root.style.setProperty("--accent-color", accent);
-                }
-            };
-
-            applyAppearance();
-            window.addEventListener("storage", applyAppearance);
+            const theme = localStorage.getItem("veyro-theme");
+            const accent = localStorage.getItem("veyro-accent");
+            const opacity = Number(localStorage.getItem("veyro-glass-opacity"));
+            root.dataset.theme = ["light", "glass"].includes(theme) ? theme : "dark";
+            if (/^#[0-9a-f]{6}$/i.test(accent || "")) {
+                root.style.setProperty("--accent-color", accent);
+            }
+            if (Number.isFinite(opacity) && opacity >= 0 && opacity <= 80) {
+                root.style.setProperty("--glass-alpha", String(1 - opacity / 100));
+            }
         }());
     </script>
-
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='admin.css') }}">
-
-    <link rel="stylesheet"
-          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
-
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
 </head>
-
 <body>
-
-<div class="admin">
-
-    <!-- ================= SIDEBAR ================= -->
-
-    <aside class="sidebar">
-
-        <div class="logo">
-
-            🛡️ Veyro Admin
-
+<div class="admin-shell" id="adminApp">
+    <div class="admin-scrim" id="navScrim" hidden></div>
+    <aside class="admin-sidebar" id="adminSidebar" aria-label="Administration navigation">
+        <div class="brand-row">
+            <a class="admin-brand" href="/admin" aria-label="Veyro administration home">
+                <span class="brand-mark" aria-hidden="true">V</span>
+                <span><strong>Veyro</strong><small>Administration</small></span>
+            </a>
+            <button class="icon-button mobile-only" id="closeNavBtn" type="button" aria-label="Close navigation">×</button>
         </div>
-
-        <nav>
-
-            <a class="active">
-
-                <i class="fa-solid fa-chart-line"></i>
-
-                Dashboard
-
-            </a>
-
-            <a href="#users">
-
-                <i class="fa-solid fa-users"></i>
-
-                Users
-
-            </a>
-
-            <a href="#analytics">
-
-                <i class="fa-solid fa-chart-pie"></i>
-
-                Analytics
-
-            </a>
-
-            <a href="#settings">
-
-                <i class="fa-solid fa-gear"></i>
-
-                Settings
-
-            </a>
-
-            <a href="/">
-
-                <i class="fa-solid fa-comments"></i>
-
-                AI Chat
-
-            </a>
-
-            <a href="/logout">
-
-                <i class="fa-solid fa-right-from-bracket"></i>
-
-                Logout
-
-            </a>
-
-            <a href="/privacy">
-
-                <i class="fa-regular fa-circle-question"></i>
-
-                Privacy
-
-            </a>
-
-            <a href="/acceptable-use">Acceptable use</a>
-
+        <nav class="admin-nav" id="adminNav">
+            <button type="button" data-section="overview" data-permission="dashboard.view" aria-current="page"><span aria-hidden="true">⌁</span>Overview</button>
+            <button type="button" data-section="users" data-permission="users.view"><span aria-hidden="true">◎</span>Users</button>
+            <button type="button" data-section="roles" data-permission="roles.view"><span aria-hidden="true">◇</span>Roles &amp; Permissions</button>
+            <button type="button" data-section="moderation" data-permission="reports.view"><span aria-hidden="true">△</span>Feedback &amp; Reports</button>
+            <button type="button" data-section="ai-usage" data-permission="ai_metrics.view"><span aria-hidden="true">✦</span>AI &amp; Usage</button>
+            <button type="button" data-section="attachments" data-permission="attachments.view_metadata"><span aria-hidden="true">▱</span>Attachments</button>
+            <button type="button" data-section="legal" data-permission="consent.view"><span aria-hidden="true">§</span>Legal &amp; Consent</button>
+            <button type="button" data-section="audit" data-permission="audit.view"><span aria-hidden="true">◴</span>Audit Log</button>
+            <button type="button" data-section="health" data-permission="health.view"><span aria-hidden="true">♡</span>System Health</button>
+            <button type="button" data-section="settings" data-permission="settings.view"><span aria-hidden="true">⚙</span>Settings</button>
         </nav>
-
+        <div class="sidebar-links">
+            <a href="/">Return to chat</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/logout">Sign out</a>
+        </div>
+        <div class="admin-identity" id="adminIdentity" aria-live="polite"></div>
     </aside>
 
-    <!-- ================= MAIN ================= -->
-
-    <main class="content">
-
-        <div class="topbar">
-
-            <h1>
-
-                Admin Dashboard
-
-            </h1>
-
-            <button id="refreshBtn">
-
-                <i class="fa-solid fa-rotate"></i>
-
-                Refresh
-
-            </button>
-
-        </div>
-
-        <div class="cards">
-                        <div class="card">
-
-                <div class="card-icon">
-
-                    <i class="fa-solid fa-users"></i>
-
-                </div>
-
-                <div class="card-info">
-
-                    <h2 id="totalUsers">
-
-                        0
-
-                    </h2>
-
-                    <p>
-
-                        Total Users
-
-                    </p>
-
-                </div>
-
+    <div class="admin-main">
+        <header class="admin-topbar">
+            <button class="icon-button mobile-only" id="openNavBtn" type="button" aria-label="Open navigation" aria-controls="adminSidebar" aria-expanded="false">☰</button>
+            <div class="title-group">
+                <p>Secure operations console</p>
+                <h1 id="pageTitle">Overview</h1>
             </div>
-
-            <div class="card">
-
-                <div class="card-icon">
-
-                    <i class="fa-solid fa-comments"></i>
-
-                </div>
-
-                <div class="card-info">
-
-                    <h2 id="totalChats">
-
-                        0
-
-                    </h2>
-
-                    <p>
-
-                        Total Chats
-
-                    </p>
-
-                </div>
-
+            <div class="topbar-actions">
+                <label class="period-control" for="periodSelect">Period
+                    <select id="periodSelect">
+                        <option value="24h">24 hours</option>
+                        <option value="7d" selected>7 days</option>
+                        <option value="30d">30 days</option>
+                        <option value="90d">90 days</option>
+                    </select>
+                </label>
+                <button class="secondary-button" id="refreshBtn" type="button">Refresh</button>
             </div>
+        </header>
 
-            <div class="card">
+        <div class="async-status" id="pageStatus" role="status" aria-live="polite"></div>
 
-                <div class="card-icon">
-
-                    <i class="fa-solid fa-robot"></i>
-
+        <main id="adminContent" tabindex="-1">
+            <section class="admin-section is-active" data-panel="overview" aria-labelledby="overviewHeading">
+                <div class="section-heading">
+                    <div><p class="eyebrow">Live database values</p><h2 id="overviewHeading">Overview</h2></div>
+                    <p id="overviewTracking" class="tracking-note"></p>
                 </div>
+                <div class="metric-grid" id="overviewCards" aria-live="polite"></div>
+                <article class="panel">
+                    <div class="panel-heading"><h3>Messages per day</h3><span>Current period</span></div>
+                    <div class="trend-chart" id="messageTrend" role="img" aria-label="Daily user and assistant message counts"></div>
+                </article>
+            </section>
 
-                <div class="card-info">
-
-                    <h2 id="totalRequests">
-
-                        0
-
-                    </h2>
-
-                    <p>
-
-                        AI Requests
-
-                    </p>
-
+            <section class="admin-section" data-panel="users" aria-labelledby="usersHeading" hidden>
+                <div class="section-heading">
+                    <div><p class="eyebrow">Server-paginated</p><h2 id="usersHeading">Users</h2></div>
+                    <button class="secondary-button permission-action" data-requires="users.export" id="exportUsersBtn" type="button">Export filtered CSV</button>
                 </div>
-
-            </div>
-
-            <div class="card">
-
-                <div class="card-icon">
-
-                    <i class="fa-solid fa-circle-check"></i>
-
+                <form class="filter-grid panel" id="userFilters" novalidate>
+                    <label>Search<input name="q" type="search" maxlength="120" placeholder="Username, email or ID" autocomplete="off"></label>
+                    <label>Role<select name="role"><option value="">All roles</option><option>superadmin</option><option>admin</option><option>moderator</option><option>support</option><option>user</option></select></label>
+                    <label>Status<select name="status"><option value="">All statuses</option><option>active</option><option>suspended</option><option>deactivated</option><option>deleted</option></select></label>
+                    <label>Account<select name="account_type"><option value="">All accounts</option><option value="local">Local</option><option value="google">Google</option></select></label>
+                    <label>Consent<select name="consent"><option value="">Any consent</option><option value="current">Current</option><option value="outdated">Outdated</option><option value="pending">Pending</option></select></label>
+                    <label>Created from<input name="date_from" type="date"></label>
+                    <label>Created through<input name="date_to" type="date"></label>
+                    <label>Last login from<input name="last_login_from" type="date"></label>
+                    <label>Last login through<input name="last_login_to" type="date"></label>
+                    <label>Sort<select name="sort"><option value="created_at">Created</option><option value="last_login_at">Last login</option><option value="username">Username</option><option value="email">Email</option><option value="status">Status</option><option value="role">Role</option><option value="id">ID</option></select></label>
+                </form>
+                <div class="bulk-bar panel" id="bulkBar" hidden>
+                    <span id="bulkCount">0 selected</span>
+                    <button type="button" data-bulk="suspend">Suspend</button>
+                    <button type="button" data-bulk="unsuspend">Unsuspend</button>
+                    <button type="button" data-bulk="export">Export</button>
                 </div>
-
-                <div class="card-info">
-
-                    <h2 id="onlineUsers">
-
-                        0
-
-                    </h2>
-
-                    <p>
-
-                        Online Users
-
-                    </p>
-
+                <div class="panel table-panel">
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th><span class="visually-hidden">Select</span></th><th>ID</th><th>User</th><th>Account</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr></thead>
+                            <tbody id="usersTable"></tbody>
+                        </table>
+                    </div>
+                    <div class="pagination" id="usersPagination"></div>
                 </div>
+            </section>
 
-            </div>
+            <section class="admin-section" data-panel="roles" aria-labelledby="rolesHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Deny by default</p><h2 id="rolesHeading">Roles &amp; Permissions</h2></div></div>
+                <div class="role-grid" id="rolesGrid"></div>
+            </section>
 
-        </div>
-
-        <!-- ================= USERS ================= -->
-
-        <div class="table-box" id="users">
-
-            <div class="table-header">
-
-                <h2>
-
-                    User Management
-
-                </h2>
-
-                <button id="addUserBtn">
-
-                    <i class="fa-solid fa-user-plus"></i>
-
-                    Add User
-
-                </button>
-
-            </div>
-
-            <table>
-
-                <thead>
-
-                    <tr>
-
-                        <th>ID</th>
-
-                        <th>Username</th>
-
-                        <th>Email</th>
-
-                        <th>Role</th>
-
-                        <th>Status</th>
-
-                        <th>Actions</th>
-
-                    </tr>
-
-                </thead>
-
-                <tbody id="userTable">
-
-                </tbody>
-
-            </table>
-
-        </div>
-                <!-- ================= ANALYTICS ================= -->
-
-        <section class="table-box" id="analytics">
-
-            <div class="table-header">
-
-                <h2>
-
-                    Analytics
-
-                </h2>
-
-            </div>
-
-            <div class="analytics-grid">
-
-                <div class="analytics-card">
-
-                    <h3>
-
-                        Daily Requests
-
-                    </h3>
-
-                    <p id="dailyRequests">
-
-                        0
-
-                    </p>
-
+            <section class="admin-section" data-panel="moderation" aria-labelledby="moderationHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Referenced content only</p><h2 id="moderationHeading">Feedback &amp; Reports</h2></div></div>
+                <div class="split-grid">
+                    <article class="panel"><div class="panel-heading"><h3>Assistant feedback</h3><button id="exportFeedbackBtn" type="button">Export</button></div><form class="filter-grid moderation-filters" id="feedbackFilters" novalidate><label>User ID<input name="user_id" inputmode="numeric"></label><label>Conversation ID<input name="conversation_id" inputmode="numeric"></label><label>Message ID<input name="message_id" inputmode="numeric"></label><label>From<input name="date_from" type="date"></label><label>Through<input name="date_to" type="date"></label></form><div id="feedbackSummary" class="mini-metrics"></div><div id="feedbackList" class="record-list"></div></article>
+                    <article class="panel"><div class="panel-heading"><h3>Report queue</h3><button id="exportReportsBtn" type="button">Export</button></div><label class="inline-filter">Status<select id="reportStatusFilter"><option value="">All</option><option>open</option><option>reviewing</option><option>escalated</option><option>resolved</option><option>dismissed</option></select></label><div id="reportList" class="record-list"></div></article>
                 </div>
+            </section>
 
-                <div class="analytics-card">
+            <section class="admin-section" data-panel="ai-usage" aria-labelledby="aiHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Provider-neutral observations</p><h2 id="aiHeading">AI &amp; Usage</h2></div><button class="secondary-button" id="exportAiBtn" type="button">Export aggregates</button></div>
+                <div class="metric-grid" id="aiCards"></div>
+                <article class="panel"><div class="panel-heading"><h3>Configured providers and models</h3><span>Secrets are never displayed</span></div><div id="aiConfiguration" class="definition-grid"></div></article>
+                <article class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Model</th><th>Stage</th><th>Requests</th><th>Success</th><th>Fallback</th><th>429</th><th>Failures</th><th>Avg latency</th></tr></thead><tbody id="aiUsageTable"></tbody></table></div></article>
+            </section>
 
-                    <h3>
+            <section class="admin-section" data-panel="attachments" aria-labelledby="attachmentsHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Metadata only</p><h2 id="attachmentsHeading">Attachments</h2></div></div>
+                <div class="metric-grid" id="attachmentCards"></div>
+                <div class="split-grid"><article class="panel"><h3>Type and size distribution</h3><div id="attachmentTypes" class="record-list"></div></article><article class="panel"><h3>Validation failures</h3><div id="attachmentFailures" class="record-list"></div></article></div>
+            </section>
 
-                        New Users Today
+            <section class="admin-section" data-panel="legal" aria-labelledby="legalHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Source-controlled legal text</p><h2 id="legalHeading">Legal &amp; Consent</h2></div><button class="secondary-button permission-action" data-requires="consent.export" id="exportConsentBtn" type="button">Export consent CSV</button></div>
+                <div class="metric-grid" id="legalCards"></div>
+                <article class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>User</th><th>Email</th><th>Version</th><th>Accepted</th><th>Source</th><th>Status</th></tr></thead><tbody id="consentTable"></tbody></table></div></article>
+            </section>
 
-                    </h3>
+            <section class="admin-section" data-panel="audit" aria-labelledby="auditHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Append-only</p><h2 id="auditHeading">Audit Log</h2></div><button class="secondary-button permission-action" data-requires="audit.export" id="exportAuditBtn" type="button">Export filtered CSV</button></div>
+                <form class="filter-grid panel" id="auditFilters" novalidate><label>Action<input name="action" maxlength="80"></label><label>Actor ID<input name="actor_id" inputmode="numeric"></label><label>Result<select name="result"><option value="">All</option><option>success</option><option>failure</option><option>denied</option></select></label><label>From<input name="date_from" type="date"></label><label>Through<input name="date_to" type="date"></label></form>
+                <div class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Result</th><th>Request ID</th></tr></thead><tbody id="auditTable"></tbody></table></div><div class="pagination" id="auditPagination"></div></div>
+            </section>
 
-                    <p id="newUsersToday">
+            <section class="admin-section" data-panel="health" aria-labelledby="healthHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Safe operational status</p><h2 id="healthHeading">System Health</h2></div></div>
+                <div class="metric-grid" id="healthCards"></div>
+                <article class="panel"><h3>Recent observed provider status</h3><div id="providerHealth" class="record-list"></div></article>
+            </section>
 
-                        0
-
-                    </p>
-
-                </div>
-
-                <div class="analytics-card">
-
-                    <h3>
-
-                        Active Sessions
-
-                    </h3>
-
-                    <p id="activeSessions">
-
-                        0
-
-                    </p>
-
-                </div>
-
-            </div>
-
-        </section>
-
-        <!-- ================= SETTINGS ================= -->
-
-        <section class="table-box" id="settings">
-
-            <div class="table-header">
-
-                <h2>
-
-                    Settings
-
-                </h2>
-
-            </div>
-
-            <div class="settings-list">
-
-                <button class="setting-btn">
-
-                    Change AI Model
-
-                </button>
-
-                <button class="setting-btn">
-
-                    Backup Database
-
-                </button>
-
-                <button class="setting-btn">
-
-                    Export Users
-
-                </button>
-
-                <button class="setting-btn">
-
-                    System Logs
-
-                </button>
-
-            </div>
-
-        </section>
-
-        <!-- ================= FOOTER ================= -->
-
-        <footer class="dashboard-footer">
-
-            <span>
-
-                Veyro Admin Panel © 2026
-
-            </span>
-
-            <span id="adminVersion">
-
-                Version 2.0
-
-            </span>
-
-        </footer>
-
-    </main>
-
+            <section class="admin-section" data-panel="settings" aria-labelledby="settingsHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Typed allowlist</p><h2 id="settingsHeading">Settings</h2></div></div>
+                <form class="settings-grid" id="settingsForm" novalidate></form>
+            </section>
+        </main>
+    </div>
 </div>
 
-<script src="{{ url_for('static', filename='admin.js') }}"></script>
+<dialog class="admin-dialog" id="adminDialog" aria-labelledby="dialogTitle">
+    <form method="dialog" class="dialog-shell" id="dialogForm" novalidate>
+        <div class="dialog-heading"><div><p class="eyebrow" id="dialogEyebrow">Administration</p><h2 id="dialogTitle">Details</h2></div><button class="icon-button" value="cancel" aria-label="Close dialog">×</button></div>
+        <div class="dialog-body" id="dialogBody"></div>
+        <div class="dialog-actions" id="dialogActions"><button class="secondary-button" value="cancel">Close</button></div>
+    </form>
+</dialog>
 
+<div class="toast-region" id="toastRegion" role="status" aria-live="polite" aria-atomic="true"></div>
+<script src="{{ url_for('static', filename='admin.js') }}" defer></script>
 </body>
-
 </html>
