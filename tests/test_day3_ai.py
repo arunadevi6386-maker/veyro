@@ -46,7 +46,7 @@ class Day3AIRouterTests(unittest.TestCase):
         self.assertIsInstance(caps["openrouter"]["configured"], bool)
 
     @patch("services.ai.openrouter_client.chat.completions.create")
-    def test_complete_text_uses_openrouter_text_model(self, mock_create):
+    def test_complete_text_uses_free_openrouter_model_without_reasoning_extension(self, mock_create):
         mock_create.return_value = MagicMock(
             choices=[MagicMock(message=MagicMock(content="hello"))]
         )
@@ -58,10 +58,10 @@ class Day3AIRouterTests(unittest.TestCase):
         self.assertEqual(kwargs["messages"], messages)
         self.assertEqual(kwargs["temperature"], 0.3)
         self.assertEqual(kwargs["max_tokens"], 512)
-        self.assertEqual(
-            kwargs["extra_body"],
-            {"reasoning": {"exclude": True}},
-        )
+        # `openrouter/free` dynamically selects upstream models. The
+        # reasoning extension is omitted because some eligible free models
+        # reject it with a 400; final-output filtering still runs locally.
+        self.assertNotIn("extra_body", kwargs)
 
     @patch("services.ai.openrouter_client.chat.completions.create")
     def test_complete_text_uses_only_structured_final_text(self, mock_create):
@@ -86,12 +86,24 @@ class Day3AIRouterTests(unittest.TestCase):
             complete_text([])
 
     @patch("services.ai.openrouter_client.chat.completions.create")
-    def test_translation_excludes_reasoning(self, mock_create):
+    def test_translation_uses_the_same_free_model_compatibility_contract(self, mock_create):
         mock_create.return_value = MagicMock(
             choices=[MagicMock(message=MagicMock(content="नमस्ते"))]
         )
 
         self.assertEqual(_translate_to_hindi("hello"), "नमस्ते")
+        self.assertNotIn("extra_body", mock_create.call_args.kwargs)
+
+    @patch("services.ai.openrouter_client.chat.completions.create")
+    def test_named_openrouter_models_keep_the_provider_specific_reasoning_extension(self, mock_create):
+        mock_create.return_value = MagicMock(
+            choices=[MagicMock(message=MagicMock(content="hello"))]
+        )
+
+        self.assertEqual(
+            ai._openrouter_text([], 0.3, 512, "example/model", ai.TEXT_GENERAL),
+            "hello",
+        )
         self.assertEqual(
             mock_create.call_args.kwargs["extra_body"],
             {"reasoning": {"exclude": True}},

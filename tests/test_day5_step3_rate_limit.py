@@ -148,6 +148,7 @@ class Day5Step3RouteTests(unittest.TestCase):
                 "username": f"n{suffix}",
                 "email": f"n{suffix}@example.com",
                 "password": "abcdef",
+                "terms_consent": "true",
             },
             headers=headers,
         )
@@ -157,6 +158,7 @@ class Day5Step3RouteTests(unittest.TestCase):
                 "username": f"m{suffix}",
                 "email": f"m{suffix}@example.com",
                 "password": "abcdef",
+                "terms_consent": "true",
             },
             headers=headers,
         )
@@ -166,6 +168,7 @@ class Day5Step3RouteTests(unittest.TestCase):
                 "username": f"o{suffix}",
                 "email": f"o{suffix}@example.com",
                 "password": "abcdef",
+                "terms_consent": "true",
             },
             headers=headers,
         )

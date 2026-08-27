@@ -123,6 +123,12 @@ dialog:focus-visible {
     display: grid;
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
     min-height: 100vh;
+    min-height: 100dvh;
+}
+
+.admin-main,
+#adminContent {
+    min-width: 0;
 }
 
 .admin-sidebar {
@@ -133,9 +139,11 @@ dialog:focus-visible {
     flex-direction: column;
     width: var(--sidebar-width);
     height: 100vh;
+    height: 100dvh;
     min-height: 0;
     padding: 22px 16px max(18px, env(safe-area-inset-bottom));
     overflow-y: auto;
+    overscroll-behavior: contain;
     border-right: 1px solid var(--admin-border);
     background: linear-gradient(145deg, var(--admin-highlight), transparent 28%), var(--admin-sidebar);
     box-shadow: 12px 0 42px rgba(0, 0, 0, .08);
@@ -593,6 +601,7 @@ button:disabled {
 .table-wrap {
     width: 100%;
     overflow-x: auto;
+    overscroll-behavior-inline: contain;
 }
 
 table {
@@ -832,6 +841,7 @@ tbody tr:last-child td {
     min-height: 120px;
     padding: 20px;
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .dialog-actions {

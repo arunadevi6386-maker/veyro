@@ -16,6 +16,7 @@ venv/
 .vscode/
 # Local Phase 1 database backup
 chat_history.db.backup-phase1
+generated_media/
 
 # Cursor local project configuration
 .cursor/

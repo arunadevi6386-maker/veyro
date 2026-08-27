@@ -15,9 +15,14 @@ LIMITS = {
     "new_chat_user": (20, 60),
     "rename_user": (30, 60),
     "delete_chat_user": (20, 60),
+    "bulk_delete_chat_user": (10, 60),
     "pin_chat_user": (30, 60),
     "tag_chat_user": (30, 60),
     "feedback_user": (60, 60),
+    # Separate expensive-media buckets, ready for future quota policy.
+    "media_generation_user": (5, 60),
+    "media_generation_ip": (5, 60),
+    "media_cancel_user": (20, 60),
     "admin_sensitive_user": (10, 600),
 }
 

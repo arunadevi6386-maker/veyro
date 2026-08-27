@@ -7,16 +7,10 @@ need to know a provider's JSON schema.
 
 from __future__ import annotations
 
+from services.prompts import compose_vision_system_prompt
 
-VISION_SYSTEM_PROMPT = (
-    "You are an advanced vision AI assistant. "
-    "Understand both the user's question and the uploaded image. "
-    "If the user asks about the image, answer normally. "
-    "If the user asks to read text, perform OCR accurately. "
-    "If the user asks about objects, logos, products or designs, explain them and their uses. "
-    "Never invent information. "
-    "Reply in the same language as the user's question."
-)
+
+VISION_SYSTEM_PROMPT = compose_vision_system_prompt()
 
 VISION_USER_INSTRUCTIONS = (
     "Answer the user's question about the image or images.\n"
@@ -82,6 +76,7 @@ def build_cloudflare_vision_payload(prompt, images):
     """Build the Workers AI image_url payload for one or more images."""
     return {
         "messages": [
+            {"role": "system", "content": VISION_SYSTEM_PROMPT},
             {
                 "role": "user",
                 "content": [

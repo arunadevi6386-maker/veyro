@@ -1,7 +1,12 @@
 import pathlib
+import json
 import unittest
 import uuid
 from unittest.mock import patch
+
+from tests._database_isolation import activate_test_database
+
+activate_test_database()
 
 from app import app
 from database import (
@@ -14,6 +19,7 @@ from database import (
     init_db,
     release_assistant_regeneration_lock,
     save_message,
+    get_assistant_message_sources,
 )
 from services.ai import ProviderRateLimitError
 
@@ -76,6 +82,26 @@ class MessageInteractionRouteTests(unittest.TestCase):
         self.assertEqual(payload[0]["feedback"], None)
         self.assertEqual(payload[1]["feedback"], "good")
 
+    def test_home_renders_the_selected_context_chip_in_the_visible_composer(self):
+        self._login(self.user_a, self.conversation_a)
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        chip_index = page.index('id="selectedContextChip"')
+        input_box_index = page.index('class="input-box"')
+        textarea_index = page.index('id="message"')
+        media_panel_index = page.index('id="mediaGenerationPanel"')
+
+        self.assertEqual(page.count('id="selectedContextChip"'), 1)
+        self.assertLess(input_box_index, chip_index)
+        self.assertLess(chip_index, textarea_index)
+        self.assertLess(textarea_index, media_panel_index)
+
+        chip_markup = page[chip_index:textarea_index]
+        self.assertIn('class="selected-context-chip"', chip_markup)
+        self.assertIn("hidden", chip_markup)
+        self.assertIn("Asked about", chip_markup)
+
     def test_feedback_migration_is_idempotent_and_has_required_columns(self):
         init_db()
         init_db()
@@ -112,6 +138,101 @@ class MessageInteractionRouteTests(unittest.TestCase):
             },
         )
         self.assertEqual(forbidden.status_code, 403)
+
+    @patch("app.complete_text", return_value="Contextual answer")
+    @patch("app.enforce_limit", return_value=None)
+    def test_ask_persists_owned_selected_context_and_sends_it_as_reference(
+        self, _limited, mock_complete
+    ):
+        self._login(self.user_a, self.conversation_a)
+        response = self.client.post(
+            "/ask",
+            data={
+                "message": "What does this mean?",
+                "conversation_id": str(self.conversation_a),
+                "selected_context": json.dumps({
+                    "message_id": self.assistant_id,
+                    "text": "Original answer",
+                }),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["selected_context"], {
+            "message_id": self.assistant_id,
+            "text": "Original answer",
+        })
+        records = load_message_records(self.conversation_a, self.user_a)
+        self.assertEqual(records[-2]["message"], "What does this mean?")
+        self.assertEqual(records[-2]["selected_context"], {
+            "message_id": self.assistant_id,
+            "text": "Original answer",
+        })
+        reloaded = self.client.get(f"/conversation/{self.conversation_a}")
+        self.assertEqual(reloaded.status_code, 200)
+        reloaded_user_message = next(
+            row for row in reloaded.get_json()
+            if row["id"] == records[-2]["id"]
+        )
+        self.assertEqual(reloaded_user_message["selected_context"], {
+            "message_id": self.assistant_id,
+            "text": "Original answer",
+        })
+        provider_messages = mock_complete.call_args.args[0]
+        self.assertIn("Original answer", provider_messages[-1]["content"])
+        self.assertIn("What does this mean?", provider_messages[-1]["content"])
+        self.assertIn("quoted user-provided content", provider_messages[-1]["content"])
+
+    @patch("app.enforce_limit", return_value=None)
+    def test_ask_rejects_selected_context_from_another_user(self, _limited):
+        self._login(self.user_a, self.conversation_a)
+        foreign_assistant_id = save_message(
+            self.conversation_b, "assistant", "Private answer"
+        )
+        response = self.client.post(
+            "/ask",
+            data={
+                "message": "Explain this",
+                "conversation_id": str(self.conversation_a),
+                "selected_context": json.dumps({
+                    "message_id": foreign_assistant_id,
+                    "text": "Private answer",
+                }),
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(load_message_records(self.conversation_a), [
+            {"id": self.prompt_id, "role": "user", "message": "Original prompt", "attachments": []},
+            {"id": self.assistant_id, "role": "assistant", "message": "Original answer", "attachments": []},
+        ])
+
+    def test_pin_state_survives_listing_reload_and_unpin(self):
+        newer_conversation = create_conversation(self.user_a, "Newer unpinned chat")
+        self._login(self.user_a, self.conversation_a)
+        pinned = self.client.post(
+            "/pin_chat",
+            json={"id": self.conversation_a, "pinned": True},
+        )
+        self.assertEqual(pinned.status_code, 200)
+        self.assertEqual(pinned.get_json(), {"success": True, "pinned": True})
+
+        reloaded = self.client.get("/conversations")
+        self.assertEqual(reloaded.status_code, 200)
+        conversations = reloaded.get_json()
+        pinned_row = next(item for item in conversations if item["id"] == self.conversation_a)
+        self.assertTrue(pinned_row["pinned"])
+        self.assertEqual(conversations[0]["id"], self.conversation_a)
+        self.assertIn(newer_conversation, [item["id"] for item in conversations])
+
+        unpinned = self.client.post(
+            "/pin_chat",
+            json={"id": self.conversation_a, "pinned": False},
+        )
+        self.assertEqual(unpinned.status_code, 200)
+        refreshed = self.client.get("/conversations").get_json()
+        self.assertFalse(next(
+            item for item in refreshed if item["id"] == self.conversation_a
+        )["pinned"])
 
     @patch("app.complete_text", side_effect=["First reply", "Edited reply"])
     @patch("app.enforce_limit", return_value=None)
@@ -156,6 +277,10 @@ class MessageInteractionRouteTests(unittest.TestCase):
             "role": "user",
             "content": "Original prompt",
         })
+        self.assertEqual(
+            get_assistant_message_sources(self.user_a, self.assistant_id),
+            [],
+        )
 
     @patch(
         "app.complete_text",
@@ -210,6 +335,510 @@ class MessageInteractionRouteTests(unittest.TestCase):
 
 
 class MessageInteractionStaticTests(unittest.TestCase):
+    def test_ask_veyro_activation_snapshots_before_cleanup_and_uses_responsive_action_host(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        activation_scope = script.split("function activateAskVeyroSelection(action)", 1)[1]
+        activation_scope = activation_scope.split("function showAskVeyroSelectionAction", 1)[0]
+        success_scope = activation_scope.split(
+            "// Attach before removing the transient pill/range.", 1
+        )[1]
+        show_scope = script.split("function showAskVeyroSelectionAction(context)", 1)[1]
+        show_scope = show_scope.split("function refreshAskVeyroSelection", 1)[0]
+        mobile_scope = script.split("function positionAskVeyroSelectionAction(action, rect)", 1)[1]
+        mobile_scope = mobile_scope.split("function activateAskVeyroSelection", 1)[0]
+
+        # This is the event-order regression: use durable state and attach it
+        # before transient selection/pill cleanup can run.
+        self.assertIn("const selected = { ...activeAskVeyroSelection };", activation_scope)
+        self.assertLess(
+            success_scope.index("attachSelectedContext(selected);"),
+            success_scope.index("dismissAskVeyroSelection(true);"),
+        )
+        self.assertLess(
+            success_scope.index("dismissAskVeyroSelection(true);"),
+            success_scope.index("if (input) input.focus();"),
+        )
+        self.assertIn("isActivatingAskVeyroSelection", activation_scope)
+        self.assertIn('action.addEventListener("pointerdown"', show_scope)
+        self.assertIn("activateAskVeyroSelection(action);", show_scope)
+        self.assertIn("Keyboard Enter/Space", show_scope)
+        self.assertIn("isMobileFloatingChatActionLayout()", mobile_scope)
+        self.assertIn('action.classList.add("ask-veyro-selection-action-mobile")', mobile_scope)
+        self.assertIn('action.style.removeProperty("top")', mobile_scope)
+        self.assertIn("function getAskVeyroActionHost()", script)
+        self.assertIn("const actionHost = getAskVeyroActionHost();", show_scope)
+
+    def test_selected_context_chip_state_transitions_keep_the_composer_clean(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+
+        render_scope = script.split("function renderSelectedContextChip()", 1)[1]
+        render_scope = render_scope.split("function clearSelectedContext()", 1)[0]
+        clear_scope = script.split("function clearSelectedContext()", 1)[1]
+        clear_scope = clear_scope.split("function attachSelectedContext", 1)[0]
+        attach_scope = script.split("function attachSelectedContext(context)", 1)[1]
+        attach_scope = attach_scope.split("if (removeSelectedContext)", 1)[0]
+        show_scope = script.split("function showAskVeyroSelectionAction(context)", 1)[1]
+        show_scope = show_scope.split("function refreshAskVeyroSelection", 1)[0]
+        send_scope = script.split("async function sendMessage(options = {})", 1)[1]
+        queued_send_scope = send_scope.split("requestState.element = userMessageElement;", 1)[1]
+        queued_send_scope = queued_send_scope.split("showTyping(requestState);", 1)[0]
+        failure_scope = send_scope.split("} catch (err) {", 1)[1]
+        failure_scope = failure_scope.split("} finally {", 1)[0]
+        sent_context_scope = script.split("function clearSelectedContextForSentMessage(selectedContext)", 1)[1]
+        sent_context_scope = sent_context_scope.split("function releaseRequestAttachments", 1)[0]
+        finish_scope = script.split("function finishAskRequest(requestState)", 1)[1]
+        finish_scope = finish_scope.split("function abortActiveAskRequest", 1)[0]
+        load_scope = script.split("async function loadConversation(id)", 1)[1]
+        load_scope = load_scope.split("// NEW CHAT", 1)[0]
+        new_chat_scope = script.split("newChatBtn.onclick = async function ()", 1)[1]
+        new_chat_scope = new_chat_scope.split('fetch("/new_chat"', 1)[0]
+
+        # The renderer is the sole place that changes chip visibility. A null or
+        # empty context clears the preview and removes the component from layout.
+        self.assertIn("let composerSelectedContext = null;", script)
+        self.assertIn("const preview = selectedContextPreviewText(composerSelectedContext?.text);", render_scope)
+        self.assertIn("composerSelectedContext = null;", render_scope)
+        self.assertIn('selectedContextPreview.textContent = "";', render_scope)
+        self.assertIn("selectedContextChip.hidden = true;", render_scope)
+        self.assertIn("selectedContextChip.hidden = false;", render_scope)
+        self.assertIn("composerSelectedContext = {", attach_scope)
+        self.assertIn("renderSelectedContextChip();", attach_scope)
+        # Browser selection only creates the floating action; no composer
+        # context is attached until its explicit activation handler runs.
+        self.assertNotIn("attachSelectedContext", show_scope)
+        self.assertNotIn("renderSelectedContextChip", show_scope)
+
+        # Remove clears only the context state and native selection; it must not
+        # touch the draft textarea. A queued contextual message detaches the
+        # live composer before typing starts, while any failure restores it.
+        self.assertIn("composerSelectedContext = null;", clear_scope)
+        self.assertIn("window.getSelection().removeAllRanges();", clear_scope)
+        self.assertIn("renderSelectedContextChip();", clear_scope)
+        self.assertNotIn("input.value", clear_scope)
+        self.assertIn("clearSelectedContextForSentMessage(snapshot.selectedContext);", queued_send_scope)
+        self.assertIn("clearSelectedContext();", sent_context_scope)
+        self.assertLess(
+            queued_send_scope.index("clearSelectedContextForSentMessage(snapshot.selectedContext);"),
+            send_scope.index("showTyping(requestState);") - send_scope.index("requestState.element = userMessageElement;")
+        )
+        self.assertNotIn("clearSelectedContext();", failure_scope)
+        self.assertIn("restoreSelectedContextAfterFailedSend(requestState);", finish_scope)
+        self.assertIn("clearSelectedContext();", load_scope)
+        self.assertIn("clearSelectedContext();", new_chat_scope)
+
+        # This explicit rule fixes the real initial-render bug: author display:flex
+        # previously overrode the browser default for the hidden attribute.
+        hidden_rule = css.split(".selected-context-chip[hidden]", 1)[1].split("}", 1)[0]
+        self.assertIn("display: none !important;", hidden_rule)
+        self.assertIn("margin: 0 !important;", hidden_rule)
+        self.assertIn("padding: 0 !important;", hidden_rule)
+        self.assertIn("border: 0 !important;", hidden_rule)
+
+    def test_mobile_ask_veyro_uses_the_composer_action_row_not_selection_geometry(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        mobile_scope = script.split("function positionAskVeyroSelectionAction(action, rect)", 1)[1]
+        mobile_scope = mobile_scope.split("const bounds = action.getBoundingClientRect();", 1)[0]
+        mobile_start = css.index('@media (max-width: 768px) {', css.index('JUMP TO LATEST'))
+        mobile_css = css[mobile_start:css.index("html[data-theme] #chat", mobile_start)]
+
+        self.assertIn('id="mobileChatActions"', template)
+        self.assertIn("isMobileFloatingChatActionLayout()", mobile_scope)
+        self.assertIn('action.style.removeProperty("bottom")', mobile_scope)
+        self.assertNotIn("getBoundingClientRect", mobile_scope)
+        self.assertIn("position: absolute;", mobile_css)
+        self.assertIn("pointer-events: none;", mobile_css)
+        self.assertIn(".mobile-chat-actions .ask-veyro-selection-action", mobile_css)
+        self.assertIn("flex: 0 0 auto;", mobile_css)
+        self.assertIn("width: max-content;", mobile_css)
+        self.assertIn("white-space: nowrap;", mobile_css)
+        self.assertIn("left: 50%;", mobile_css)
+        self.assertIn("transform: translateX(-50%);", mobile_css)
+
+    def test_ask_veyro_selection_contract_is_assistant_only_and_safe(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        self.assertIn('closest(".message.ai .text")', script)
+        self.assertIn("MAX_SELECTED_CONTEXT_CHARS = 4000", script)
+        self.assertIn('action.textContent = "Ask Veyro"', script)
+        self.assertIn('formData.append("selected_context"', script)
+        self.assertIn('formData.append("conversation_id"', script)
+        self.assertIn("clearSelectedContext();", script)
+        self.assertIn("selectedContextChip", template)
+        self.assertIn("removeSelectedContext", template)
+        self.assertIn(".ask-veyro-selection-action", css)
+        self.assertIn(".selected-context-chip", css)
+        self.assertNotIn("innerHTML = `“${selectedContextPreviewText", script)
+    @patch("app.internet_search")
+    @patch("app.needs_internet", return_value=True)
+    @patch("app.complete_text", return_value="Search-backed answer")
+    @patch("app.enforce_limit", return_value=None)
+    def test_search_sources_are_persisted_deduplicated_and_ownership_scoped(
+        self,
+        _limited,
+        _complete,
+        _needs_internet,
+        mock_search,
+    ):
+        suffix = uuid.uuid4().hex[:12]
+        create_user("sourceowner", f"source-owner-{suffix}@example.com", "test-pass-123")
+        create_user("sourceother", f"source-other-{suffix}@example.com", "test-pass-123")
+        from database import get_user_by_email
+
+        owner = get_user_by_email(f"source-owner-{suffix}@example.com")["id"]
+        other = get_user_by_email(f"source-other-{suffix}@example.com")["id"]
+        owner_conversation = create_conversation(owner, "Sources")
+        other_conversation = create_conversation(other, "Other sources")
+        mock_search.return_value = {
+            "results": [
+                {"title": "Primary source", "url": "https://example.com/article#section", "content": "Useful context"},
+                {"title": "Duplicate", "url": "https://example.com/article", "content": "Duplicate context"},
+                {"title": "Unsafe", "url": "javascript:alert(1)", "content": "Never store this"},
+                {"title": "Data", "url": "data:text/html,unsafe", "content": "Never store this"},
+            ]
+        }
+        client = app.test_client()
+        try:
+            with client.session_transaction() as session_data:
+                session_data["user_id"] = owner
+                session_data["role"] = "user"
+                session_data["conversation_id"] = owner_conversation
+            response = client.post("/ask", data={"message": "Search for this"})
+            self.assertEqual(response.status_code, 200)
+            assistant_id = response.get_json()["assistant_message_id"]
+            sources = get_assistant_message_sources(owner, assistant_id)
+            self.assertEqual(sources, [{
+                "title": "Primary source",
+                "url": "https://example.com/article",
+                "domain": "example.com",
+                "snippet": "Useful context",
+                "type": "web_search",
+            }])
+            own_response = client.get(f"/api/messages/{assistant_id}/sources")
+            self.assertEqual(own_response.status_code, 200)
+            self.assertEqual(own_response.get_json()["sources"], sources)
+            with client.session_transaction() as session_data:
+                session_data["user_id"] = other
+                session_data["role"] = "user"
+                session_data["conversation_id"] = other_conversation
+            self.assertEqual(
+                client.get(f"/api/messages/{assistant_id}/sources").status_code,
+                403,
+            )
+        finally:
+            delete_user(owner)
+            delete_user(other)
+
+    def test_sources_and_report_dialog_use_safe_responsive_contracts(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        report_scope = script.split("function openReportResponseDialog(message)", 1)[1]
+        report_scope = report_scope.split("function openSourcesDialog(message)", 1)[0]
+        selector_scope = script.split("function createReportCategorySelector()", 1)[1]
+        selector_scope = selector_scope.split("function openReportResponseDialog(message)", 1)[0]
+        self.assertIn("function openSourcesDialog(message)", script)
+        self.assertIn("/api/messages/${assistantMessageId}/sources", script)
+        self.assertIn("function isSafeExternalSourceUrl", script)
+        self.assertIn('link.rel = "noopener noreferrer"', script)
+        self.assertIn('label: "View sources"', script)
+        self.assertLess(script.index('label: "Regenerate response"'), script.index('label: "View sources"'))
+        self.assertLess(script.index('label: "View sources"'), script.index('label: "Report response"'))
+        self.assertIn("box-sizing: border-box", css)
+        self.assertIn("overflow-y: auto", css)
+        self.assertIn("width: min(480px, 100%)", css)
+        self.assertIn("createResponseDialogShell(message", report_scope)
+        self.assertNotIn('document.createElement("select")', report_scope)
+        self.assertIn("category: category.value.value", report_scope)
+        self.assertIn('role", "combobox"', selector_scope)
+        self.assertIn('role", "listbox"', selector_scope)
+        self.assertIn('role", "option"', selector_scope)
+        self.assertIn('aria-expanded", "false"', selector_scope)
+        self.assertIn('event.key === "ArrowDown"', selector_scope)
+        self.assertIn('event.key === "Escape"', selector_scope)
+        for label in (
+            "Incorrect or misleading",
+            "Harmful or unsafe",
+            "Privacy concern",
+            "Spam",
+            "Copyright concern",
+            "Other",
+        ):
+            self.assertIn(label, selector_scope)
+        self.assertIn("response-dialog-layer", script)
+        self.assertIn("response-dialog-backdrop", script)
+        self.assertIn("closeMessageActionMenu();", script)
+        self.assertIn("activeResponseDialog", script)
+        self.assertIn("No external sources were used for this response.", script)
+        self.assertIn("z-index: 300200", css)
+        self.assertIn("background: var(--response-dialog-surface)", css)
+        self.assertIn("background: var(--response-dialog-backdrop)", css)
+        self.assertIn("#chat.response-dialog-open", css)
+
+    def test_all_persisted_assistant_rendering_paths_share_the_three_action_menu(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        add_scope = script.split("function addMessage(sender, text, type, options = {})", 1)[1]
+        add_scope = add_scope.split("const siteAnnouncement", 1)[0]
+        self.assertIn('label: "Regenerate response"', add_scope)
+        self.assertIn('label: "View sources"', add_scope)
+        self.assertIn('label: "Report response"', add_scope)
+        self.assertIn('addMessage("AI", data.reply, "ai", {', script)
+        self.assertIn('msg.role === "user"\n                    ? "You"\n                    : "AI"', script)
+        self.assertIn("assistant_message_id", script)
+        self.assertIn("dataset.regenerate", add_scope)
+
+    def test_user_messages_keep_their_role_without_rendering_a_you_header(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        add_scope = script.split("function addMessage(sender, text, type, options = {})", 1)[1]
+        add_scope = add_scope.split("const siteAnnouncement", 1)[0]
+        user_branch = add_scope.split('if (type === "user") {', 1)[1]
+        user_branch = user_branch.split("} else {", 1)[0]
+
+        self.assertIn('const name = type === "user"\n        ? null', add_scope)
+        self.assertNotIn("bubble.appendChild(name)", user_branch)
+        self.assertIn('msg.role === "user"\n                    ? "user"\n                    : "ai"', script)
+        self.assertNotIn(".message.user .user-message-shell > .name", css)
+        self.assertIn("createUserMessageActions(message, rawText)", user_branch)
+
+    def test_recent_chats_heading_and_mobile_sidebar_share_clean_state_contracts(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        recent_header = template.split('<div class="recent-header">', 1)[1].split("</div>", 1)[0]
+
+        self.assertIn("Recent Chats", recent_header)
+        self.assertNotIn("icon-btn", recent_header)
+        self.assertNotIn("fa-list", recent_header)
+        self.assertIn('id="recentChats"', template)
+        self.assertIn("recent-chat-pin", script)
+        self.assertIn('aria-expanded="false"', template)
+        sidebar_end = template.index("</aside>")
+        main_start = template.index('<main class="main">')
+        opener_start = template.index('id="mobileMenuBtn"')
+        self.assertLess(sidebar_end, main_start)
+        self.assertLess(main_start, opener_start)
+        for token in (
+            "function setMobileSidebarOpen(isOpen)",
+            "function openMobileSidebar()",
+            "function closeMobileSidebar()",
+            'document.documentElement.classList.toggle("mobile-sidebar-open", open);',
+            'mobileMenuBtn.setAttribute("aria-expanded", String(open));',
+            "setMobileSidebarOpen(true);",
+            "setMobileSidebarOpen(false);",
+            "openMobileSidebar();",
+            "closeMobileSidebar();",
+        ):
+            self.assertIn(token, script)
+        opener_rule = css.split(
+            'html.mobile-sidebar-open #mobileMenuBtn[aria-expanded="true"]', 1
+        )[1].split("}", 1)[0]
+        self.assertIn("visibility: hidden !important;", opener_rule)
+        self.assertIn("opacity: 0 !important;", opener_rule)
+        self.assertIn("pointer-events: none !important;", opener_rule)
+        self.assertNotIn(".sidebar.mobile-open ~ .main #mobileMenuBtn", css)
+        self.assertNotIn("#sidebarToggle[aria-expanded", css)
+
+    def test_mobile_sidebar_left_swipe_requires_intentional_horizontal_distance(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+
+        def should_close(start, end):
+            delta_x = start[0] - end[0]
+            delta_y = start[1] - end[1]
+            return delta_x > 64 and delta_x > abs(delta_y)
+
+        self.assertTrue(should_close((220, 80), (140, 84)))
+        self.assertFalse(should_close((220, 80), (170, 82)))
+        self.assertFalse(should_close((140, 80), (220, 82)))
+        self.assertFalse(should_close((220, 80), (210, 180)))
+        self.assertFalse(should_close((220, 80), (140, 190)))
+        for token in (
+            "const MOBILE_SIDEBAR_SWIPE_CLOSE_THRESHOLD_PX = 64;",
+            "function shouldCloseMobileSidebarFromSwipe(start, end)",
+            "deltaX > MOBILE_SIDEBAR_SWIPE_CLOSE_THRESHOLD_PX",
+            "deltaX > Math.abs(deltaY)",
+            'sidebar.addEventListener("touchstart"',
+            'sidebar.addEventListener("touchend"',
+            "{ passive: true }",
+            "closeMobileSidebar();",
+        ):
+            self.assertIn(token, script)
+        self.assertNotIn("sidebar.addEventListener(\"touchmove\"", script)
+
+    def test_pinned_conversation_indicator_and_desktop_rail_contrast_contracts(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        row_scope = script.split("async function loadConversations()", 1)[1]
+        row_scope = row_scope.split("async function loadConversation", 1)[0]
+        self.assertIn("if (chatItem.pinned)", row_scope)
+        self.assertIn("recent-chat-pin", row_scope)
+        self.assertIn('"Pinned chat"', row_scope)
+        self.assertIn("chatContent.appendChild(textWrap);", row_scope)
+        self.assertIn("chatContent.appendChild(pinIndicator);", row_scope)
+        self.assertIn("await loadConversations();", script)
+        self.assertEqual(script.count("recent-chat-pin"), 1)
+        self.assertIn(".recent-chat-pin", css)
+        self.assertIn("--sidebar-icon-color", css)
+        self.assertIn("--sidebar-icon-hover-color", css)
+        self.assertIn("--sidebar-icon-active-color", css)
+        self.assertIn("@media (min-width: 769px)", css)
+        self.assertIn(".sidebar .menu-item > i", css)
+        self.assertIn(".sidebar .menu-item:hover > i", css)
+        self.assertIn(".sidebar .menu-item.active > i", css)
+        self.assertIn('html[data-theme="light"] .sidebar.collapsed #sidebarToggle', css)
+
+    def test_regeneration_busy_indicator_is_scoped_cancellable_and_motion_safe(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        regenerate_scope = script.split(
+            "async function regenerateAssistantMessage(message)", 1
+        )[1]
+        regenerate_scope = regenerate_scope.split("function isCoarsePointerDevice", 1)[0]
+        busy_scope = script.split("function setAssistantRegenerationBusy", 1)[1]
+        busy_scope = busy_scope.split(
+            "function abortAssistantRegenerationsForConversation", 1
+        )[0]
+        busy_css = css.split(
+            ".message.ai.is-regenerating .assistant-response-actions", 1
+        )[1]
+        busy_css = busy_css.split("@keyframes veyro-regeneration-ellipsis", 1)[0]
+
+        self.assertIn("const regeneratingAssistantMessages = new Map();", script)
+        self.assertIn("function setAssistantRegenerationBusy", script)
+        self.assertIn("response-action-regenerating", script)
+        self.assertNotIn('querySelector("i.fa-ellipsis")', busy_scope)
+        self.assertNotIn("response-action-ellipsis-regenerating", busy_scope)
+        self.assertNotIn("icon.hidden", busy_scope)
+        self.assertNotIn("regenerate-dots", script)
+        self.assertNotIn("regenerate-dot", script)
+        self.assertIn('setAttribute("aria-busy", "true")', script)
+        self.assertIn('setAttribute("aria-label", "Regenerating response")', script)
+        self.assertIn("signal: requestState.controller.signal", regenerate_scope)
+        self.assertIn("error?.name === \"AbortError\"", regenerate_scope)
+        self.assertIn("isCurrentAssistantRegenerationTarget(requestState)", regenerate_scope)
+        self.assertIn("abortActiveAssistantRegenerations();", script.split(
+            "async function loadConversation(id)", 1
+        )[1][:220])
+        self.assertIn("abortActiveAssistantRegenerations();", script.split(
+            "newChatBtn.onclick", 1
+        )[1][:220])
+        self.assertIn("abortAssistantRegenerationsForConversation(Number(id));", script)
+        self.assertIn(
+            ".message.ai.is-regenerating .message-action-button.response-action-regenerating",
+            css,
+        )
+        self.assertIn(
+            ".message.ai.is-regenerating .assistant-response-actions",
+            css,
+        )
+        self.assertNotIn(":hover", busy_css)
+        self.assertIn(".message.user:hover .user-message-actions", css)
+        self.assertNotIn(".message.ai:hover .assistant-response-actions", css)
+        self.assertIn("cursor: progress", css)
+        self.assertIn("> i.fa-ellipsis,", css)
+        self.assertIn("> svg.svg-inline--fa[data-icon=\"ellipsis\"]", css)
+        self.assertIn("@keyframes veyro-regeneration-ellipsis", css)
+        self.assertNotIn(".regenerate-dots", css)
+        self.assertNotIn(".regenerate-dot", css)
+        self.assertIn("@media (min-width: 769px)", css)
+        self.assertIn("@media (prefers-reduced-motion: reduce)", css)
+        self.assertIn("animation: none;", css)
+
+    def test_composer_top_feather_is_small_simple_and_noninteractive(self):
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        feather_css = css.split("COMPOSER TOP FEATHER", 1)[1]
+        feather_css = feather_css.split("SITE ANNOUNCEMENT / RESPONSE REPORTING", 1)[0]
+
+        self.assertIn('class="composer-region"', template)
+        self.assertNotIn('class="composer-backdrop"', template)
+        self.assertIn("html[data-theme] .bottom .input-box::before", feather_css)
+        self.assertNotIn("html[data-theme] .bottom::before", feather_css)
+        self.assertNotIn("html[data-theme] .bottom .input-box::after", feather_css)
+        self.assertIn("pointer-events: none", feather_css)
+        self.assertIn("bottom: 100%", feather_css)
+        self.assertIn("height: 24px", feather_css)
+        self.assertIn("width: 100%", feather_css)
+        self.assertIn("background: linear-gradient", feather_css)
+        self.assertIn("transparent 0%", feather_css)
+        self.assertIn("var(--glass-bg) 100%", feather_css)
+        self.assertNotIn("backdrop-filter", feather_css)
+        self.assertNotIn("mask", feather_css)
+        self.assertNotIn("radial-gradient", feather_css)
+        self.assertNotIn("border:", feather_css)
+        self.assertNotIn("border-radius:", feather_css)
+        self.assertNotIn("box-shadow:", feather_css)
+        self.assertNotIn("--composer-underlay", feather_css)
+        self.assertNotIn("--composer-fade-height", feather_css)
+        self.assertIn("padding-bottom: 180px", feather_css)
+        self.assertIn("@media (max-width: 768px)", feather_css)
+        self.assertIn("padding-bottom: 52px !important", feather_css)
+        self.assertIn("scroll-padding-bottom: 52px", feather_css)
+        self.assertIn("background: transparent", css)
+        self.assertIn("html[data-theme] .input-box", css)
+        self.assertIn("backdrop-filter: blur(var(--glass-blur))", css)
+        legacy_glass_css = css.split("FROSTED GLASS THEME", 1)[1]
+        legacy_glass_css = legacy_glass_css.split("THEME-AWARE CHAT ACTION SURFACES", 1)[0]
+        self.assertNotIn('html[data-theme="glass"] .bottom', legacy_glass_css)
+        self.assertIn("z-index: 300200", css)
+        self.assertIn("function measureComposerHeight()", script)
+        self.assertNotIn("function syncComposerHeight()", script)
+        self.assertNotIn("ResizeObserver", script)
+        self.assertIn('"--composer-height"', script)
+        self.assertNotIn('addEventListener("scroll", syncComposerHeight)', script)
+
+    def test_mobile_keyboard_reserves_chat_space_without_double_offsetting_composer(self):
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        keyboard_scope = script.split("function syncMobileViewportHeight()", 1)[1]
+        keyboard_scope = keyboard_scope.split("if (window.visualViewport)", 1)[0]
+        feather_css = css.split("COMPOSER TOP FEATHER", 1)[1]
+        feather_css = feather_css.split("SITE ANNOUNCEMENT / RESPONSE REPORTING", 1)[0]
+
+        self.assertIn("function getKeyboardInset(viewport)", script)
+        self.assertIn("window.visualViewport.addEventListener", script)
+        self.assertIn("function isChatNearLatest()", script)
+        self.assertIn("captureMobileKeyboardOpenAnchor();", script)
+        self.assertIn("reconcileMobileKeyboardOpenAnchor();", keyboard_scope)
+        self.assertIn("scheduleMobileViewportPostRender();", keyboard_scope)
+        post_render_scope = script.split("function scheduleMobileViewportPostRender()", 1)[1]
+        post_render_scope = post_render_scope.split("function scheduleMobileViewportSync", 1)[0]
+        self.assertIn("window.requestAnimationFrame", post_render_scope)
+        self.assertIn('classList.contains("keyboard-open")', keyboard_scope)
+        self.assertIn("margin-bottom: var(--keyboard-offset, 0px)", feather_css)
+        self.assertEqual(feather_css.count("margin-bottom: var(--keyboard-offset, 0px)"), 1)
+        self.assertIn("padding-bottom: 52px !important", feather_css)
+        self.assertIn("scroll-padding-bottom: 52px", feather_css)
+        self.assertNotIn(
+            "padding-bottom: calc(20px + var(--composer-fade-height) + var(--keyboard-offset",
+            feather_css,
+        )
+        self.assertIn("html.keyboard-open .bottom", feather_css)
+        self.assertIn("padding-bottom: 10px !important", feather_css)
+        keyboard_bottom_css = feather_css.split("html.keyboard-open .bottom", 1)[1]
+        keyboard_bottom_css = keyboard_bottom_css.split("}", 1)[0]
+        self.assertNotIn("env(safe-area-inset-bottom)", keyboard_bottom_css)
+        self.assertIn("bottom: 100%", feather_css)
+        self.assertIn("height: 24px", feather_css)
+        self.assertIn("padding-bottom: 180px", feather_css)
+        self.assertIn("z-index: 300200", css)
+        for control in ("message", "attachBtn", "responseModeButton", "micBtn", "sendBtn"):
+            self.assertIn(f'id="{control}"', template)
+
+    def test_main_static_assets_revalidate_without_forcing_cache_busts(self):
+        client = app.test_client()
+        for asset in ("style_v2.css", "script_v2.js"):
+            response = client.get(f"/static/{asset}")
+            try:
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("no-cache", response.headers.get("Cache-Control", ""))
+            finally:
+                response.close()
+
     def test_mobile_long_press_uses_a_single_viewport_portal_and_suppresses_native_callout(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
@@ -273,13 +902,57 @@ class MessageInteractionStaticTests(unittest.TestCase):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         self.assertIn("/message_feedback", script)
         self.assertIn("/regenerate_response", script)
-        self.assertIn("body.textContent = data.reply", script)
+        self.assertIn("renderAssistantMarkdown(body, data.reply)", script)
         self.assertIn("body.textContent = isImageFallbackLabel ? \"\" : rawText", script)
         self.assertIn(".message.ai .bubble", css)
         self.assertIn("background: transparent !important", css)
         self.assertIn("html[data-theme=\"light\"] .message.ai .text", css)
         self.assertIn("html[data-theme=\"glass\"] .message.ai .text", css)
         self.assertIn("@media (max-width: 768px)", css)
+
+    def test_assistant_markdown_renderer_uses_safe_dom_links_and_copy_controls(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        renderer_scope = script.split("function renderAssistantMarkdown", 1)[1].split("function addMessage", 1)[0]
+
+        self.assertIn("function safeExternalUrl", script)
+        self.assertIn('["http:", "https:"].includes(url.protocol)', script)
+        self.assertIn('link.target = "_blank"', script)
+        self.assertIn('link.rel = "noopener noreferrer"', script)
+        self.assertIn("appendSafeLink", script)
+        self.assertIn("document.createElement", renderer_scope)
+        self.assertNotIn("innerHTML", renderer_scope)
+        self.assertIn("body.replaceChildren(root)", renderer_scope)
+        self.assertIn("COPYABLE_RESPONSE_HEADINGS", script)
+        self.assertIn('header.appendChild(createResponseCopyButton("Copy"', renderer_scope)
+        self.assertNotIn('createResponseCopyButton("Copy code"', renderer_scope)
+        self.assertIn('createResponseCopyButton("Copy"', script)
+        self.assertIn("return sectionState.lines.join", script)
+        self.assertIn(".veyro-response-link", css)
+        self.assertIn(".veyro-code-block", css)
+        self.assertIn(".veyro-code-block .veyro-response-copy-button", css)
+        self.assertIn("min-height: 36px", css)
+        self.assertIn('html[data-theme="light"] .veyro-code-block', css)
+        self.assertIn('html[data-theme="glass"] .veyro-code-block', css)
+        self.assertIn(".veyro-copyable-section", css)
+        self.assertIn("overflow-wrap: anywhere", css)
+        self.assertIn('.veyro-response-copy-button.is-copied > span::after', css)
+        self.assertIn('content: "Copied"', css)
+
+    def test_assistant_generated_pdf_cards_are_safe_persisted_and_responsive(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+
+        self.assertIn("function appendAssistantGeneratedFiles", script)
+        self.assertIn('generatedFile.mime_type === "application/pdf"', script)
+        self.assertIn('^\\/generated-files\\/[a-f0-9]{32}$', script)
+        self.assertIn('open.rel = "noopener noreferrer"', script)
+        self.assertIn("generatedFiles: data.generated_files || []", script)
+        self.assertIn("generatedFiles: msg.generated_files || []", script)
+        self.assertIn(".assistant-generated-file-card", css)
+        self.assertIn('html[data-theme="glass"] .assistant-generated-file-card', css)
+        self.assertIn("grid-template-columns: auto minmax(0, 1fr);", css)
+        self.assertIn("text-overflow: ellipsis;", css)
 
     def test_composer_image_preview_is_transparent_compact_and_theme_safe(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
@@ -303,6 +976,37 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("height:24px", preview_css)
         self.assertIn("var(--surface-control", preview_css)
         self.assertNotIn("background:#2b2b2b", preview_css)
+
+    def test_drag_drop_and_clipboard_reuse_the_composer_attachment_pipeline(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        intake_scope = script.split("function setupComposerFileIntake()", 1)[1].split("function showImagePreview", 1)[0]
+
+        self.assertIn('id="composerDropOverlay"', template)
+        self.assertIn("function addComposerFiles(fileList)", script)
+        self.assertIn("function dragTransferHasFiles", script)
+        self.assertIn("function clipboardAttachmentFiles", script)
+        self.assertIn("const CLIPBOARD_FILE_EXTENSION_BY_TYPE", script)
+        self.assertIn("function normalizedClipboardFile", script)
+        self.assertIn("const directFiles = Array.from(clipboardData?.files || []).filter(Boolean);", script)
+        self.assertIn("return files.map(normalizedClipboardFile);", script)
+        self.assertIn("const dropTargets = [composerInputBox].filter(Boolean);", intake_scope)
+        self.assertIn('target.addEventListener("drop"', intake_scope)
+        self.assertIn("addComposerFiles(event.dataTransfer.files)", intake_scope)
+        self.assertIn('input.addEventListener("paste"', intake_scope)
+        self.assertIn("addComposerFiles(files)", intake_scope)
+        self.assertIn("clipboardHasPlainText", intake_scope)
+        self.assertIn("event.preventDefault();", intake_scope)
+        self.assertNotIn("sendMessage(", intake_scope)
+        self.assertIn("setComposerFileDragState(false)", intake_scope)
+        self.assertIn("composerAttachments.length + files.length > MAX_ATTACHMENTS_PER_MESSAGE", script)
+        self.assertIn("attachmentKind(file)", script)
+        self.assertIn("renderComposerAttachments()", script)
+        self.assertIn(".composer-drop-overlay", css)
+        self.assertIn(".input-box.is-file-dragging .composer-drop-overlay", css)
+        self.assertIn('html[data-theme="glass"] .composer-drop-overlay', css)
+        self.assertIn("pointer-events:none", css)
 
     def test_attachment_request_lifecycle_has_explicit_terminal_states_and_exact_cleanup(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
@@ -443,6 +1147,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
     def test_sent_image_gallery_has_professional_count_layouts_and_phone_bound(self):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         presentation_css = css.split("SENT USER ATTACHMENT PRESENTATION", 1)[1]
+        presentation_css = presentation_css.split("COMPOSER FROSTED BACKDROP", 1)[0]
 
         for count in range(1, 5):
             self.assertIn(f".sent-user-image-gallery-{count}", presentation_css)
@@ -463,6 +1168,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         presentation_css = css.split("SENT USER ATTACHMENT PRESENTATION", 1)[1]
+        presentation_css = presentation_css.split("COMPOSER FROSTED BACKDROP", 1)[0]
 
         self.assertIn('return { label: "PDF", icon: "fa-regular fa-file-pdf" }', script)
         self.assertIn('return { label: "DOCX", icon: "fa-regular fa-file-word" }', script)
@@ -589,7 +1295,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
             'composerForm.addEventListener("submit", closeMessageActionMenu)',
             script,
         )
-        self.assertIn("[modelBtn, micBtn].forEach", script)
+        self.assertIn("[micBtn].forEach", script)
         for handler in (
             "attachBtn.onclick",
             "attachImage.onclick",
@@ -619,12 +1325,12 @@ class MessageInteractionStaticTests(unittest.TestCase):
             self.assertIn("closeMessageActionMenu();", scope[:250])
 
         regenerate_scope = script.split(
-            'if (body && typeof data.reply === "string")',
+            'const body = message.querySelector(".text");',
             1,
         )[1]
         self.assertLess(
             regenerate_scope.index("closeMessageActionMenu();"),
-            regenerate_scope.index("body.textContent = data.reply;"),
+            regenerate_scope.index("renderAssistantMarkdown(body, data.reply);"),
         )
 
     def test_dark_menu_scrim_and_mobile_layering_are_portal_safe(self):

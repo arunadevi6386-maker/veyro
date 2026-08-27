@@ -1,7 +1,11 @@
 import os
 import sqlite3
 import time
+import json
+import uuid
+from urllib.parse import urlsplit, urlunsplit
 from werkzeug.security import generate_password_hash, check_password_hash
+from services.subscription_catalog import PLAN_CODES, get_plan, get_plan_limits, get_feature_limit, is_numeric_limit
 
 DATABASE = os.getenv("DATABASE_PATH", "chat_history.db").strip() or "chat_history.db"
 # Bounded wait for volume + Gunicorn writers. Stays under the 30s worker timeout.
@@ -187,6 +191,195 @@ def _migrate_message_attachments(cursor, conn):
     conn.commit()
 
 
+DISPLAY_NAME_MAX_LENGTH = 80
+HISTORY_PAGE_SIZE_DEFAULT = 40
+HISTORY_PAGE_SIZE_MAX = 50
+BULK_CONVERSATION_DELETE_MAX = 100
+
+
+def _migrate_users_display_name(cursor, conn):
+    """Add the optional, user-owned profile name without touching old accounts."""
+    if _table_has_column(cursor, "users", "display_name"):
+        return
+
+    cursor.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
+    conn.commit()
+
+
+def _migrate_conversation_history_index(cursor, conn):
+    """Keep owner-scoped history paging bounded as an account grows."""
+    cursor.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_conversations_user_id_id_desc
+        ON conversations(user_id, id DESC)
+        """
+    )
+    conn.commit()
+
+
+def _migrate_assistant_message_sources(cursor, conn):
+    """Persist safe, normalized web-search source metadata per assistant row."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS assistant_message_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            assistant_message_id INTEGER NOT NULL,
+            position INTEGER NOT NULL CHECK (position >= 0),
+            title TEXT NOT NULL,
+            url TEXT NOT NULL,
+            domain TEXT NOT NULL,
+            snippet TEXT NOT NULL DEFAULT '',
+            source_type TEXT NOT NULL DEFAULT 'web_search',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(assistant_message_id, position),
+            FOREIGN KEY (assistant_message_id) REFERENCES chats(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_assistant_message_sources_message_position
+        ON assistant_message_sources(assistant_message_id, position)
+    """)
+    conn.commit()
+
+
+def _migrate_assistant_generated_files(cursor, conn):
+    """Persist only safe metadata for assistant-created downloadable files."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS assistant_generated_files (
+            file_id TEXT PRIMARY KEY,
+            assistant_message_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            display_name TEXT NOT NULL,
+            mime_type TEXT NOT NULL CHECK (mime_type = 'application/pdf'),
+            storage_key TEXT NOT NULL UNIQUE,
+            byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (assistant_message_id) REFERENCES chats(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_assistant_generated_files_message
+        ON assistant_generated_files(assistant_message_id)
+    """)
+    conn.commit()
+
+
+def _migrate_selected_message_contexts(cursor, conn):
+    """Persist one user-selected assistant excerpt per user message."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS selected_message_contexts (
+            user_message_id INTEGER PRIMARY KEY,
+            source_assistant_message_id INTEGER NOT NULL,
+            selected_text TEXT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_message_id) REFERENCES chats(id) ON DELETE CASCADE,
+            FOREIGN KEY (source_assistant_message_id) REFERENCES chats(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_selected_message_contexts_source
+        ON selected_message_contexts(source_assistant_message_id)
+    """)
+    conn.commit()
+
+
+def _migrate_user_preferences(cursor, conn):
+    """Create one safe, server-owned preference row for every user on demand."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            user_id INTEGER PRIMARY KEY,
+            send_with_enter INTEGER NOT NULL DEFAULT 1
+                CHECK (send_with_enter IN (0, 1)),
+            confirm_chat_delete INTEGER NOT NULL DEFAULT 1
+                CHECK (confirm_chat_delete IN (0, 1)),
+            auto_scroll_latest INTEGER NOT NULL DEFAULT 1
+                CHECK (auto_scroll_latest IN (0, 1)),
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+    conn.commit()
+
+
+def _migrate_user_subscriptions(cursor, conn):
+    """Create one payment-neutral current subscription state per user."""
+    plan_codes = ", ".join(repr(code) for code in PLAN_CODES)
+    cursor.execute(f"""
+        CREATE TABLE IF NOT EXISTS user_subscriptions (
+            user_id INTEGER PRIMARY KEY,
+            plan_code TEXT NOT NULL DEFAULT 'free'
+                CHECK (plan_code IN ({plan_codes})),
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active')),
+            payment_verified INTEGER NOT NULL DEFAULT 0
+                CHECK (payment_verified IN (0, 1)),
+            selection_source TEXT NOT NULL DEFAULT 'default'
+                CHECK (selection_source IN ('default', 'manual_test')),
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_user_subscriptions_plan_code
+        ON user_subscriptions(plan_code)
+    """)
+    conn.commit()
+
+
+def _migrate_media_generation(cursor, conn):
+    """Create durable, metadata-only media job records; never store media bytes."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS media_generation_jobs (
+            job_id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            conversation_id INTEGER,
+            generation_type TEXT NOT NULL CHECK (generation_type IN ('image', 'video', 'video_with_voice', 'voice')),
+            request_config_json TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            model_id TEXT,
+            execution_mode TEXT NOT NULL,
+            provider_job_id TEXT,
+            status TEXT NOT NULL CHECK (status IN ('queued', 'submitted', 'processing', 'completed', 'failed', 'cancelled')),
+            progress INTEGER CHECK (progress IS NULL OR (progress >= 0 AND progress <= 100)),
+            error_code TEXT,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            completed_at TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE SET NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_media_generation_jobs_user_created
+        ON media_generation_jobs(user_id, created_at DESC)
+    """)
+    if not _table_has_column(cursor, "media_generation_jobs", "model_id"):
+        cursor.execute("ALTER TABLE media_generation_jobs ADD COLUMN model_id TEXT")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS media_artifacts (
+            artifact_id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            job_id TEXT NOT NULL,
+            artifact_type TEXT NOT NULL CHECK (artifact_type IN ('image', 'video', 'audio')),
+            mime_type TEXT NOT NULL,
+            storage_key TEXT NOT NULL,
+            byte_size INTEGER CHECK (byte_size IS NULL OR byte_size >= 0),
+            width INTEGER CHECK (width IS NULL OR width > 0),
+            height INTEGER CHECK (height IS NULL OR height > 0),
+            duration_seconds REAL CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (job_id) REFERENCES media_generation_jobs(job_id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_media_artifacts_job_id
+        ON media_artifacts(job_id)
+    """)
+    conn.commit()
+
+
 def init_db():
     print("INIT DB CALLED")
     ensure_database_directory()
@@ -216,6 +409,8 @@ def init_db():
 
             password TEXT NOT NULL,
 
+            display_name TEXT,
+
             role TEXT DEFAULT 'user',
 
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -237,9 +432,17 @@ def init_db():
     _migrate_conversations_user_id(cursor, conn)
     _migrate_users_google_sub(cursor, conn)
     _migrate_users_consent(cursor, conn)
+    _migrate_users_display_name(cursor, conn)
+    _migrate_conversation_history_index(cursor, conn)
     _migrate_conversations_pin_tag(cursor, conn)
     _migrate_assistant_message_feedback(cursor, conn)
     _migrate_message_attachments(cursor, conn)
+    _migrate_assistant_message_sources(cursor, conn)
+    _migrate_assistant_generated_files(cursor, conn)
+    _migrate_selected_message_contexts(cursor, conn)
+    _migrate_user_preferences(cursor, conn)
+    _migrate_user_subscriptions(cursor, conn)
+    _migrate_media_generation(cursor, conn)
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rate_limits (
@@ -257,6 +460,136 @@ def init_db():
     # single idempotent migration entry point used by tests and deployments.
     from services.admin_repository import migrate_admin_schema
     migrate_admin_schema()
+
+
+# ==========================================================
+# MEDIA GENERATION JOBS
+# ==========================================================
+
+def _media_job_row(row):
+    if row is None:
+        return None
+    result = dict(row)
+    try:
+        result["request"] = json.loads(result.pop("request_config_json"))
+    except (TypeError, ValueError):
+        result["request"] = {}
+    result["progress"] = result.get("progress")
+    return result
+
+
+def create_media_generation_job(user_id, conversation_id, generation_type, request_config, provider, model_id, execution_mode):
+    job_id = uuid.uuid4().hex
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute(
+            """
+            INSERT INTO media_generation_jobs
+            (job_id, user_id, conversation_id, generation_type, request_config_json, provider, model_id, execution_mode, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued')
+            """,
+            (job_id, int(user_id), conversation_id, generation_type,
+             json.dumps(request_config, separators=(",", ":")), provider,
+             str(model_id or "")[:160] or None, execution_mode),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM media_generation_jobs WHERE job_id = ?", (job_id,)).fetchone()
+        return _media_job_row(row)
+    finally:
+        conn.close()
+
+
+def get_media_generation_job(job_id):
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute("SELECT * FROM media_generation_jobs WHERE job_id = ?", (str(job_id),)).fetchone()
+        return _media_job_row(row)
+    finally:
+        conn.close()
+
+
+def update_media_generation_job(job_id, *, status=None, provider_job_id=None, progress=None, error_code=None):
+    changes = []
+    values = []
+    if status is not None:
+        changes.append("status = ?")
+        values.append(status)
+        if status == "completed":
+            changes.append("completed_at = CURRENT_TIMESTAMP")
+    if provider_job_id is not None:
+        changes.append("provider_job_id = ?")
+        values.append(str(provider_job_id)[:200])
+    if progress is not None:
+        changes.append("progress = ?")
+        values.append(max(0, min(int(progress), 100)))
+    if error_code is not None:
+        changes.append("error_code = ?")
+        values.append(str(error_code)[:64])
+    if not changes:
+        return get_media_generation_job(job_id)
+    changes.append("updated_at = CURRENT_TIMESTAMP")
+    conn = connect_db()
+    try:
+        conn.execute(
+            f"UPDATE media_generation_jobs SET {', '.join(changes)} WHERE job_id = ?",
+            (*values, str(job_id)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return get_media_generation_job(job_id)
+
+
+def add_media_artifact(job_id, artifact):
+    job = get_media_generation_job(job_id)
+    if job is None:
+        raise ValueError("Unknown media generation job")
+    artifact_id = uuid.uuid4().hex
+    conn = connect_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO media_artifacts
+            (artifact_id, user_id, job_id, artifact_type, mime_type, storage_key, byte_size, width, height, duration_seconds)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (artifact_id, job["user_id"], str(job_id), artifact.artifact_type,
+             artifact.mime_type, artifact.storage_key, artifact.byte_size,
+             artifact.width, artifact.height, artifact.duration_seconds),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return artifact_id
+
+
+def list_media_artifacts(job_id):
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """SELECT artifact_id, artifact_type, mime_type, storage_key, byte_size,
+                      width, height, duration_seconds, created_at
+               FROM media_artifacts WHERE job_id = ? ORDER BY created_at, artifact_id""",
+            (str(job_id),),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def media_artifact_belongs_to_user(artifact_id, user_id):
+    conn = connect_db()
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM media_artifacts WHERE artifact_id = ? AND user_id = ?",
+            (str(artifact_id), int(user_id)),
+        ).fetchone()
+        return row is not None
+    finally:
+        conn.close()
 
 
 def get_first_admin_user_id():
@@ -343,6 +676,47 @@ def save_message(conversation_id, role, message):
     return message_id
 
 
+def assistant_message_belongs_to_user(user_id, conversation_id, message_id):
+    """Return whether a source assistant row belongs to this user and chat."""
+    conn = connect_db()
+    try:
+        row = conn.execute(
+            """
+            SELECT chats.id
+            FROM chats
+            JOIN conversations ON conversations.id = chats.conversation_id
+            WHERE chats.id = ?
+              AND chats.conversation_id = ?
+              AND chats.role = 'assistant'
+              AND conversations.user_id = ?
+            """,
+            (int(message_id), int(conversation_id), int(user_id)),
+        ).fetchone()
+        return row is not None
+    finally:
+        conn.close()
+
+
+def save_selected_message_context(user_message_id, source_assistant_message_id, selected_text):
+    """Attach immutable plain-text selection metadata to one user message."""
+    conn = connect_db()
+    try:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO selected_message_contexts
+                (user_message_id, source_assistant_message_id, selected_text)
+            VALUES (?, ?, ?)
+            """,
+            (int(user_message_id), int(source_assistant_message_id), selected_text),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def save_message_attachments(message_id, attachments):
     """Insert safe metadata idempotently for one already-owned user message."""
     if not attachments:
@@ -377,6 +751,192 @@ def save_message_attachments(message_id, attachments):
         conn.close()
 
 
+def save_assistant_generated_file(assistant_message_id, user_id, generated_file):
+    """Attach one generated PDF's safe metadata to its assistant message."""
+    conn = connect_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO assistant_generated_files
+                (file_id, assistant_message_id, user_id, display_name, mime_type, storage_key, byte_size)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(generated_file["file_id"]), int(assistant_message_id), int(user_id),
+                str(generated_file["display_name"])[:120], str(generated_file["mime_type"]),
+                str(generated_file["storage_key"]), int(generated_file["size"]),
+            ),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_generated_file_for_user(file_id, user_id):
+    """Return a generated file only when the authenticated user owns it."""
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            """
+            SELECT generated.file_id, generated.display_name, generated.mime_type,
+                   generated.storage_key, generated.byte_size
+            FROM assistant_generated_files AS generated
+            JOIN chats ON chats.id = generated.assistant_message_id
+            JOIN conversations ON conversations.id = chats.conversation_id
+            WHERE generated.file_id = ? AND generated.user_id = ?
+              AND conversations.user_id = ? AND chats.role = 'assistant'
+            """,
+            (str(file_id), int(user_id), int(user_id)),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def get_latest_assistant_message(user_id, conversation_id):
+    """Return the last user-owned assistant text, never provider/system data."""
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            """
+            SELECT chats.id, chats.message
+            FROM chats
+            JOIN conversations ON conversations.id = chats.conversation_id
+            WHERE chats.conversation_id = ? AND chats.role = 'assistant'
+              AND conversations.user_id = ?
+            ORDER BY chats.id DESC LIMIT 1
+            """,
+            (int(conversation_id), int(user_id)),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def replace_assistant_message_sources(assistant_message_id, sources):
+    """Replace source metadata after the corresponding assistant message is saved."""
+    safe_sources = []
+    seen_urls = set()
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        try:
+            parsed = urlsplit(str(source.get("url") or "").strip())
+        except ValueError:
+            continue
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            continue
+        try:
+            port = parsed.port
+        except ValueError:
+            continue
+        host = parsed.hostname.lower()
+        if ":" in host:
+            host = f"[{host}]"
+        if port is not None and port != {"http": 80, "https": 443}[parsed.scheme.lower()]:
+            host = f"{host}:{port}"
+        canonical_url = urlunsplit((
+            parsed.scheme.lower(), host, parsed.path or "/",
+            parsed.query, "",
+        ))
+        if canonical_url in seen_urls:
+            continue
+        seen_urls.add(canonical_url)
+        safe_sources.append({
+            "title": str(source.get("title") or parsed.hostname).strip()[:240] or parsed.hostname,
+            "url": canonical_url[:2048],
+            "domain": parsed.hostname.lower()[:253],
+            "snippet": str(source.get("snippet") or "").strip()[:600],
+            "source_type": str(source.get("source_type") or "web_search").strip()[:40] or "web_search",
+        })
+
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM assistant_message_sources WHERE assistant_message_id = ?",
+            (int(assistant_message_id),),
+        )
+        for position, source in enumerate(safe_sources):
+            cursor.execute(
+                """
+                INSERT INTO assistant_message_sources
+                    (assistant_message_id, position, title, url, domain, snippet, source_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(assistant_message_id),
+                    position,
+                    source["title"],
+                    source["url"],
+                    source["domain"],
+                    source.get("snippet", ""),
+                    source.get("source_type", "web_search"),
+                ),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_assistant_message_sources(user_id, assistant_message_id):
+    """Return sources only when this assistant message belongs to the user.
+
+    ``None`` represents an inaccessible or non-assistant message; an empty list
+    is a valid older response that had no persisted search context.
+    """
+    conn = connect_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT chats.id
+            FROM chats
+            JOIN conversations ON conversations.id = chats.conversation_id
+            WHERE chats.id = ?
+              AND chats.role = 'assistant'
+              AND conversations.user_id = ?
+            """,
+            (int(assistant_message_id), int(user_id)),
+        )
+        if cursor.fetchone() is None:
+            return None
+        cursor.execute(
+            """
+            SELECT title, url, domain, snippet, source_type
+            FROM assistant_message_sources
+            WHERE assistant_message_id = ?
+            ORDER BY position, id
+            """,
+            (int(assistant_message_id),),
+        )
+        return [
+            {
+                "title": row[0],
+                "url": row[1],
+                "domain": row[2],
+                "snippet": row[3],
+                "type": row[4],
+            }
+            for row in cursor.fetchall()
+        ]
+    finally:
+        conn.close()
+
+
 def load_messages(conversation_id):
     conn = connect_db()
     cursor = conn.cursor()
@@ -407,8 +967,12 @@ def load_message_records(conversation_id, user_id=None):
     if user_id is None:
         cursor.execute(
             """
-            SELECT id, role, message
+            SELECT chats.id, chats.role, chats.message,
+                   selected_context.source_assistant_message_id AS selected_context_message_id,
+                   selected_context.selected_text AS selected_context_text
             FROM chats
+            LEFT JOIN selected_message_contexts AS selected_context
+              ON selected_context.user_message_id = chats.id
             WHERE conversation_id = ?
             ORDER BY id
             """,
@@ -417,11 +981,15 @@ def load_message_records(conversation_id, user_id=None):
     else:
         cursor.execute(
             """
-            SELECT chats.id, chats.role, chats.message, feedback.rating
+            SELECT chats.id, chats.role, chats.message, feedback.rating,
+                   selected_context.source_assistant_message_id AS selected_context_message_id,
+                   selected_context.selected_text AS selected_context_text
             FROM chats
             LEFT JOIN assistant_message_feedback AS feedback
               ON feedback.assistant_message_id = chats.id
              AND feedback.user_id = ?
+            LEFT JOIN selected_message_contexts AS selected_context
+              ON selected_context.user_message_id = chats.id
             WHERE chats.conversation_id = ?
             ORDER BY chats.id
             """,
@@ -431,6 +999,7 @@ def load_message_records(conversation_id, user_id=None):
     records = [dict(row) for row in cursor.fetchall()]
     message_ids = [record["id"] for record in records]
     attachments_by_message = {message_id: [] for message_id in message_ids}
+    generated_files_by_message = {message_id: [] for message_id in message_ids}
     if message_ids:
         placeholders = ", ".join("?" for _ in message_ids)
         cursor.execute(
@@ -451,8 +1020,35 @@ def load_message_records(conversation_id, user_id=None):
                 "mime_type": mime_type,
                 "size": byte_size,
             })
+        cursor.execute(
+            f"""
+            SELECT assistant_message_id, file_id, display_name, mime_type, byte_size
+            FROM assistant_generated_files
+            WHERE assistant_message_id IN ({placeholders})
+            ORDER BY created_at, file_id
+            """,
+            message_ids,
+        )
+        for generated_file in cursor.fetchall():
+            message_id, file_id, display_name, mime_type, byte_size = generated_file
+            generated_files_by_message[message_id].append({
+                "id": file_id,
+                "display_name": display_name,
+                "mime_type": mime_type,
+                "size": byte_size,
+            })
     for record in records:
         record["attachments"] = attachments_by_message[record["id"]]
+        if generated_files_by_message[record["id"]]:
+            record["generated_files"] = generated_files_by_message[record["id"]]
+        if record.get("selected_context_text") is not None:
+            record["selected_context"] = {
+                "message_id": record.pop("selected_context_message_id"),
+                "text": record.pop("selected_context_text"),
+            }
+        else:
+            record.pop("selected_context_message_id", None)
+            record.pop("selected_context_text", None)
     conn.close()
     return records
 
@@ -719,43 +1315,75 @@ def delete_conversation(conversation_id, user_id):
     except (TypeError, ValueError):
         return False
 
+    return bool(delete_conversations_bulk(user_id, [conversation_id]))
+
+
+def _delete_conversation_rows(cursor, conversation_ids):
+    """Delete all data owned by a known set of conversations in one transaction."""
+    placeholders = ", ".join("?" for _ in conversation_ids)
+    message_ids_query = f"SELECT id FROM chats WHERE conversation_id IN ({placeholders})"
+
+    cursor.execute(
+        f"DELETE FROM assistant_message_feedback WHERE conversation_id IN ({placeholders})",
+        conversation_ids,
+    )
+    cursor.execute(
+        f"DELETE FROM assistant_regeneration_locks WHERE assistant_message_id IN ({message_ids_query})",
+        conversation_ids,
+    )
+    # These tables were introduced after chats. Explicit cleanup keeps old and
+    # new database migrations equally safe, including source references.
+    cursor.execute(
+        f"DELETE FROM selected_message_contexts WHERE user_message_id IN ({message_ids_query}) "
+        f"OR source_assistant_message_id IN ({message_ids_query})",
+        (*conversation_ids, *conversation_ids),
+    )
+    cursor.execute(
+        f"DELETE FROM assistant_message_sources WHERE assistant_message_id IN ({message_ids_query})",
+        conversation_ids,
+    )
+    cursor.execute(
+        f"DELETE FROM message_attachments WHERE message_id IN ({message_ids_query})",
+        conversation_ids,
+    )
+    cursor.execute(
+        f"DELETE FROM chats WHERE conversation_id IN ({placeholders})",
+        conversation_ids,
+    )
+    cursor.execute(
+        f"DELETE FROM conversations WHERE id IN ({placeholders})",
+        conversation_ids,
+    )
+
+
+def delete_conversations_bulk(user_id, conversation_ids):
+    """Transactionally delete explicitly supplied, entirely owned chats only."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+    try:
+        user_id = int(user_id)
+        normalized_ids = list(dict.fromkeys(int(value) for value in conversation_ids))
+    except (TypeError, ValueError):
+        return []
+    if not normalized_ids:
+        return []
+
     conn = connect_db()
     try:
         cursor = conn.cursor()
+        placeholders = ", ".join("?" for _ in normalized_ids)
         cursor.execute(
-            """
-            SELECT id FROM conversations
-            WHERE id = ? AND user_id = ?
-            """,
-            (conversation_id, user_id),
+            f"SELECT id FROM conversations WHERE user_id = ? AND id IN ({placeholders})",
+            (user_id, *normalized_ids),
         )
-        if cursor.fetchone() is None:
-            return False
+        owned_ids = {row[0] for row in cursor.fetchall()}
+        if owned_ids != set(normalized_ids):
+            conn.rollback()
+            return []
 
-        cursor.execute(
-            "DELETE FROM assistant_message_feedback WHERE conversation_id = ?",
-            (conversation_id,),
-        )
-        cursor.execute(
-            """
-            DELETE FROM assistant_regeneration_locks
-            WHERE assistant_message_id IN (
-                SELECT id FROM chats WHERE conversation_id = ?
-            )
-            """,
-            (conversation_id,),
-        )
-        cursor.execute(
-            "DELETE FROM chats WHERE conversation_id = ?",
-            (conversation_id,),
-        )
-        cursor.execute(
-            "DELETE FROM conversations WHERE id = ? AND user_id = ?",
-            (conversation_id, user_id),
-        )
-        deleted = cursor.rowcount > 0
+        _delete_conversation_rows(cursor, normalized_ids)
         conn.commit()
-        return deleted
+        return normalized_ids
     except Exception:
         conn.rollback()
         raise
@@ -782,6 +1410,36 @@ def get_all_conversations(user_id):
     conn.close()
 
     return data
+
+
+def get_conversation_history(user_id, before_id=None, limit=HISTORY_PAGE_SIZE_DEFAULT):
+    """Return a bounded, owner-scoped metadata page without loading messages."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+    limit = max(1, min(int(limit), HISTORY_PAGE_SIZE_MAX))
+    if before_id is not None:
+        before_id = int(before_id)
+
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        query = """
+            SELECT id, title, created_at, COALESCE(pinned, 0) AS pinned
+            FROM conversations
+            WHERE user_id = ?
+        """
+        values = [int(user_id)]
+        if before_id is not None:
+            query += " AND id < ?"
+            values.append(before_id)
+        query += " ORDER BY id DESC LIMIT ?"
+        values.append(limit + 1)
+        rows = [dict(row) for row in conn.execute(query, values).fetchall()]
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        return rows, (rows[-1]["id"] if has_more and rows else None)
+    finally:
+        conn.close()
 
 
 def update_conversation_title(conversation_id, title, user_id):
@@ -908,10 +1566,10 @@ def create_user(
     cursor.execute(
         """
         INSERT INTO users
-        (username, email, password, terms_accepted_at, terms_version)
-        VALUES (?, ?, ?, ?, ?)
+        (username, email, password, display_name, terms_accepted_at, terms_version)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (username, email, password_hash, accepted_at, version)
+        (username, email, password_hash, username, accepted_at, version)
     )
 
     conn.commit()
@@ -987,10 +1645,10 @@ def create_google_user(
     cursor.execute(
         """
         INSERT INTO users
-        (username, email, password, google_sub, terms_accepted_at, terms_version)
-        VALUES (?, ?, ?, ?, ?, ?)
+        (username, email, password, display_name, google_sub, terms_accepted_at, terms_version)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (username, email, password_hash, google_sub, accepted_at, version)
+        (username, email, password_hash, username, google_sub, accepted_at, version)
     )
 
     user_id = cursor.lastrowid
@@ -1093,6 +1751,189 @@ def get_user(user_id):
         return dict(user)
 
     return None
+
+
+def get_user_display_name(user):
+    """Return a stable, safe display name for new and legacy accounts."""
+    user = user or {}
+    for value in (user.get("display_name"), user.get("username")):
+        candidate = str(value or "").strip()
+        if candidate:
+            return candidate[:DISPLAY_NAME_MAX_LENGTH]
+
+    email = str(user.get("email") or "").strip()
+    email_prefix = email.split("@", 1)[0].strip() if "@" in email else ""
+    return (email_prefix or "Veyro User")[:DISPLAY_NAME_MAX_LENGTH]
+
+
+def get_user_profile(user_id):
+    user = get_user(user_id)
+    if not user:
+        return None
+    display_name = get_user_display_name(user)
+    initials = "".join(part[0] for part in display_name.split() if part)[:2].upper()
+    return {
+        "display_name": display_name,
+        "email": str(user.get("email") or "")[:254],
+        "initials": initials,
+    }
+
+
+def update_user_display_name(user_id, display_name):
+    """Persist exactly one validated profile field for the signed-in account."""
+    if not isinstance(display_name, str):
+        raise ValueError("Display name must be text.")
+    normalized = " ".join(display_name.strip().split())
+    if not normalized:
+        raise ValueError("Display name cannot be blank.")
+    if len(normalized) > DISPLAY_NAME_MAX_LENGTH:
+        raise ValueError(f"Display name must be {DISPLAY_NAME_MAX_LENGTH} characters or fewer.")
+
+    conn = connect_db()
+    try:
+        cursor = conn.execute(
+            "UPDATE users SET display_name = ? WHERE id = ?",
+            (normalized, user_id),
+        )
+        conn.commit()
+        if cursor.rowcount != 1:
+            return None
+    finally:
+        conn.close()
+    return get_user_profile(user_id)
+
+
+USER_PREFERENCE_DEFAULTS = {
+    "send_with_enter": True,
+    "confirm_chat_delete": True,
+    "auto_scroll_latest": True,
+}
+
+
+def get_user_preferences(user_id):
+    """Return a user's supported preferences, creating the default row safely."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO user_preferences (user_id) VALUES (?)",
+            (int(user_id),),
+        )
+        conn.commit()
+        row = conn.execute(
+            """
+            SELECT send_with_enter, confirm_chat_delete, auto_scroll_latest
+            FROM user_preferences
+            WHERE user_id = ?
+            """,
+            (int(user_id),),
+        ).fetchone()
+        if row is None:
+            return USER_PREFERENCE_DEFAULTS.copy()
+        return {
+            "send_with_enter": bool(row["send_with_enter"]),
+            "confirm_chat_delete": bool(row["confirm_chat_delete"]),
+            "auto_scroll_latest": bool(row["auto_scroll_latest"]),
+        }
+    finally:
+        conn.close()
+
+
+def update_user_preferences(user_id, updates):
+    """Persist only caller-validated values for the authenticated user."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+    allowed = set(USER_PREFERENCE_DEFAULTS)
+    if not updates or set(updates) - allowed:
+        raise ValueError("unsupported preference")
+
+    get_user_preferences(user_id)
+    assignments = ", ".join(f"{key} = ?" for key in updates)
+    values = [1 if updates[key] else 0 for key in updates]
+    conn = connect_db()
+    try:
+        conn.execute(
+            f"""
+            UPDATE user_preferences
+            SET {assignments}, updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = ?
+            """,
+            (*values, int(user_id)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return get_user_preferences(user_id)
+
+
+# ==========================================================
+# SUBSCRIPTIONS (payment-provider neutral)
+# ==========================================================
+
+def get_user_subscription(user_id):
+    """Return the current safe subscription state, defaulting accounts to Free."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO user_subscriptions (user_id) VALUES (?)",
+            (int(user_id),),
+        )
+        conn.commit()
+        row = conn.execute(
+            """
+            SELECT plan_code, status, payment_verified, selection_source
+            FROM user_subscriptions
+            WHERE user_id = ?
+            """,
+            (int(user_id),),
+        ).fetchone()
+        if row is None:
+            raise ValueError("user does not exist")
+        return {
+            "plan_code": row["plan_code"],
+            "status": row["status"],
+            "payment_verified": bool(row["payment_verified"]),
+            "selection_source": row["selection_source"],
+        }
+    finally:
+        conn.close()
+
+
+def get_user_plan(user_id):
+    """Return the current authoritative catalog plan for future entitlement checks."""
+    return get_plan(get_user_subscription(user_id)["plan_code"])
+
+
+def set_user_subscription_plan(user_id, plan_code):
+    """Persist only a server-validated local-testing selection for this user."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+    plan = get_plan(plan_code)
+    conn = connect_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO user_subscriptions
+                (user_id, plan_code, status, payment_verified, selection_source)
+            VALUES (?, ?, 'active', 0, 'manual_test')
+            ON CONFLICT(user_id) DO UPDATE SET
+                plan_code = excluded.plan_code,
+                status = 'active',
+                payment_verified = 0,
+                selection_source = 'manual_test',
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (int(user_id), plan["code"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return get_user_subscription(user_id)
 
 
 def rename_conversation(conversation_id, new_title, user_id):

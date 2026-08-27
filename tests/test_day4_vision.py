@@ -13,6 +13,8 @@ from services.ai import (
     VisionImageError,
     _cloudflare_vision_payload,
     _cloudflare_vision_reply,
+    _openrouter_vision_request,
+    _run_vision_provider,
     complete_text,
     complete_vision,
     prepare_vision_image,
@@ -101,8 +103,12 @@ class Day4VisionImageTests(unittest.TestCase):
             "what is this",
             "abc123",
             "image/jpeg",
-        )
-        content = payload["messages"][0]["content"]
+    )
+
+        self.assertEqual(payload["messages"][0]["role"], "system")
+        self.assertIn("You are Veyro", payload["messages"][0]["content"])
+        self.assertEqual(payload["messages"][1]["role"], "user")
+        content = payload["messages"][1]["content"]
         types = [part["type"] for part in content]
         self.assertIn("text", types)
         self.assertIn("image_url", types)
@@ -130,6 +136,44 @@ class Day4VisionImageTests(unittest.TestCase):
         self.assertEqual(
             _cloudflare_vision_reply({"result": {"response": "legacy-ok"}}),
             "legacy-ok",
+        )
+
+    @patch("services.ai._openrouter_completion")
+    def test_openrouter_vision_request_keeps_canonical_payload_and_disables_reasoning(self, mock_completion):
+        mock_completion.return_value.choices = [
+            type("C", (), {"message": type("M", (), {"content": "x = 5"})()})()
+        ]
+        images = [
+            {"image_base64": "first", "mime_type": "image/jpeg"},
+            {"image_base64": "second", "mime_type": "image/png"},
+        ]
+
+        self.assertEqual(
+            _openrouter_vision_request("Solve this", images, "dots-studio/dots-3-note-preview:free"),
+            "x = 5",
+        )
+
+        _, payload = mock_completion.call_args
+        self.assertEqual(mock_completion.call_args.args[0], "vision")
+        self.assertEqual(payload["model"], "dots-studio/dots-3-note-preview:free")
+        self.assertEqual(payload["messages"][0]["role"], "system")
+        self.assertIn("You are Veyro", payload["messages"][0]["content"])
+        self.assertEqual(payload["extra_body"], {"reasoning": {"effort": "none"}})
+        self.assertEqual(
+            [part["image_url"]["url"] for part in payload["messages"][1]["content"] if part["type"] == "image_url"],
+            ["data:image/jpeg;base64,first", "data:image/png;base64,second"],
+        )
+
+    @patch("services.ai.openrouter_vision_many", return_value="openrouter-ok")
+    def test_vision_provider_dispatches_openrouter(self, mock_openrouter):
+        images = [{"image_base64": "abc", "mime_type": "image/jpeg"}]
+
+        self.assertEqual(
+            _run_vision_provider("openrouter", "dots-studio/dots-3-note-preview:free", "what", images, "vision"),
+            "openrouter-ok",
+        )
+        mock_openrouter.assert_called_once_with(
+            "what", images, "dots-studio/dots-3-note-preview:free",
         )
 
     @patch("services.ai.openrouter_client.chat.completions.create")

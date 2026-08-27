@@ -7,6 +7,7 @@ const SECTION_TITLES = {
     roles: "Roles & Permissions",
     moderation: "Feedback & Reports",
     "ai-usage": "AI & Usage",
+    "ai-models": "AI Models",
     attachments: "Attachments",
     legal: "Legal & Consent",
     audit: "Audit Log",
@@ -1161,6 +1162,92 @@ async function loadSettings() {
 }
 
 
+function modelEnableReason(model) {
+    if (!model.configured) return "Provider is not configured";
+    if (!model.license_ready) return "License/access required";
+    if (!model.routing_enabled) return "Provider routing is disabled";
+    if (!model.live_verified) return "Live verification required";
+    if (model.health_state === "COOLDOWN") return "Model is cooling down";
+    if (!["HEALTHY", "DEGRADED"].includes(model.health_state)) return "Provider is not healthy";
+    return "";
+}
+
+
+async function loadAiModels() {
+    const table = document.getElementById("aiModelsTable");
+    clear(table);
+    table.appendChild(element("tr", {}, [element("td", { colSpan: 8, className: "empty-state", text: "Loading approved models…" })]));
+    try {
+        const response = await api(`${API_ROOT}/ai-models`, { abortKey: "ai-models" });
+        clear(table);
+        response.data.forEach(function (model) {
+            const row = element("tr");
+            const controls = element("div", { className: "table-actions" });
+            const canManage = hasPermission("settings.manage");
+            const test = element("button", { type: "button", text: "Run test", disabled: !canManage, dataset: { modelTest: model.key } });
+            const enableReason = modelEnableReason(model);
+            const enabled = Boolean(model.user_routing_enabled);
+            const toggle = element("button", {
+                type: "button",
+                text: enabled ? "Disable users" : "Enable users",
+                disabled: !canManage || (!enabled && Boolean(enableReason)),
+                title: !enabled ? enableReason : "",
+                dataset: { modelRouting: model.key, enabled: String(!enabled) },
+            });
+            controls.append(test, toggle);
+            const summary = model.last_failure_class ? `Last: ${model.last_failure_class}` : (model.live_verified ? "Verified" : "Not yet verified");
+            [
+                `${model.provider} · ${model.model_id}`,
+                model.task_classes.join(", "),
+                `${statusBadge(model.configured ? "Configured" : "Unconfigured")} ${statusBadge(model.routing_enabled ? "Routing on" : "Routing off")}`,
+                `${statusBadge(model.health_state)} ${statusBadge(model.live_verified ? "Verified" : "Unverified")} ${statusBadge(model.license_ready ? "Access ready" : "License needed")}`,
+                `${statusBadge(enabled ? "Intent on" : "Intent off")} ${statusBadge(model.user_eligible ? "Eligible" : "Blocked")}`,
+                dateTime(model.last_checked_at),
+                `${summary}${model.cooldown_until ? ` • Cooldown ${dateTime(model.cooldown_until)}` : ""}`,
+                controls,
+            ].forEach(function (value, index) {
+                row.appendChild(tableCell(["Model", "Tasks", "Provider", "Readiness", "User routing", "Last check", "Failure / cooldown", "Actions"][index], value));
+            });
+            table.appendChild(row);
+        });
+        setStatus(`AI model status updated ${new Date().toLocaleTimeString()}.`);
+    } catch (error) {
+        if (error.name !== "AbortError") {
+            clear(table);
+            const cell = element("td", { colSpan: 8 });
+            errorState(cell, error, loadAiModels);
+            table.appendChild(element("tr", {}, [cell]));
+        }
+    }
+}
+
+
+async function runModelTest(modelKey, button) {
+    button.disabled = true;
+    try {
+        const response = await api(`${API_ROOT}/ai-models/${encodeURIComponent(modelKey)}/test`, { method: "POST", body: {} });
+        toast(response.data.live_verified ? "Live verification succeeded." : `Test completed: ${response.data.health_state}.`);
+        await loadAiModels();
+    } catch (error) {
+        toast(error.message, "error");
+        button.disabled = false;
+    }
+}
+
+
+async function setModelRouting(modelKey, enabled, button) {
+    button.disabled = true;
+    try {
+        await api(`${API_ROOT}/ai-models/${encodeURIComponent(modelKey)}/user-routing`, { method: "PATCH", body: { enabled } });
+        toast(enabled ? "Model enabled for users." : "Model disabled for users.");
+        await loadAiModels();
+    } catch (error) {
+        toast(error.message, "error");
+        button.disabled = false;
+    }
+}
+
+
 function settingCard(setting) {
     const card = element("article", { className: "setting-card" });
     const title = element("strong", { text: setting.setting_key.replaceAll("_", " ") });
@@ -1211,6 +1298,7 @@ const loaders = {
     roles: loadRoles,
     moderation: loadModeration,
     "ai-usage": loadAiUsage,
+    "ai-models": loadAiModels,
     attachments: loadAttachments,
     legal: loadLegal,
     audit: loadAudit,
@@ -1317,6 +1405,12 @@ function bindEvents() {
     const debouncedAudit = debounce(function () { loadAudit(1); }, 320);
     document.getElementById("auditFilters").addEventListener("input", debouncedAudit);
     document.getElementById("auditFilters").addEventListener("change", function () { loadAudit(1); });
+    document.getElementById("aiModelsTable").addEventListener("click", function (event) {
+        const test = event.target.closest("[data-model-test]");
+        if (test) return runModelTest(test.dataset.modelTest, test);
+        const routing = event.target.closest("[data-model-routing]");
+        if (routing) return setModelRouting(routing.dataset.modelRouting, routing.dataset.enabled === "true", routing);
+    });
 
     document.getElementById("exportUsersBtn").addEventListener("click", function () {
         triggerDownload(`${API_ROOT}/exports/users?${buildQuery(currentUserQuery(1))}`);

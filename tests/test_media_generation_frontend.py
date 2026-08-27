@@ -1,0 +1,80 @@
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class MediaGenerationFrontendTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        cls.script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        cls.css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+
+    def test_attachment_menu_exposes_only_the_three_public_media_actions(self):
+        for action_id in ("generateImage", "generateVideo", "generateVideoWithVoice"):
+            self.assertIn(f'id="{action_id}"', self.html)
+        self.assertIn('data-media-mode="image"', self.html)
+        self.assertIn('data-media-mode="video"', self.html)
+        self.assertIn('data-media-mode="video_with_voice"', self.html)
+        self.assertNotIn("Generate voice", self.html)
+        self.assertNotIn('data-media-mode="voice"', self.html)
+
+    def test_panel_has_accessible_neutral_video_narration_fields(self):
+        self.assertIn('id="mediaGenerationPanel"', self.html)
+        self.assertIn('role="dialog"', self.html)
+        self.assertIn('aria-modal="true"', self.html)
+        for field in ("mediaNarrationText", "mediaNarrationLanguage", "mediaNarrationProfile", "useMyScript"):
+            self.assertIn(f'id="{field}"', self.html)
+        self.assertNotIn("Talk to Veyro", self.html)
+        self.assertNotIn("Voice chat", self.html)
+
+    def test_frontend_uses_only_neutral_media_endpoints_and_safe_rendering(self):
+        for endpoint in (
+            "/api/media/capabilities",
+            "/api/media/generations",
+            "/api/media/generations/${encodeURIComponent(jobId)}",
+        ):
+            self.assertIn(endpoint, self.script)
+        self.assertIn("narration_text", self.script)
+        self.assertIn("duration_seconds", self.script)
+        self.assertIn("if (seedValue) payload.seed", self.script)
+        self.assertIn("textContent", self.script)
+        self.assertNotIn("MEDIA_INFERENCE_BASE_URL", self.script)
+        self.assertNotIn("MEDIA_INFERENCE_API_KEY", self.script)
+        self.assertNotIn("media_provider_not_configured\"", self.html)
+
+    def test_disabled_state_polling_and_cancel_behavior_are_user_friendly(self):
+        self.assertIn("Media generation is not available yet.", self.script)
+        self.assertIn("MEDIA_POLL_INTERVAL_MS = 6000", self.script)
+        self.assertIn("cancellation_supported === true", self.script)
+        self.assertIn("stopMediaGenerationPolling", self.script)
+        self.assertIn("MutationObserver", self.script)
+        self.assertIn("Cancellation is not available for this request.", self.script)
+
+    def test_existing_attachment_menu_and_normal_chat_paths_remain(self):
+        for attachment_id in ("attachImage", "attachDocument", "attachCamera"):
+            self.assertIn(f'id="{attachment_id}"', self.html)
+        self.assertIn('fetch("/ask"', self.script)
+        self.assertIn(".media-generation-panel", self.css)
+        self.assertIn("@media (max-width: 768px)", self.css)
+
+    def test_generation_uses_the_main_composer_without_a_second_prompt(self):
+        self.assertIn('id="message"', self.html)
+        self.assertIn('id="mediaComposerMode"', self.html)
+        self.assertNotIn('id="mediaPrompt"', self.html)
+        self.assertIn("function enterMediaComposerMode(mode)", self.script)
+        self.assertIn("function submitComposerMediaGeneration()", self.script)
+        self.assertIn("await submitComposerMediaGeneration();", self.script)
+        self.assertIn("clearSelectedContext();", self.script)
+        self.assertIn("resetComposerMediaMode();", self.script)
+        self.assertIn('addMessage("You", payload.prompt, "user", { mediaMode: submittedMode })', self.script)
+
+    def test_mobile_drawer_rounds_only_its_exposed_right_edge(self):
+        self.assertIn("html[data-theme] .sidebar.mobile-open", self.css)
+        self.assertIn("border-radius: 0 18px 18px 0", self.css)
+
+
+if __name__ == "__main__":
+    unittest.main()

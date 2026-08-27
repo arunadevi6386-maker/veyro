@@ -6,16 +6,19 @@
     <meta charset="UTF-8">
 
     <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
+          content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
     <title>Privacy notice | Veyro</title>
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='login.css') }}">
 
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='scrollbars.css') }}">
+
 </head>
 
-<body>
+<body class="legal-body">
 
 <div class="login-page privacy-page">
 
@@ -26,62 +29,105 @@
             <h2>Privacy and product notice</h2>
 
             <p>
-                This page explains what this chat app stores and uses.
-                It is a basic product disclosure for users and testers.
-                It is not legal advice and does not claim compliance
-                with any privacy law or jurisdiction.
+                This notice describes the current Veyro application behavior.
+                It is not legal advice and does not claim compliance with any
+                privacy law or jurisdiction.
             </p>
 
             <h3>Account</h3>
             <p>
-                Email/password accounts store a username, email, and a
-                hashed password. Google sign-in stores email, display
-                name, and a Google account identifier. Google passwords
-                are not stored.
+                Email/password accounts store a username, email, a hashed
+                password, creation time, and a Terms acceptance timestamp and
+                version. Google sign-in can store the verified email, display
+                name, Google subject identifier, and the same consent audit
+                fields. Google passwords are not stored.
             </p>
 
             <h3>Chats</h3>
             <p>
-                Conversation titles and message text are stored in the
-                app database, tied to your account. Other users cannot
-                open, rename, or delete your chats.
+                Conversation titles and message text are stored in the SQLite
+                application database and tied to your account. Messages may
+                include your prompts and Veyro replies. Authorization checks
+                restrict chat access and changes to the owning account.
             </p>
 
             <h3>Files and AI providers</h3>
             <p>
-                Text you send is used to generate replies. Images and
-                documents you upload are sent to AI providers for that
-                request. Image files are not kept as stored files in
-                the chat database; the message text and the reply are
-                stored. Some questions may also use an internet search
-                provider.
+                Text, extracted document content, and processed image data
+                may be sent for the requested response. The active text
+                provider is OpenRouter; vision uses NVIDIA first and
+                Cloudflare as a fallback; some questions use Tavily search.
+                Google is used for optional OAuth authentication. The app
+                does not store uploaded image files in the chat database, but
+                the prompt, extracted text where applicable, and reply are
+                stored as chat content. These providers have their own terms
+                and privacy practices.
             </p>
 
             <h3>Session cookie</h3>
             <p>
-                A signed session cookie keeps you logged in. It is
-                HttpOnly and SameSite=Lax. On hosted HTTPS it is also
-                marked Secure. The session lasts until you log out or
-                close the browser. There is no separate idle timeout.
-                Logout clears this session.
+                A signed session cookie keeps you logged in and may briefly
+                hold OAuth state or pending consent details during Google
+                sign-in. It is HttpOnly and SameSite=Lax; hosted HTTPS also
+                marks it Secure. Logout clears the session. There is no
+                separate idle timeout configured.
             </p>
 
             <h3>Your controls</h3>
             <p>
-                You can create, open, and rename your own chats, delete
-                your own chats, and log out. Deleting a chat removes
-                that conversation and its messages from your account.
-                Account removal is not self-serve; it is an admin action.
+                You can create, open, rename, tag, pin, and delete your own
+                chats, and log out. Deleting a chat removes its conversation
+                and messages. Account removal is not self-serve; it is an
+                authorized admin action. A public deletion or support contact
+                address is not configured in this deployment and must be
+                published before launch.
+
+            <h3>Operational records and security</h3>
+            <p>
+                The app keeps SQLite rate-limit counters and prints limited
+                operational, provider-status, error-type, and security logs
+                for reliability and abuse prevention. Rate limits apply to
+                login, registration, chat, and related actions. Logs are not
+                guaranteed to be zero-retention; deployment operators control
+                their retention. Passwords are hashed, provider secrets are
+                kept in server configuration, OAuth state is validated, and
+                protected resources use account ownership checks.
             </p>
 
-            <h3>Security</h3>
+            <h3>AI disclaimer</h3>
             <p>
-                Do not share your password. API keys and provider
-                secrets are not shown in this app.
+                AI responses may be inaccurate, incomplete, outdated, or
+                misleading. Verify important information independently. Veyro
+                is not a doctor, lawyer, financial adviser, or emergency
+                service; contact an appropriate professional or emergency
+                service when needed.
+            </p>
+
+            <h3>Copyright and complaints</h3>
+            <p>
+                Send copyright, privacy, abuse, or grievance complaints only
+                through a public Veyro contact method once configured. Include
+                your name or organization, contact details, the affected URL
+                or account, a precise description, supporting evidence, and
+                the resolution requested. Do not include passwords, API keys,
+                or OAuth secrets. No public contact address is currently
+                configured, which is a launch blocker for a complete grievance
+                process.
+            </p>
+
+            <h3>Third-party disclosure</h3>
+            <p>
+                Veyro currently integrates Google OAuth, OpenRouter, NVIDIA,
+                Cloudflare, and Tavily as described above. Their availability,
+                processing, retention, and policies are outside this notice.
             </p>
 
             <div class="register-link">
                 <a href="/login">Back to login</a>
+                &nbsp;&middot;&nbsp;
+                <a href="/terms">Terms</a>
+                &nbsp;&middot;&nbsp;
+                <a href="/acceptable-use">Acceptable use</a>
                 &nbsp;&middot;&nbsp;
                 <a href="/">Chat</a>
             </div>

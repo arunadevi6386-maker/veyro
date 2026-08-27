@@ -60,6 +60,31 @@ class Day5Step4DbAuthTests(unittest.TestCase):
         )
         self.assertEqual(rename_other.status_code, 403)
 
+    def test_tag_route_is_user_scoped_and_24_char_limit(self):
+        self._login(self.user_a, self.conv_a)
+
+        long_tag = self.client.post(
+            "/tag_chat",
+            json={"id": self.conv_a, "tag": "x" * 25},
+        )
+        self.assertEqual(long_tag.status_code, 400)
+
+        save_tag = self.client.post(
+            "/tag_chat",
+            json={"id": self.conv_a, "tag": "work"},
+        )
+        self.assertEqual(save_tag.status_code, 200)
+        self.assertEqual(save_tag.get_json()["tag"], "work")
+
+        listed = self.client.get("/conversations")
+        self.assertIn("work", [row.get("tag") for row in listed.get_json()])
+
+        other_user = self.client.post(
+            "/tag_chat",
+            json={"id": self.conv_b, "tag": "team"},
+        )
+        self.assertEqual(other_user.status_code, 403)
+
     def test_nonexistent_and_invalid_ids_are_safe(self):
         self._login(self.user_a, self.conv_a)
         missing = self.client.get("/conversation/99999999")

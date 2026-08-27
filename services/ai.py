@@ -31,13 +31,31 @@ from services.provider_adapters import (
     cloudflare_vision_final_text,
 )
 from services.operational_metrics import observed_provider_call
+from services.model_router import (
+    TEXT_FAST,
+    TEXT_GENERAL,
+    TEXT_REASONING,
+    VISION,
+    ModelCandidate,
+    VeyroModelRouter,
+)
 
 load_dotenv()
 
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
-CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
+# CLOUDFLARE_API_TOKEN is accepted only as a deployment migration alias. New
+# deployments use CLOUDFLARE_AI_TOKEN; neither value ever leaves this module.
+CLOUDFLARE_AI_TOKEN = os.getenv("CLOUDFLARE_AI_TOKEN") or os.getenv("CLOUDFLARE_API_TOKEN")
+CLOUDFLARE_API_TOKEN = CLOUDFLARE_AI_TOKEN
+BLUESMINDS_API_KEY = os.getenv("BLUESMINDS_API_KEY")
+# Verified against BluesMinds' OpenAI-compatible API documentation.  The .ai
+# hostname was a non-routable placeholder and is retained only as an explicit
+# environment override if a deployment needs a private gateway.
+BLUESMINDS_BASE_URL = os.getenv("BLUESMINDS_BASE_URL", "https://api.bluesminds.com/v1").rstrip("/")
+_MODEL_ROUTER = VeyroModelRouter()
 
 
 def _configured_capabilities(name, default):
@@ -83,19 +101,17 @@ VISION_FALLBACK_CAPABILITIES = _configured_capabilities(
 CLOUDFLARE_VISION_MODEL = VISION_FALLBACK_MODEL
 CLOUDFLARE_TEXT_FALLBACK_MODEL = TEXT_FALLBACK_MODEL
 NVIDIA_VISION_MODEL = VISION_PRIMARY_MODEL
-MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "512"))
+MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "1024"))
 # Procfile is `web: gunicorn app:app` with no --timeout, so Gunicorn
 # uses its default worker timeout of 30 seconds. Provider waits must
 # fit sequentially (NVIDIA then Cloudflare) with leftover margin for
 # image prep and response handling.
 GUNICORN_WORKER_TIMEOUT_SECONDS = 30
-# OpenRouter can make one short 429 retry before Cloudflare is used.  The
-# combined worst case stays below Gunicorn's 30 second default timeout.
-OPENROUTER_TIMEOUT_SECONDS = 8
+# Each provider attempt is bounded below Gunicorn's default 30-second timeout.
+OPENROUTER_TIMEOUT_SECONDS = 15
+GEMINI_TIMEOUT_SECONDS = 12
 NVIDIA_TIMEOUT_SECONDS = 12
 CLOUDFLARE_TIMEOUT_SECONDS = 8
-MAX_RATE_LIMIT_RETRY_DELAY_SECONDS = 1
-DEFAULT_RATE_LIMIT_RETRY_DELAY_SECONDS = 0.25
 MAX_SAFE_RETRY_AFTER_SECONDS = 60
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -152,6 +168,17 @@ class ProviderUnavailableError(RuntimeError):
         self.retry_after = None
 
 
+class ProviderInvalidRequestError(ValueError):
+    """An upstream rejected this request; trying another provider is misleading."""
+
+    def __init__(self, provider, stage, status_code=400):
+        super().__init__("Upstream AI provider rejected the request")
+        self.provider = provider
+        self.stage = stage
+        self.status_code = status_code
+        self.retry_after = None
+
+
 _FINAL_ANSWER_SECTION_RE = re.compile(
     r"(?ims)^\s*(?:#{1,6}\s*)?(?:\*\*)?final\s+answer(?:\*\*)?\s*:\s*(?P<answer>\S[\s\S]*)$"
 )
@@ -177,10 +204,15 @@ def _final_user_facing_text(text, provider, stage):
 
     # A clearly separated final answer is the only allowed recovery from a
     # response that also contains reasoning/scratchpad material.
-    final_section = _FINAL_ANSWER_SECTION_RE.search(candidate)
-    if final_section:
-        candidate = final_section.group("answer").strip()
+    leaked_reasoning = bool(
+        _LEAKED_REASONING_PREFIX_RE.match(candidate)
+        or re.search(r"<think(?:\s[^>]*)?>", candidate, re.IGNORECASE)
+    )
+    if not leaked_reasoning:
+        return candidate
 
+    final_section = _FINAL_ANSWER_SECTION_RE.search(candidate)
+    candidate = final_section.group("answer").strip() if final_section else ""
     if (
         not candidate
         or _LEAKED_REASONING_PREFIX_RE.match(candidate)
@@ -276,9 +308,38 @@ def prepare_vision_image(image_bytes, declared_mime=None):
 openrouter_client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
     api_key=OPENROUTER_API_KEY,
+    max_retries=0,
 )
 
 MODEL_REGISTRY = {
+    "cloudflare_glm_4_7_flash": {
+        "provider": "cloudflare", "model": "@cf/zai-org/glm-4.7-flash",
+        "capabilities": ("text", "chat"), "role": "fast", "cost_class": "free_allocation",
+    },
+    "cloudflare_gemma_4": {
+        "provider": "cloudflare", "model": "@cf/google/gemma-4-26b-a4b-it",
+        "capabilities": ("text", "chat", "vision", "ocr"), "role": "general", "cost_class": "free_allocation",
+    },
+    "cloudflare_nemotron_3": {
+        "provider": "cloudflare", "model": "@cf/nvidia/nemotron-3-120b-a12b",
+        "capabilities": ("text", "chat", "reasoning"), "role": "reasoning", "cost_class": "free_allocation",
+    },
+    "cloudflare_llama_vision": {
+        "provider": "cloudflare", "model": "@cf/meta/llama-3.2-11b-vision-instruct",
+        "capabilities": ("vision", "ocr"), "role": "vision_fallback", "cost_class": "free_allocation",
+    },
+    "bluesminds_glm_5_1": {
+        "provider": "bluesminds", "model": "z-ai/glm-5.1",
+        "capabilities": ("text", "chat", "reasoning"), "role": "secondary", "cost_class": "limited_free_credit",
+    },
+    "bluesminds_deepseek_r1": {
+        "provider": "bluesminds", "model": "deepseek-r1",
+        "capabilities": ("text", "chat", "reasoning"), "role": "reasoning_fallback", "cost_class": "limited_free_credit",
+    },
+    "bluesminds_deepseek_v3": {
+        "provider": "bluesminds", "model": "deepseek-v3",
+        "capabilities": ("text", "chat"), "role": "general_fallback", "cost_class": "limited_free_credit",
+    },
     "text": {
         "provider": TEXT_PRIMARY_PROVIDER,
         "model": TEXT_MODEL,
@@ -311,6 +372,7 @@ def _configured(value):
 
 
 def provider_capabilities():
+    router = _MODEL_ROUTER
     return {
         "openrouter": {
             "configured": _configured(OPENROUTER_API_KEY),
@@ -320,10 +382,24 @@ def provider_capabilities():
             "configured": _configured(NVIDIA_API_KEY),
             "supports": ["vision", "ocr"],
         },
+        "gemini": {
+            "configured": _configured(GEMINI_API_KEY),
+            "supports": ["text", "chat"],
+        },
         "cloudflare": {
-            "configured": _configured(CLOUDFLARE_ACCOUNT_ID)
-            and _configured(CLOUDFLARE_API_TOKEN),
-            "supports": ["text", "chat", "vision"],
+            "configured": router.provider_configured("cloudflare"),
+            "enabled_for_routing": router.provider_routing_enabled("cloudflare"),
+            "supports": ["text", "chat", "vision", "ocr", "image_generation"],
+        },
+        "bluesminds": {
+            "configured": router.provider_configured("bluesminds"),
+            "enabled_for_routing": router.provider_routing_enabled("bluesminds"),
+            "supports": ["text", "chat"],
+        },
+        "bytez": {
+            "configured": router.provider_configured("bytez"),
+            "enabled_for_routing": router.provider_routing_enabled("bytez"),
+            "supports": [],
         },
     }
 
@@ -345,7 +421,12 @@ def get_active_ai_config():
         "vision_fallback_capabilities": sorted(VISION_FALLBACK_CAPABILITIES),
         "openrouter": "PRESENT" if caps["openrouter"]["configured"] else "MISSING",
         "nvidia": "PRESENT" if caps["nvidia"]["configured"] else "MISSING",
+        "gemini": "PRESENT" if caps["gemini"]["configured"] else "MISSING",
         "cloudflare": "PRESENT" if caps["cloudflare"]["configured"] else "MISSING",
+        "cloudflare_routing": "ENABLED" if caps["cloudflare"]["enabled_for_routing"] else "DISABLED",
+        "bluesminds": "PRESENT" if caps["bluesminds"]["configured"] else "MISSING",
+        "bytez": "PRESENT" if caps["bytez"]["configured"] else "MISSING",
+        "model_routes": _MODEL_ROUTER.catalog(),
     }
 
 
@@ -401,53 +482,43 @@ def _log_provider_failure(provider, stage, status_code, error):
     )
 
 
+def _raise_normalized_provider_error(provider, stage, response):
+    """Map only safe HTTP categories to provider-neutral exceptions."""
+    status_code = getattr(response, "status_code", 0) or 0
+    if status_code == 429:
+        raise ProviderRateLimitError(provider, stage, status_code, _retry_after_seconds(response))
+    if status_code in {400, 404, 422}:
+        raise ProviderInvalidRequestError(provider, stage, status_code)
+    # 401/403 are configured-provider failures (including a Workers AI model
+    # license that was not accepted). They are never shown verbatim to users.
+    if status_code in {401, 403} or status_code >= 500:
+        raise ProviderUnavailableError(provider, stage, status_code)
+    raise ProviderUnavailableError(provider, stage, status_code or 503)
+
+
 def _openrouter_completion(stage, **request_kwargs):
-    """Run one OpenRouter request with no more than one short 429 retry."""
+    """Run exactly one OpenRouter request; the router owns failover."""
     request_kwargs.setdefault("timeout", OPENROUTER_TIMEOUT_SECONDS)
-    for attempt in range(2):
-        try:
-            return openrouter_client.chat.completions.create(**request_kwargs)
-        except RateLimitError as error:
-            status_code = _response_status_code(error)
-            retry_after = _retry_after_seconds(error)
-            _log_provider_failure(
-                "openrouter",
-                stage,
-                status_code,
-                error,
-            )
-
-            retry_delay = (
-                retry_after
-                if retry_after is not None
-                else DEFAULT_RATE_LIMIT_RETRY_DELAY_SECONDS
-            )
-            if (
-                attempt == 0
-                and retry_delay <= MAX_RATE_LIMIT_RETRY_DELAY_SECONDS
-            ):
-                time.sleep(retry_delay)
-                continue
-
-            raise ProviderRateLimitError(
-                "openrouter",
-                stage,
-                status_code=status_code,
-                retry_after=retry_after,
-            ) from None
-        except (APITimeoutError, APIConnectionError) as error:
-            _log_provider_failure("openrouter", stage, 0, error)
-            raise ProviderUnavailableError("openrouter", stage) from None
+    try:
+        return openrouter_client.chat.completions.create(**request_kwargs)
+    except RateLimitError as error:
+        status_code = _response_status_code(error)
+        retry_after = _retry_after_seconds(error)
+        _log_provider_failure("openrouter", stage, status_code, error)
+        raise ProviderRateLimitError(
+            "openrouter", stage, status_code=status_code, retry_after=retry_after,
+        ) from None
+    except (APITimeoutError, APIConnectionError) as error:
+        _log_provider_failure("openrouter", stage, 0, error)
+        raise ProviderUnavailableError("openrouter", stage) from None
 
 
 def _cloudflare_text_configured():
-    return _configured(CLOUDFLARE_ACCOUNT_ID) and _configured(
-        CLOUDFLARE_API_TOKEN
-    )
+    return _MODEL_ROUTER.provider_configured("cloudflare")
 
 
 def _cloudflare_text_reply(result):
-    """Extract Workers AI's documented final text response field only."""
+    """Extract final text from Workers AI's verified response variants."""
     payload = result.get("result") if isinstance(result, dict) else None
     if not isinstance(payload, dict):
         raise ValueError("Cloudflare text response is malformed.")
@@ -455,6 +526,16 @@ def _cloudflare_text_reply(result):
     response = payload.get("response")
     if isinstance(response, str) and response.strip():
         return response
+
+    # Nemotron currently returns the OpenAI-compatible `choices` shape from
+    # Workers AI. Read final message content only; do not inspect reasoning or
+    # other auxiliary response fields.
+    choices = payload.get("choices")
+    if isinstance(choices, list) and choices:
+        message = choices[0].get("message") if isinstance(choices[0], dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str) and content.strip():
+            return content
 
     raise ValueError("Cloudflare text response has no final answer.")
 
@@ -491,10 +572,7 @@ def cloudflare_text(
         )
     except requests.RequestException as error:
         _log_provider_failure("cloudflare", stage, 0, error)
-        raise ProviderRateLimitError(
-            "cloudflare",
-            stage,
-        ) from None
+        raise ProviderUnavailableError("cloudflare", stage) from None
 
     status_code = response.status_code
     if status_code != 200:
@@ -505,12 +583,7 @@ def cloudflare_text(
             status_code,
             error,
         )
-        raise ProviderRateLimitError(
-            "cloudflare",
-            stage,
-            status_code=status_code,
-            retry_after=_retry_after_seconds(response),
-        ) from None
+        _raise_normalized_provider_error("cloudflare", stage, response)
 
     try:
         reply = _cloudflare_text_reply(response.json())
@@ -520,11 +593,7 @@ def cloudflare_text(
         raise
     except (AttributeError, TypeError, ValueError) as error:
         _log_provider_failure("cloudflare", stage, status_code, error)
-        raise ProviderRateLimitError(
-            "cloudflare",
-            stage,
-            status_code=status_code,
-        ) from None
+        raise ProviderRateLimitError("cloudflare", stage, status_code=status_code) from None
 
 
 def _translate_to_hindi(vision_reply):
@@ -571,14 +640,21 @@ def _final_message_content(message, provider="openrouter", stage="text_primary")
 
 
 def _openrouter_text(messages, temperature, token_limit, model, stage):
-    response = _openrouter_completion(
-        stage,
-        model=model,
-        messages=messages,
-        temperature=temperature,
-        max_tokens=token_limit,
-        extra_body={"reasoning": {"exclude": True}},
-    )
+    request_kwargs = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": token_limit,
+    }
+    # `openrouter/free` dynamically selects an upstream free model. Some
+    # eligible selections reject OpenRouter's reasoning extension with 400,
+    # while the same request succeeds without it. Final-output safety remains
+    # enforced below for every provider response.
+    if model != "openrouter/free":
+        reasoning = {"effort": "none"} if stage == TEXT_FAST else {"exclude": True}
+        request_kwargs["extra_body"] = {"reasoning": reasoning}
+
+    response = _openrouter_completion(stage, **request_kwargs)
     return _final_message_content(
         response.choices[0].message,
         provider="openrouter",
@@ -586,14 +662,148 @@ def _openrouter_text(messages, temperature, token_limit, model, stage):
     )
 
 
+def _gemini_message_text(message):
+    """Extract only textual Veyro message content for Gemini."""
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str):
+        return content
+    if isinstance(content, (list, tuple)):
+        parts = []
+        for part in content:
+            text = part.get("text") if isinstance(part, dict) else getattr(part, "text", None)
+            if isinstance(text, str):
+                parts.append(text)
+        if parts:
+            return "".join(parts)
+    raise ValueError("Gemini text messages must contain text.")
+
+
+def _gemini_text_payload(messages, temperature, max_tokens):
+    """Map Veyro's system/user/assistant history to Gemini's text schema."""
+    system_parts = []
+    contents = []
+    for message in messages:
+        role = message.get("role") if isinstance(message, dict) else None
+        text = _gemini_message_text(message)
+        if role == "system":
+            system_parts.append({"text": text})
+        elif role == "assistant":
+            contents.append({"role": "model", "parts": [{"text": text}]})
+        elif role == "user":
+            contents.append({"role": "user", "parts": [{"text": text}]})
+        else:
+            raise ValueError("Gemini text messages must use system, user, or assistant roles.")
+
+    payload = {
+        "contents": contents,
+        "generationConfig": {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+        },
+    }
+    if system_parts:
+        payload["systemInstruction"] = {"parts": system_parts}
+    return payload
+
+
+def _gemini_final_text(payload):
+    candidates = payload.get("candidates") if isinstance(payload, dict) else None
+    if not isinstance(candidates, list) or not candidates:
+        raise ValueError("Gemini text response has no candidates.")
+    content = candidates[0].get("content") if isinstance(candidates[0], dict) else None
+    parts = content.get("parts") if isinstance(content, dict) else None
+    if not isinstance(parts, list):
+        raise ValueError("Gemini text response has no final content.")
+    text_parts = [
+        part.get("text") for part in parts
+        if isinstance(part, dict) and isinstance(part.get("text"), str)
+    ]
+    final_text = "".join(text_parts)
+    if not final_text.strip():
+        raise ValueError("Gemini text response is empty.")
+    return final_text
+
+
+def gemini_text(messages, temperature, max_tokens, model, stage):
+    """One bounded Gemini text completion; routing owns all failover."""
+    if not _configured(GEMINI_API_KEY):
+        raise ProviderUnavailableError("gemini", stage)
+    model_id = str(model or "").removeprefix("models/")
+    try:
+        response = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent",
+            headers={
+                "x-goog-api-key": GEMINI_API_KEY,
+                "Content-Type": "application/json",
+            },
+            json=_gemini_text_payload(messages, temperature, max_tokens),
+            timeout=GEMINI_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as error:
+        _log_provider_failure("gemini", stage, 0, error)
+        raise ProviderUnavailableError("gemini", stage) from None
+
+    if response.status_code != 200:
+        _log_provider_failure("gemini", stage, response.status_code, requests.HTTPError())
+        _raise_normalized_provider_error("gemini", stage, response)
+    try:
+        return _final_user_facing_text(
+            _gemini_final_text(response.json()), "gemini", stage,
+        )
+    except ProviderOutputSafetyError as error:
+        _log_provider_failure("gemini", stage, response.status_code, error)
+        raise
+    except (AttributeError, TypeError, ValueError) as error:
+        _log_provider_failure("gemini", stage, response.status_code, error)
+        raise ProviderUnavailableError("gemini", stage, response.status_code) from None
+
+
+def bluesminds_text(messages, temperature, max_tokens, model, stage):
+    """OpenAI-compatible BluesMinds adapter, used only when explicitly keyed."""
+    if not _configured(BLUESMINDS_API_KEY):
+        raise ProviderUnavailableError("bluesminds", stage)
+    try:
+        response = requests.post(
+            f"{BLUESMINDS_BASE_URL}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {BLUESMINDS_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "stream": False,
+            },
+            timeout=CLOUDFLARE_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as error:
+        _log_provider_failure("bluesminds", stage, 0, error)
+        raise ProviderUnavailableError("bluesminds", stage) from None
+    if response.status_code != 200:
+        _log_provider_failure("bluesminds", stage, response.status_code, requests.HTTPError())
+        _raise_normalized_provider_error("bluesminds", stage, response)
+    try:
+        payload = response.json()
+        choice = (payload.get("choices") or [])[0]
+        content = (choice.get("message") or {}).get("content")
+        return _final_user_facing_text(content, "bluesminds", stage)
+    except (AttributeError, IndexError, TypeError, ValueError) as error:
+        _log_provider_failure("bluesminds", stage, response.status_code, error)
+        raise ProviderUnavailableError("bluesminds", stage, response.status_code) from None
+
+
 def _run_text_provider(provider, model, messages, temperature, token_limit, stage):
     """Dispatch only centrally configured supported text adapters."""
     def call_adapter():
+        if provider == "gemini":
+            return gemini_text(messages, temperature, token_limit, model, stage)
         if provider == "openrouter":
             return _openrouter_text(messages, temperature, token_limit, model, stage)
         if provider == "cloudflare":
             if not _cloudflare_text_configured():
-                raise ProviderRateLimitError("cloudflare", stage, status_code=503)
+                raise ProviderUnavailableError("cloudflare", stage)
             return cloudflare_text(
                 messages,
                 temperature,
@@ -601,13 +811,76 @@ def _run_text_provider(provider, model, messages, temperature, token_limit, stag
                 model=model,
                 stage=stage,
             )
-        raise ProviderRateLimitError(provider or "configured", stage, status_code=503)
+        if provider == "bluesminds":
+            return bluesminds_text(messages, temperature, token_limit, model, stage)
+        raise ProviderUnavailableError(provider or "configured", stage)
 
     return observed_provider_call(provider, model, stage, call_adapter)
 
 
-def complete_text(messages, temperature=0.3, max_tokens=None):
+_LAST_RESULT_METADATA = None
+
+
+def last_result_metadata():
+    """Safe internal metadata for diagnostics; never returned by Flask routes."""
+    return _LAST_RESULT_METADATA.copy() if _LAST_RESULT_METADATA else None
+
+
+def _complete_text_route(messages, temperature, token_limit, task):
+    global _LAST_RESULT_METADATA
+    router = _MODEL_ROUTER
+    attempted = False
+    last_retryable = None
+    attempted_candidates = set()
+    blocked_providers = set()
+    for candidate in router.route(task):
+        if candidate.provider in blocked_providers:
+            continue
+        candidate_key = (candidate.provider, candidate.model)
+        if candidate_key in attempted_candidates:
+            continue
+        attempted_candidates.add(candidate_key)
+        attempted = True
+        started = time.monotonic()
+        try:
+            result = _run_text_provider(
+                candidate.provider, candidate.model, messages, temperature,
+                token_limit, task,
+            )
+            router.cooldown.record_success(candidate.provider, candidate.model)
+            _LAST_RESULT_METADATA = {
+                "provider": candidate.provider, "model": candidate.model,
+                "latency_ms": round((time.monotonic() - started) * 1000),
+                "fallback_used": last_retryable is not None,
+            }
+            return result
+        except ProviderOutputSafetyError as error:
+            _log_provider_failure(candidate.provider, task, 200, error)
+            raise
+        except ProviderInvalidRequestError:
+            raise
+        except (ProviderRateLimitError, ProviderUnavailableError) as error:
+            router.cooldown.record_transient_failure(candidate.provider, candidate.model)
+            if isinstance(error, ProviderRateLimitError) and candidate.provider == "openrouter":
+                # A free-tier OpenRouter 429 can represent account-wide
+                # throttling, so do not spend this request on another alias.
+                blocked_providers.add("openrouter")
+            last_retryable = error
+            _log_provider_failure(candidate.provider, task, error.status_code, error)
+    if last_retryable:
+        if isinstance(last_retryable, ProviderRateLimitError):
+            raise last_retryable
+        raise ProviderUnavailableError(last_retryable.provider, task, last_retryable.status_code)
+    raise ProviderUnavailableError("configured", task, 503 if not attempted else 502)
+
+
+def complete_text(messages, temperature=0.3, max_tokens=None, request_class=None):
+    """Complete text through the centralized fast/general/reasoning routes."""
     token_limit = MAX_TOKENS if max_tokens is None else max_tokens
+    if request_class in {TEXT_FAST, TEXT_GENERAL, TEXT_REASONING}:
+        return _complete_text_route(messages, temperature, token_limit, request_class)
+
+    # Compatibility for callers that provided an unsupported legacy class.
     try:
         return _run_text_provider(
             TEXT_PRIMARY_PROVIDER,
@@ -643,6 +916,32 @@ def complete_text(messages, temperature=0.3, max_tokens=None):
                 status_code=fallback_error.status_code,
                 retry_after=retry_after,
             ) from None
+
+def _openrouter_vision_request(prompt, images, model):
+    """Run OpenRouter multimodal vision using Veyro's existing vision payload."""
+    payload = build_nvidia_vision_payload(model, prompt, images)
+
+    # Vision should answer directly instead of spending tokens on hidden reasoning.
+    payload["extra_body"] = {
+        "reasoning": {
+            "effort": "none",
+        }
+    }
+
+    response = _openrouter_completion(
+        VISION,
+        **payload,
+    )
+
+    return _final_message_content(
+        response.choices[0].message,
+        provider="openrouter",
+        stage=VISION,
+    )
+
+
+def openrouter_vision_many(prompt, images, model):
+    return _openrouter_vision_request(prompt, images, model)
 
 
 def _vision_result_in_requested_language(prompt, vision_reply):
@@ -702,17 +1001,25 @@ def _cloudflare_vision_request(prompt, images, model):
         f"https://api.cloudflare.com/client/v4/accounts/"
         f"{CLOUDFLARE_ACCOUNT_ID}/ai/run/{model}"
     )
-    response = requests.post(
-        url,
-        headers={
-            "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
-            "Content-Type": "application/json",
-        },
-        json=build_cloudflare_vision_payload(prompt, images),
-        timeout=CLOUDFLARE_TIMEOUT_SECONDS,
-    )
-    response.raise_for_status()
-    vision_reply = cloudflare_vision_final_text(response.json())
+    try:
+        response = requests.post(
+            url,
+            headers={
+                "Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}",
+                "Content-Type": "application/json",
+            },
+            json=build_cloudflare_vision_payload(prompt, images),
+            timeout=CLOUDFLARE_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as error:
+        _log_provider_failure("cloudflare", "vision", 0, error)
+        raise ProviderUnavailableError("cloudflare", "vision") from None
+    if response.status_code != 200:
+        _raise_normalized_provider_error("cloudflare", "vision", response)
+    try:
+        vision_reply = cloudflare_vision_final_text(response.json())
+    except (AttributeError, TypeError, ValueError):
+        raise ProviderUnavailableError("cloudflare", "vision", response.status_code) from None
     if not vision_reply:
         raise ValueError("Cloudflare Vision returned an empty response.")
     return _vision_result_in_requested_language(prompt, vision_reply)
@@ -734,12 +1041,16 @@ def cloudflare_vision_many(prompt, images, model=VISION_FALLBACK_MODEL):
 def _run_vision_provider(provider, model, prompt, images, stage):
     """Dispatch configured providers without exposing their payloads to routes."""
     def call_adapter():
+        if provider == "openrouter":
+            return openrouter_vision_many(prompt, images, model)
         if provider == "nvidia":
             if stage == "vision_primary" and len(images) == 1:
                 image = images[0]
                 return nvidia_vision(prompt, image["image_base64"], image["mime_type"])
             return nvidia_vision_many(prompt, images, model)
         if provider == "cloudflare":
+            if not _cloudflare_text_configured():
+                raise ProviderUnavailableError("cloudflare", stage)
             if stage == "vision_fallback" and len(images) == 1:
                 image = images[0]
                 return cloudflare_vision(prompt, image["image_base64"], image["mime_type"])
@@ -750,62 +1061,58 @@ def _run_vision_provider(provider, model, prompt, images, stage):
 
 
 def _complete_vision_images(prompt, images, fallback_images=None):
-    """One configured primary attempt followed by one configured fallback."""
-    try:
-        reply = _run_vision_provider(
-            VISION_PRIMARY_PROVIDER,
-            VISION_PRIMARY_MODEL,
-            prompt,
-            images,
-            "vision_primary",
-        )
-        return _final_user_facing_text(
-            reply,
-            VISION_PRIMARY_PROVIDER,
-            "vision_primary",
-        )
-    except ProviderOutputSafetyError as error:
-        _log_provider_failure(VISION_PRIMARY_PROVIDER, "vision_primary", 200, error)
-        raise
-    except Exception as primary_error:
-        _log_provider_failure(
-            VISION_PRIMARY_PROVIDER,
-            "vision_primary",
-            _response_status_code(primary_error),
-            primary_error,
-        )
+    """Try the centralized Gemma, licensed Llama, then existing vision route."""
+    global _LAST_RESULT_METADATA
+    last_error = None
+    for candidate in _MODEL_ROUTER.route(VISION):
+        started = time.monotonic()
+        try:
+            reply = _run_vision_provider(candidate.provider, candidate.model, prompt, images, VISION)
+            result = _final_user_facing_text(reply, candidate.provider, VISION)
+            _MODEL_ROUTER.cooldown.record_success(candidate.provider, candidate.model)
+            _LAST_RESULT_METADATA = {
+                "provider": candidate.provider, "model": candidate.model,
+                "latency_ms": round((time.monotonic() - started) * 1000),
+                "fallback_used": last_error is not None,
+            }
+            return result
+        except ProviderOutputSafetyError:
+            raise
+        except ProviderInvalidRequestError:
+            raise
+        except (ProviderRateLimitError, ProviderUnavailableError, requests.RequestException) as error:
+            _MODEL_ROUTER.cooldown.record_transient_failure(candidate.provider, candidate.model)
+            last_error = error
+            _log_provider_failure(candidate.provider, VISION, getattr(error, "status_code", 0), error)
+        except Exception as error:
+            # Existing adapters can still expose a transport exception; do not
+            # let it leak but retain the tried-and-true final provider fallback.
+            last_error = error
+            _log_provider_failure(candidate.provider, VISION, _response_status_code(error), error)
+    raise ProviderUnavailableError(getattr(last_error, "provider", "configured"), VISION) from None
 
+
+def _complete_vision_images_legacy(prompt, images, fallback_images=None):
+    """Pre-router compatibility chain for integrations calling this API directly."""
     try:
-        reply = _run_vision_provider(
-            VISION_FALLBACK_PROVIDER,
-            VISION_FALLBACK_MODEL,
-            prompt,
-            fallback_images or images,
-            "vision_fallback",
-        )
-        return _final_user_facing_text(
-            reply,
-            VISION_FALLBACK_PROVIDER,
-            "vision_fallback",
-        )
-    except ProviderOutputSafetyError as error:
-        _log_provider_failure(VISION_FALLBACK_PROVIDER, "vision_fallback", 200, error)
+        reply = _run_vision_provider(VISION_PRIMARY_PROVIDER, VISION_PRIMARY_MODEL, prompt, images, "vision_primary")
+        return _final_user_facing_text(reply, VISION_PRIMARY_PROVIDER, "vision_primary")
+    except ProviderOutputSafetyError:
         raise
     except Exception as error:
-        _log_provider_failure(
-            VISION_FALLBACK_PROVIDER,
-            "vision_fallback",
-            _response_status_code(error),
-            error,
-        )
-        raise ProviderUnavailableError(
-            VISION_FALLBACK_PROVIDER,
-            "vision_fallback",
-        ) from None
+        _log_provider_failure(VISION_PRIMARY_PROVIDER, "vision_primary", _response_status_code(error), error)
+    try:
+        reply = _run_vision_provider(VISION_FALLBACK_PROVIDER, VISION_FALLBACK_MODEL, prompt, fallback_images or images, "vision_fallback")
+        return _final_user_facing_text(reply, VISION_FALLBACK_PROVIDER, "vision_fallback")
+    except ProviderOutputSafetyError:
+        raise
+    except Exception as error:
+        _log_provider_failure(VISION_FALLBACK_PROVIDER, "vision_fallback", _response_status_code(error), error)
+        raise ProviderUnavailableError(VISION_FALLBACK_PROVIDER, "vision_fallback") from None
 
 
-def complete_vision(prompt, image_base64, mime_type, fallback_mime_type=None):
-    """Compatibility single-image wrapper around the configured vision chain."""
+def complete_vision(prompt, image_base64, mime_type, fallback_mime_type=None, request_class=None):
+    """Single-image wrapper; the application opts into the central router."""
     primary_images = [{
         "image_base64": image_base64,
         "mime_type": mime_type,
@@ -814,7 +1121,9 @@ def complete_vision(prompt, image_base64, mime_type, fallback_mime_type=None):
         "image_base64": image_base64,
         "mime_type": fallback_mime_type or mime_type,
     }]
-    return _complete_vision_images(prompt, primary_images, fallback_images)
+    if request_class == VISION:
+        return _complete_vision_images(prompt, primary_images, fallback_images)
+    return _complete_vision_images_legacy(prompt, primary_images, fallback_images)
 
 
 def complete_vision_batch(prompt, images):
@@ -871,6 +1180,7 @@ def describe_images(prompt, attachments):
                 request_prompt,
                 image["image_base64"],
                 image["mime_type"],
+                request_class=VISION,
             ),
         }
         for image in images
@@ -881,5 +1191,7 @@ def log_active_ai_config():
     config = get_active_ai_config()
     print("===== ACTIVE AI CONFIG =====")
     for key, value in config.items():
+        if key == "model_routes":
+            continue
         print(f"{key}: {value}")
     print("============================")

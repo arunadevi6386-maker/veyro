@@ -251,6 +251,26 @@ def migrate_admin_schema():
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
+            CREATE TABLE IF NOT EXISTS ai_model_readiness (
+                model_key TEXT PRIMARY KEY,
+                user_routing_enabled INTEGER NOT NULL DEFAULT 0 CHECK (user_routing_enabled IN (0, 1)),
+                live_verified INTEGER NOT NULL DEFAULT 0 CHECK (live_verified IN (0, 1)),
+                health_state TEXT,
+                last_checked_at TIMESTAMP,
+                last_success_at TIMESTAMP,
+                last_failure_at TIMESTAMP,
+                last_failure_class TEXT,
+                cooldown_until TIMESTAMP,
+                requests INTEGER NOT NULL DEFAULT 0,
+                successes INTEGER NOT NULL DEFAULT 0,
+                retryable_failures INTEGER NOT NULL DEFAULT 0,
+                fallbacks INTEGER NOT NULL DEFAULT 0,
+                approx_latency_ms INTEGER,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_by INTEGER,
+                FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
             CREATE TABLE IF NOT EXISTS content_reports (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 reporter_user_id INTEGER,
@@ -324,6 +344,8 @@ def migrate_admin_schema():
             ON admin_audit_events(actor_user_id, action);
             CREATE INDEX IF NOT EXISTS idx_ai_events_created_provider
             ON ai_request_events(created_at DESC, provider, status);
+            CREATE INDEX IF NOT EXISTS idx_ai_model_readiness_updated
+            ON ai_model_readiness(updated_at DESC);
             CREATE INDEX IF NOT EXISTS idx_reports_status_created
             ON content_reports(status, created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_reports_message
@@ -1250,6 +1272,88 @@ def get_all_settings():
                 item["value"] = ADMIN_SETTING_DEFINITIONS[item["setting_key"]]["default"]
             result[item["setting_key"]] = item
         return result
+    finally:
+        conn.close()
+
+
+def get_ai_model_readiness(model_key):
+    """Return bounded model readiness metadata; never provider credentials."""
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            "SELECT * FROM ai_model_readiness WHERE model_key = ?",
+            (str(model_key)[:100],),
+        ).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        for key in ("user_routing_enabled", "live_verified"):
+            result[key] = bool(result.get(key))
+        return result
+    except sqlite3.OperationalError:
+        # Model readiness is fail-closed if an older database has not completed
+        # its idempotent admin migration yet.
+        return None
+    finally:
+        conn.close()
+
+
+def update_ai_model_readiness(
+    model_key, *, user_routing_enabled=None, live_verified=None, health_state=None,
+    last_failure_class=None, checked=False, succeeded=False, failed=False,
+    retryable_failure=False, cooldown_seconds=None, clear_cooldown=False,
+    approx_latency_ms=None, updated_by=None,
+):
+    """Persist safe operational counters and state for one approved model."""
+    key = str(model_key)[:100]
+    conn = connect_db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("INSERT OR IGNORE INTO ai_model_readiness (model_key) VALUES (?)", (key,))
+        assignments, params = [], []
+        if user_routing_enabled is not None:
+            assignments.append("user_routing_enabled = ?")
+            params.append(int(bool(user_routing_enabled)))
+        if live_verified is not None:
+            assignments.append("live_verified = ?")
+            params.append(int(bool(live_verified)))
+        if health_state is not None:
+            assignments.append("health_state = ?")
+            params.append(str(health_state)[:32])
+        if last_failure_class is not None:
+            assignments.append("last_failure_class = ?")
+            params.append(str(last_failure_class)[:64])
+        if checked:
+            assignments.append("last_checked_at = CURRENT_TIMESTAMP")
+            assignments.append("requests = requests + 1")
+        if succeeded:
+            assignments.append("last_success_at = CURRENT_TIMESTAMP")
+            assignments.append("successes = successes + 1")
+            assignments.append("last_failure_class = NULL")
+        if failed:
+            assignments.append("last_failure_at = CURRENT_TIMESTAMP")
+        if retryable_failure:
+            assignments.append("retryable_failures = retryable_failures + 1")
+        if cooldown_seconds is not None:
+            seconds = max(1, min(3600, int(cooldown_seconds)))
+            assignments.append("cooldown_until = datetime('now', ?)")
+            params.append(f"+{seconds} seconds")
+        elif clear_cooldown:
+            assignments.append("cooldown_until = NULL")
+        if approx_latency_ms is not None:
+            assignments.append("approx_latency_ms = ?")
+            params.append(max(0, min(300000, int(approx_latency_ms))))
+        assignments.extend(("updated_at = CURRENT_TIMESTAMP", "updated_by = ?"))
+        params.extend((updated_by, key))
+        conn.execute(
+            f"UPDATE ai_model_readiness SET {', '.join(assignments)} WHERE model_key = ?",
+            params,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 

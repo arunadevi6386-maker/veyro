@@ -41,6 +41,9 @@
     <link rel="stylesheet"
           href="{{ url_for('static', filename='style_v2.css') }}">
 
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='scrollbars.css') }}">
+
 </head>
 
 <body>
@@ -107,12 +110,15 @@
     <nav class="sidebar-menu">
 
         <button
+            id="skillsNav"
             class="menu-item active"
-            type="button">
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded="false">
 
-            <i class="fa-regular fa-comments"></i>
+            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
 
-            <span>Chats</span>
+            <span>Skills</span>
 
         </button>
 
@@ -130,8 +136,11 @@
         </button>
 
         <button
+            id="historyNav"
             class="menu-item"
-            type="button">
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded="false">
 
             <i class="fa-solid fa-clock-rotate-left"></i>
 
@@ -150,14 +159,6 @@
 
             <span>Recent Chats</span>
 
-            <button
-                class="icon-btn"
-                type="button">
-
-                <i class="fa-solid fa-list"></i>
-
-            </button>
-
         </div>
 
         <div id="recentChats">
@@ -169,48 +170,39 @@
     </div>
 
 
-    <!-- Settings -->
-
-    <button
-        class="menu-item settings-item"
-        type="button">
-
-        <i class="fa-solid fa-gear"></i>
-
-        <span>Settings</span>
-
-    </button>
-
-
-    <!-- User -->
+    <!-- Bottom actions -->
 
     <div class="sidebar-footer">
+        <div class="sidebar-account-row">
+        <button
+            id="accountProfileBtn"
+            class="sidebar-profile-button"
+            type="button"
+            aria-label="Open account profile">
+            <span id="sidebarProfileAvatar" class="sidebar-account-avatar" aria-hidden="true">
+                {% if account_profile.initials %}
+                    {{ account_profile.initials }}
+                {% else %}
+                    <i class="fa-solid fa-user"></i>
+                {% endif %}
+            </span>
+            <span class="sidebar-account-copy">
+                <strong id="sidebarProfileName">{{ account_profile.display_name }}</strong>
+                <small id="sidebarPlanLabel">{{ subscription_plan_name }}</small>
+            </span>
+        </button>
 
-        <a
-            class="profile-btn"
-            href="/privacy">
-
-            <i class="fa-regular fa-circle-question"></i>
-
-            <span>Privacy</span>
-
-        </a>
-
-        <a
-            class="profile-btn"
-            href="/acceptable-use">
-            <span>Acceptable use</span>
-        </a>
-
-        <a
-            class="profile-btn"
-            href="/logout">
-
-            <i class="fa-solid fa-right-from-bracket"></i>
-
-            <span>Logout</span>
-
-        </a>
+        <button
+            id="settingsBtn"
+            class="sidebar-settings-button"
+            type="button"
+            aria-label="Open Settings"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            title="Settings">
+            <i class="fa-solid fa-gear" aria-hidden="true"></i>
+        </button>
+        </div>
 
     </div>
 
@@ -239,7 +231,8 @@
         id="mobileMenuBtn"
         class="mobile-menu-btn"
         type="button"
-        aria-label="Open menu">
+        aria-label="Open menu"
+        aria-expanded="false">
 
         <i class="fa-solid fa-bars"></i>
 
@@ -251,13 +244,21 @@
 
             <div class="top-right">
 
-                <div class="status status-subscription" title="Subscription">
+                <button
+                    id="subscriptionButton"
+                    class="status status-subscription"
+                    type="button"
+                    title="Manage subscription"
+                    aria-label="Manage subscription"
+                    aria-haspopup="dialog"
+                    aria-expanded="false"
+                    {% if not subscription_top_action["visible"] %}hidden{% endif %}>
 
                     <span class="status-dot"></span>
 
-                    <span>Subscription</span>
+                    <span id="subscriptionTopLabel">{{ subscription_top_action["label"] }}</span>
 
-                </div>
+                </button>
 
                 <button
                     id="themeToggle"
@@ -385,20 +386,37 @@
 
         </section>
 
-        <!-- Typing -->
+        <!-- Composer region keeps the typing indicator and footer together for
+             the mobile keyboard layout. -->
+        <div class="composer-region">
 
-        <div id="typing"
-             class="typing"
-             style="display:none;">
+            <!-- Typing -->
 
-            <i class="fa-solid fa-circle-notch fa-spin"></i>
+            <div id="typing"
+                 class="typing"
+                 style="display:none;">
 
-            <span>AI is typing...</span>
+                <i class="fa-solid fa-circle-notch fa-spin"></i>
 
-        </div>
-                <!-- ================= INPUT AREA ================= -->
+                <span>AI is typing...</span>
 
-        <footer class="bottom">
+            </div>
+
+            <div id="mobileChatActions" class="mobile-chat-actions">
+                <button
+                    id="jumpToLatest"
+                    class="jump-to-latest"
+                    type="button"
+                    aria-label="Jump to latest message"
+                    title="Jump to latest message"
+                    data-generating="false"
+                    hidden>
+                    <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
+                </button>
+            </div>
+                    <!-- ================= INPUT AREA ================= -->
+
+            <footer class="bottom">
 
             <div class="input-box">
 
@@ -417,6 +435,31 @@
                     </button>
                 </div>
 
+                <div
+                    id="selectedContextChip"
+                    class="selected-context-chip"
+                    role="status"
+                    hidden>
+                    <div class="selected-context-copy">
+                        <span class="selected-context-label">Asked about</span>
+                        <span id="selectedContextPreview" class="selected-context-preview"></span>
+                    </div>
+                    <button
+                        id="removeSelectedContext"
+                        type="button"
+                        aria-label="Remove selected context"
+                        title="Remove selected context">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+
+                <div id="mediaComposerMode" class="media-composer-mode" role="status" hidden>
+                    <span id="mediaComposerModeLabel"></span>
+                    <button id="cancelMediaComposerMode" type="button" aria-label="Exit media generation mode" title="Exit media generation mode">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
+
                 <!-- Message -->
 
                 <textarea
@@ -430,7 +473,7 @@
                 <input
                     type="file"
                     id="imageInput"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
                     multiple
                     hidden
                 >
@@ -448,6 +491,10 @@
                     aria-label="Selected attachments"
                 ></div>
                 <div id="attachmentError" class="attachment-error" role="alert" hidden></div>
+                <div id="composerDropOverlay" class="composer-drop-overlay" aria-hidden="true">
+                    <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
+                    <span>Drop files here</span>
+                </div>
 
                 <!-- Bottom Tools -->
 
@@ -477,15 +524,36 @@
 
                     <div class="right-tools">
 
-                        <button
-                            id="modelBtn"
-                            class="model-btn">
+                        <div id="responseModeControl" class="response-mode-control">
+                            <button
+                                id="responseModeButton"
+                                class="model-btn response-mode-button"
+                                type="button"
+                                aria-haspopup="menu"
+                                aria-expanded="false"
+                                aria-controls="responseModePopover">
+                                <span id="responseModeLabel">Normal</span>
+                                <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                            </button>
 
-                            ⚡ Smart Mode
-
-                            <i class="fa-solid fa-chevron-down"></i>
-
-                        </button>
+                            <div id="responseModePopover" class="response-mode-popover" role="dialog" aria-label="Response mode" hidden>
+                                <div class="response-mode-popup-heading"><span>Response mode</span><strong id="responseModeValue">Normal</strong></div>
+                                <div class="response-mode-slider-shell">
+                                    <input id="responseModeSlider" class="response-mode-slider" type="range" min="0" max="2" step="1" value="1" aria-label="Response mode" aria-valuetext="Normal">
+                                    <div class="response-mode-slider-markers" aria-hidden="true">
+                                        <span data-response-mode-marker="fast"></span>
+                                        <span data-response-mode-marker="normal"></span>
+                                        <span data-response-mode-marker="smart"></span>
+                                    </div>
+                                </div>
+                                <div class="response-mode-slider-labels" aria-hidden="true">
+                                    <span data-response-mode-label="fast">Fast</span>
+                                    <span data-response-mode-label="normal">Normal</span>
+                                    <span data-response-mode-label="smart">Smart</span>
+                                </div>
+                                <div class="response-mode-advanced" aria-disabled="true" title="Advanced options are coming later"><span>Advanced</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></div>
+                            </div>
+                        </div>
 
                         <button
                             id="visionBtn"
@@ -522,7 +590,9 @@
 
             </div>
 
-        </footer>
+            </footer>
+
+        </div>
                 <!-- ================= Attach Menu ================= -->
 
         <div id="attachMenu" class="attach-menu">
@@ -558,31 +628,24 @@
 
     </button>
 
+    <div class="attach-menu-divider" role="separator"></div>
+
+    <button id="generateImage" class="attach-item media-generate-action" type="button">
+        <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+        <span>Generate image</span>
+    </button>
+
+    <button id="generateVideo" class="attach-item media-generate-action" type="button">
+        <i class="fa-solid fa-film" aria-hidden="true"></i>
+        <span>Generate video</span>
+    </button>
+
+    <button id="generateVideoWithVoice" class="attach-item media-generate-action" type="button">
+        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
+        <span>Video + Voice</span>
+    </button>
+
 </div>
-
-        </div>
-
-        <!-- ================= Model Menu ================= -->
-
-        <div id="modelMenu" class="model-menu">
-
-            <button class="model-item active">
-
-                ⚡ Smart Mode
-
-            </button>
-
-            <button class="model-item">
-
-                🌐 Internet
-
-            </button>
-
-            <button class="model-item">
-
-                👁 Vision
-
-            </button>
 
         </div>
 
@@ -720,6 +783,333 @@
 
     </div>
 
+</div>
+
+<div
+    id="settingsPanel"
+    class="settings-panel"
+    role="dialog"
+    aria-modal="false"
+    aria-labelledby="settingsTitle"
+    hidden>
+    <div class="settings-panel-header">
+        <div>
+            <h2 id="settingsTitle">Settings</h2>
+            <p>Choose how Veyro works for you.</p>
+        </div>
+        <button id="settingsClose" class="settings-close" type="button" aria-label="Close Settings">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+    </div>
+
+    <p id="settingsError" class="settings-error" role="status" hidden></p>
+
+    <section class="settings-section" aria-labelledby="chatBehaviorSettingsTitle">
+        <h3 id="chatBehaviorSettingsTitle">Chat behavior</h3>
+        <label class="settings-toggle-row" for="sendWithEnterSetting">
+            <span><strong>Send with Enter</strong><small>Enter sends; Shift+Enter adds a new line.</small></span>
+            <input id="sendWithEnterSetting" type="checkbox" data-setting="send_with_enter" checked>
+        </label>
+        <label class="settings-toggle-row" for="confirmChatDeleteSetting">
+            <span><strong>Confirm before deleting chats</strong><small>Ask before permanently deleting a conversation.</small></span>
+            <input id="confirmChatDeleteSetting" type="checkbox" data-setting="confirm_chat_delete" checked>
+        </label>
+        <label class="settings-toggle-row" for="autoScrollLatestSetting">
+            <span><strong>Auto-scroll to latest response</strong><small>Follow new Veyro responses when appropriate.</small></span>
+            <input id="autoScrollLatestSetting" type="checkbox" data-setting="auto_scroll_latest" checked>
+        </label>
+    </section>
+
+    <section id="settingsSubscriptionSection" class="settings-section" aria-labelledby="subscriptionSettingsTitle">
+        <h3 id="subscriptionSettingsTitle">Subscription</h3>
+        <div class="settings-subscription-summary">
+            <div class="settings-subscription-row"><span>Current plan</span><strong id="settingsCurrentPlan">{{ subscription_plan_name }}</strong></div>
+            <div class="settings-subscription-row"><span>Price</span><strong id="settingsCurrentPrice">Loading…</strong></div>
+            <div class="settings-subscription-row"><span>Payment</span><strong id="settingsPaymentStatus">Loading…</strong></div>
+        </div>
+        <button id="openSubscriptionFromSettings" class="settings-link-row" type="button"><span>Change plan</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+        <p class="subscription-testing-notice">Payments are not connected yet. Plan selection is currently available for testing.</p>
+    </section>
+
+    <section id="settingsLimitsSection" class="settings-section" aria-labelledby="limitsSettingsTitle" tabindex="-1">
+        <h3 id="limitsSettingsTitle">Usage &amp; Limits</h3>
+        <div id="settingsSubscriptionLimits" class="settings-limits-list" aria-live="polite">
+            <p class="settings-loading">Loading plan allowances…</p>
+        </div>
+    </section>
+
+    <section class="settings-section" aria-labelledby="privacySettingsTitle">
+        <h3 id="privacySettingsTitle">Data &amp; privacy</h3>
+        <a class="settings-link-row" href="/privacy"><span>Privacy Policy</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+        <a class="settings-link-row" href="/acceptable-use"><span>Acceptable Use</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+        <a class="settings-link-row" href="/terms"><span>Terms</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+    </section>
+
+    <section id="settingsAccountSection" class="settings-section settings-account-section" aria-labelledby="accountSettingsTitle" tabindex="-1">
+        <h3 id="accountSettingsTitle">Account</h3>
+        <div class="settings-account-summary">
+            <span id="settingsProfileAvatar" class="settings-account-avatar" aria-hidden="true">
+                {% if account_profile.initials %}
+                    {{ account_profile.initials }}
+                {% else %}
+                    <i class="fa-solid fa-user"></i>
+                {% endif %}
+            </span>
+            <span class="settings-account-details">
+                <strong id="settingsProfileName">{{ account_profile.display_name }}</strong>
+                <small id="settingsProfileEmail">{{ account_profile.email or "Veyro account" }}</small>
+            </span>
+        </div>
+        <form id="profileDisplayNameForm" class="settings-profile-form" novalidate>
+            <label class="settings-profile-field" for="profileDisplayName">
+                <span>Display name</span>
+                <input id="profileDisplayName" type="text" value="{{ account_profile.display_name }}" maxlength="80" autocomplete="name" required>
+            </label>
+            <label class="settings-profile-field" for="profileEmail">
+                <span>Email</span>
+                <input id="profileEmail" type="email" value="{{ account_profile.email }}" readonly>
+            </label>
+            <div class="settings-profile-actions">
+                <p id="profileDisplayNameStatus" class="settings-profile-status" role="status" aria-live="polite"></p>
+                <button id="profileDisplayNameSave" type="submit" class="settings-profile-save">Save name</button>
+            </div>
+        </form>
+        <button id="openSubscriptionFromAccount" class="settings-link-row" type="button">
+            <span>Current plan</span>
+            <span class="settings-account-plan"><strong id="settingsAccountPlan">{{ subscription_plan_name }}</strong><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+        </button>
+        <button id="openAppearanceFromSettings" class="settings-link-row" type="button"><span>Appearance</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+        <a class="settings-link-row" href="/logout"><span>Logout</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+    </section>
+</div>
+
+<section id="skillsPanel" class="workspace-panel skills-panel" role="dialog" aria-modal="true" aria-labelledby="skillsPanelTitle" hidden>
+    <div class="workspace-panel-card">
+        <header class="workspace-panel-header">
+            <div>
+                <p class="workspace-panel-eyebrow">Veyro</p>
+                <h2 id="skillsPanelTitle">Skills</h2>
+            </div>
+            <button id="skillsClose" class="workspace-panel-close" type="button" aria-label="Close Skills"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </header>
+        <div class="skills-placeholder">
+            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+            <p>Skills will let you extend what Veyro can do.</p>
+        </div>
+    </div>
+</section>
+
+<section id="historyPanel" class="workspace-panel history-panel" role="dialog" aria-modal="true" aria-labelledby="historyPanelTitle" hidden>
+    <div class="workspace-panel-card history-panel-card">
+        <header class="workspace-panel-header history-panel-header">
+            <div>
+                <p class="workspace-panel-eyebrow">Veyro</p>
+                <h2 id="historyPanelTitle">Chat history</h2>
+            </div>
+            <div class="history-header-actions">
+                <button id="historySelectToggle" class="history-header-button" type="button">Select</button>
+                <button id="historyClose" class="workspace-panel-close" type="button" aria-label="Close Chat history"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+        </header>
+        <div id="historySelectionBar" class="history-selection-bar" hidden>
+            <span id="historySelectionCount" aria-live="polite">0 selected</span>
+            <button id="historyCancelSelection" class="history-header-button" type="button">Cancel</button>
+            <button id="historyDeleteSelected" class="history-delete-selected" type="button" disabled>Delete selected</button>
+        </div>
+        <p id="historyError" class="history-error" role="status" aria-live="polite" hidden></p>
+        <div id="historyList" class="history-list" aria-live="polite"></div>
+        <button id="historyLoadMore" class="history-load-more" type="button" hidden>Load more</button>
+    </div>
+</section>
+
+<div
+    id="subscriptionPanel"
+    class="subscription-panel"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="subscriptionTitle"
+    hidden>
+    <div class="subscription-panel-card">
+        <div class="subscription-panel-header">
+            <div>
+                <h2 id="subscriptionTitle">Choose your Veyro plan</h2>
+                <p>Plan allowances are protected by fair-use rules.</p>
+            </div>
+            <button id="subscriptionClose" class="subscription-close" type="button" aria-label="Close subscription plans"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <p id="subscriptionError" class="subscription-error" role="status" hidden></p>
+        <p class="subscription-testing-notice">Payments are not connected yet. Plan selection is currently available for testing.</p>
+        <div id="subscriptionPlanCards" class="subscription-plan-cards" aria-live="polite"></div>
+    </div>
+</div>
+
+<div
+    id="subscriptionConfirmDialog"
+    class="subscription-confirm-dialog"
+    role="alertdialog"
+    aria-modal="true"
+    aria-labelledby="subscriptionConfirmTitle"
+    aria-describedby="subscriptionConfirmDescription"
+    hidden>
+    <div class="subscription-confirm-card">
+        <h2 id="subscriptionConfirmTitle">Switch plan?</h2>
+        <p id="subscriptionConfirmPrice"></p>
+        <p id="subscriptionConfirmDescription">Payments are not connected yet. No payment will be charged. This selection is for testing.</p>
+        <div class="subscription-confirm-actions">
+            <button id="subscriptionConfirmCancel" class="subscription-secondary-button" type="button">Cancel</button>
+            <button id="subscriptionConfirmAction" class="subscription-primary-button" type="button">Select plan</button>
+        </div>
+    </div>
+</div>
+
+<div
+    id="breakReminderDialog"
+    class="break-reminder-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="breakReminderTitle"
+    aria-describedby="breakReminderDescription"
+    hidden>
+    <section class="break-reminder-card">
+        <button
+            id="breakReminderClose"
+            class="break-reminder-close"
+            type="button"
+            aria-label="Close take a break reminder">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+        <div class="break-reminder-icon" aria-hidden="true">
+            <i class="fa-regular fa-clock"></i>
+        </div>
+        <h2 id="breakReminderTitle">Take a break</h2>
+        <p id="breakReminderDescription">You've been using Veyro continuously for about 8 hours. Consider taking a short break before continuing.</p>
+        <div class="break-reminder-actions">
+            <button id="breakReminderTakeBreak" class="break-reminder-secondary" type="button">Take a break</button>
+            <button id="breakReminderContinue" class="break-reminder-primary" type="button">Continue working</button>
+        </div>
+    </section>
+</div>
+
+<div
+    id="subscriptionLimitDialog"
+    class="subscription-limit-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="subscriptionLimitTitle"
+    aria-describedby="subscriptionLimitDescription"
+    hidden>
+    <section class="subscription-limit-card">
+        <button
+            id="subscriptionLimitCloseIcon"
+            class="subscription-limit-close-icon"
+            type="button"
+            aria-label="Close limit reached dialog">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+        <div class="subscription-limit-icon" aria-hidden="true">
+            <i class="fa-solid fa-gauge-high"></i>
+        </div>
+        <h2 id="subscriptionLimitTitle">Limit reached</h2>
+        <p id="subscriptionLimitDescription"></p>
+        <p id="subscriptionLimitValue" class="subscription-limit-value" hidden></p>
+        <p id="subscriptionLimitReset" class="subscription-limit-reset"></p>
+        <div class="subscription-limit-actions">
+            <button id="subscriptionLimitClose" class="subscription-limit-secondary" type="button">Close</button>
+            <button id="subscriptionLimitPrimary" class="subscription-limit-primary" type="button">View plans</button>
+        </div>
+    </section>
+</div>
+
+<p id="subscriptionLimitNotice" class="subscription-limit-notice" role="status" aria-live="polite" hidden></p>
+
+<div
+    id="mediaGenerationPanel"
+    class="media-generation-panel"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="mediaGenerationTitle"
+    aria-describedby="mediaGenerationDescription"
+    hidden>
+    <div class="media-generation-card">
+        <div class="media-generation-header">
+            <div>
+                <h2 id="mediaGenerationTitle">Create media</h2>
+                <p id="mediaGenerationDescription">Prepare an image or video generation request.</p>
+            </div>
+            <button id="mediaGenerationClose" class="media-generation-close" type="button" aria-label="Close media generation">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+
+        <div class="media-generation-tabs" role="tablist" aria-label="Media generation type">
+            <button type="button" role="tab" data-media-mode="image" aria-selected="true">Image</button>
+            <button type="button" role="tab" data-media-mode="video" aria-selected="false">Video</button>
+            <button type="button" role="tab" data-media-mode="video_with_voice" aria-selected="false">Video + Voice</button>
+        </div>
+
+        <form id="mediaGenerationForm" class="media-generation-form" novalidate>
+            <div class="media-generation-grid">
+                <label for="mediaAspectRatio">Aspect ratio
+                    <select id="mediaAspectRatio" name="aspect_ratio">
+                        <option value="1:1">1:1</option>
+                        <option value="16:9">16:9</option>
+                        <option value="9:16">9:16</option>
+                        <option value="4:3">4:3</option>
+                        <option value="3:4">3:4</option>
+                    </select>
+                </label>
+                <label for="mediaQuality">Quality
+                    <select id="mediaQuality" name="quality">
+                        <option value="standard">Standard</option>
+                        <option value="draft">Draft</option>
+                        <option value="high">High</option>
+                    </select>
+                </label>
+                <label class="media-video-option" for="mediaDuration">Duration
+                    <select id="mediaDuration" name="duration_seconds">
+                        <option value="5">5 seconds</option>
+                        <option value="10">10 seconds</option>
+                        <option value="15">15 seconds</option>
+                    </select>
+                </label>
+            </div>
+
+            <details class="media-advanced-options">
+                <summary>Advanced options</summary>
+                <label class="media-image-only" for="mediaNegativePrompt">Negative prompt <span>(optional)</span>
+                    <input id="mediaNegativePrompt" name="negative_prompt" type="text" maxlength="1000" placeholder="What to avoid">
+                </label>
+                <label for="mediaSeed">Seed <span>(optional)</span>
+                    <input id="mediaSeed" name="seed" type="number" min="0" max="2147483647" inputmode="numeric" placeholder="Random">
+                </label>
+            </details>
+
+            <section id="mediaNarrationFields" class="media-narration-fields" hidden aria-label="Video narration options">
+                <label class="media-checkbox" for="useMyScript">
+                    <input id="useMyScript" type="checkbox" checked>
+                    <span>Use my script</span>
+                </label>
+                <label for="mediaNarrationText">Narration script
+                    <textarea id="mediaNarrationText" rows="3" maxlength="8000" placeholder="Add narration for the video"></textarea>
+                </label>
+                <div class="media-generation-grid">
+                    <label for="mediaNarrationLanguage">Language
+                        <input id="mediaNarrationLanguage" type="text" maxlength="20" placeholder="e.g. en or hi">
+                    </label>
+                    <label for="mediaNarrationProfile">Narration profile <span>(optional)</span>
+                        <input id="mediaNarrationProfile" type="text" maxlength="100" placeholder="Future-ready">
+                    </label>
+                </div>
+
+            </section>
+
+            <p id="mediaGenerationStatus" class="media-generation-status" role="status" aria-live="polite"></p>
+            <div class="media-generation-actions">
+                <button id="mediaGenerationCancel" type="button" class="media-generation-secondary">Cancel</button>
+                <button id="mediaGenerationSubmit" type="submit" class="media-generation-submit">Generate</button>
+            </div>
+        </form>
+    </div>
 </div>
 
 <script src="{{ url_for('static', filename='script_v2.js') }}"></script>

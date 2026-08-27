@@ -1,0 +1,216 @@
+/* Shared scrollbar tokens and rendering for Veyro's intentional scroll regions.
+   Page shells choose whether they scroll; this file only styles regions that do. */
+:root {
+    --veyro-scrollbar-size: 8px;
+    --veyro-scrollbar-track: rgba(255, 255, 255, 0.045);
+    --veyro-scrollbar-thumb: rgba(191, 207, 236, 0.34);
+    --veyro-scrollbar-thumb-hover: rgba(211, 222, 245, 0.56);
+    --veyro-scrollbar-thumb-active: rgba(225, 234, 250, 0.68);
+}
+
+html[data-theme="light"],
+html[data-theme="glass"] {
+    --veyro-scrollbar-track: rgba(49, 71, 107, 0.06);
+    --veyro-scrollbar-thumb: rgba(77, 103, 146, 0.36);
+    --veyro-scrollbar-thumb-hover: rgba(61, 88, 132, 0.55);
+    --veyro-scrollbar-thumb-active: rgba(46, 72, 113, 0.68);
+}
+
+/* These selectors deliberately name scroll owners. Do not apply this to every
+   element: horizontal carousels and native mobile scrolling retain their own UI. */
+:where(
+    html,
+    body,
+    .chat,
+    #recentChats,
+    .recent-section,
+    .settings-panel,
+    .subscription-panel-card,
+    .subscription-confirm-dialog > *,
+    .break-reminder-card,
+    .subscription-limit-card,
+    .response-dialog-card,
+    .report-response-overlay,
+    .report-response-dialog,
+    .media-generation-panel,
+    .admin-sidebar,
+    .admin-main,
+    #adminContent,
+    .dialog-body,
+    .table-wrap,
+    .trend-chart,
+    textarea,
+    .content
+) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--veyro-scrollbar-thumb) var(--veyro-scrollbar-track);
+}
+
+:where(
+    html,
+    body,
+    .chat,
+    #recentChats,
+    .recent-section,
+    .settings-panel,
+    .subscription-panel-card,
+    .subscription-confirm-dialog > *,
+    .break-reminder-card,
+    .subscription-limit-card,
+    .response-dialog-card,
+    .report-response-overlay,
+    .report-response-dialog,
+    .media-generation-panel,
+    .admin-sidebar,
+    .admin-main,
+    #adminContent,
+    .dialog-body,
+    .table-wrap,
+    .trend-chart,
+    textarea,
+    .content
+)::-webkit-scrollbar {
+    width: var(--veyro-scrollbar-size);
+    height: var(--veyro-scrollbar-size);
+}
+
+:where(
+    html,
+    body,
+    .chat,
+    #recentChats,
+    .recent-section,
+    .settings-panel,
+    .subscription-panel-card,
+    .subscription-confirm-dialog > *,
+    .break-reminder-card,
+    .subscription-limit-card,
+    .response-dialog-card,
+    .report-response-overlay,
+    .report-response-dialog,
+    .media-generation-panel,
+    .admin-sidebar,
+    .admin-main,
+    #adminContent,
+    .dialog-body,
+    .table-wrap,
+    .trend-chart,
+    textarea,
+    .content
+)::-webkit-scrollbar-track {
+    background: var(--veyro-scrollbar-track);
+}
+
+:where(
+    html,
+    body,
+    .chat,
+    #recentChats,
+    .recent-section,
+    .settings-panel,
+    .subscription-panel-card,
+    .subscription-confirm-dialog > *,
+    .break-reminder-card,
+    .subscription-limit-card,
+    .response-dialog-card,
+    .report-response-overlay,
+    .report-response-dialog,
+    .media-generation-panel,
+    .admin-sidebar,
+    .admin-main,
+    #adminContent,
+    .dialog-body,
+    .table-wrap,
+    .trend-chart,
+    textarea,
+    .content
+)::-webkit-scrollbar-thumb {
+    min-height: 32px;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--veyro-scrollbar-thumb);
+    background-clip: padding-box;
+}
+
+:where(
+    html,
+    body,
+    .chat,
+    #recentChats,
+    .recent-section,
+    .settings-panel,
+    .subscription-panel-card,
+    .subscription-confirm-dialog > *,
+    .break-reminder-card,
+    .subscription-limit-card,
+    .response-dialog-card,
+    .report-response-overlay,
+    .report-response-dialog,
+    .media-generation-panel,
+    .admin-sidebar,
+    .admin-main,
+    #adminContent,
+    .dialog-body,
+    .table-wrap,
+    .trend-chart,
+    textarea,
+    .content
+)::-webkit-scrollbar-thumb:hover {
+    background: var(--veyro-scrollbar-thumb-hover);
+    background-clip: padding-box;
+}
+
+:where(
+    html,
+    body,
+    .chat,
+    #recentChats,
+    .recent-section,
+    .settings-panel,
+    .subscription-panel-card,
+    .subscription-confirm-dialog > *,
+    .break-reminder-card,
+    .subscription-limit-card,
+    .response-dialog-card,
+    .report-response-overlay,
+    .report-response-dialog,
+    .media-generation-panel,
+    .admin-sidebar,
+    .admin-main,
+    #adminContent,
+    .dialog-body,
+    .table-wrap,
+    .trend-chart,
+    textarea,
+    .content
+)::-webkit-scrollbar-thumb:active {
+    background: var(--veyro-scrollbar-thumb-active);
+    background-clip: padding-box;
+}
+
+:where(
+    html,
+    body,
+    .chat,
+    #recentChats,
+    .recent-section,
+    .settings-panel,
+    .subscription-panel-card,
+    .subscription-confirm-dialog > *,
+    .break-reminder-card,
+    .subscription-limit-card,
+    .response-dialog-card,
+    .report-response-overlay,
+    .report-response-dialog,
+    .media-generation-panel,
+    .admin-sidebar,
+    .admin-main,
+    #adminContent,
+    .dialog-body,
+    .table-wrap,
+    .trend-chart,
+    textarea,
+    .content
+)::-webkit-scrollbar-corner {
+    background: var(--veyro-scrollbar-track);
+}

@@ -57,6 +57,11 @@ from services.admin_security import (
     require_recent_authentication,
 )
 from services.admin_settings import get_setting, settings_for_admin, update_setting
+from services.model_readiness import (
+    registered_model_statuses,
+    run_model_smoke_test,
+    set_user_routing,
+)
 from services.rate_limit import enforce_limit
 
 
@@ -457,6 +462,40 @@ def report_response():
 @permission_required("ai_metrics.view")
 def ai_usage():
     return api_ok(ai_usage_metrics(request.args.get("period")))
+
+
+@admin.route(f"{API_PREFIX}/ai-models")
+@permission_required("ai_metrics.view")
+def ai_models_index():
+    """Sanitized readiness information for the approved experimental catalog."""
+    return api_ok(registered_model_statuses())
+
+
+@admin.route(f"{API_PREFIX}/ai-models/<model_key>/test", methods=["POST"])
+@permission_required("settings.manage", csrf=True)
+def ai_model_test(model_key):
+    try:
+        status = run_model_smoke_test(model_key, session["user_id"])
+    except KeyError:
+        return api_error("Model not found.", 404)
+    _audit("ai_model.smoke_test", "ai_model", model_key, metadata={"health": status["health_state"]})
+    return api_ok(status)
+
+
+@admin.route(f"{API_PREFIX}/ai-models/<model_key>/user-routing", methods=["PATCH"])
+@permission_required("settings.manage", csrf=True)
+def ai_model_user_routing(model_key):
+    data = _data()
+    if set(data) != {"enabled"} or not isinstance(data.get("enabled"), bool):
+        return api_error("Only an enabled true/false value is accepted.", 400)
+    try:
+        status = set_user_routing(model_key, data["enabled"], session["user_id"])
+    except KeyError:
+        return api_error("Model not found.", 404)
+    except ValueError as error:
+        return api_error(str(error), 409)
+    _audit("ai_model.user_routing", "ai_model", model_key, metadata={"enabled": status["user_routing_enabled"]})
+    return api_ok(status)
 
 
 @admin.route(f"{API_PREFIX}/attachments")

@@ -17,10 +17,13 @@ from services.ai import (
     CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE,
     ProviderOutputSafetyError,
     ProviderRateLimitError,
+    ProviderUnavailableError,
     _cloudflare_text_reply,
+    _openrouter_completion,
     complete_text,
     ensure_final_user_facing_text,
 )
+from services import ai
 
 
 def _completion(text):
@@ -42,6 +45,10 @@ def _rate_limit_error(retry_after=None):
 
 
 class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        ai._MODEL_ROUTER.cooldown._failures.clear()
+        ai._MODEL_ROUTER.cooldown._cooldowns.clear()
+
     @patch("services.ai.cloudflare_text")
     @patch("services.ai.openrouter_client.chat.completions.create")
     def test_first_attempt_succeeds(self, mock_create, mock_fallback):
@@ -55,18 +62,17 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
         mock_fallback.assert_not_called()
 
     @patch("services.ai.openrouter_client.chat.completions.create")
-    def test_rate_limit_retries_once_then_succeeds(self, mock_create):
-        mock_create.side_effect = [
-            _rate_limit_error(retry_after=1),
-            _completion("retried"),
-        ]
+    def test_rate_limit_is_normalized_without_retrying_the_same_request(self, mock_create):
+        mock_create.side_effect = _rate_limit_error(retry_after=1)
 
         with patch("services.ai.time.sleep") as mock_sleep:
             with patch("builtins.print") as mock_print:
-                self.assertEqual(complete_text([]), "retried")
+                with self.assertRaises(ProviderRateLimitError) as caught:
+                    _openrouter_completion("text_primary", model="openrouter/free", messages=[])
 
-        self.assertEqual(mock_create.call_count, 2)
-        mock_sleep.assert_called_once_with(1)
+        self.assertEqual(caught.exception.retry_after, 1)
+        mock_create.assert_called_once()
+        mock_sleep.assert_not_called()
         logged = " ".join(
             str(value)
             for call in mock_print.call_args_list
@@ -88,10 +94,7 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
         _configured,
     ):
         messages = [{"role": "user", "content": "hello"}]
-        mock_create.side_effect = [
-            _rate_limit_error(),
-            _rate_limit_error(retry_after=5),
-        ]
+        mock_create.side_effect = _rate_limit_error(retry_after=5)
         mock_post.return_value = MagicMock(
             status_code=200,
             headers={},
@@ -101,8 +104,8 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
         with patch("services.ai.time.sleep") as mock_sleep:
             self.assertEqual(complete_text(messages, max_tokens=99), "cloudflare answer")
 
-        self.assertEqual(mock_create.call_count, 2)
-        mock_sleep.assert_called_once_with(0.25)
+        mock_create.assert_called_once()
+        mock_sleep.assert_not_called()
         mock_post.assert_called_once()
         kwargs = mock_post.call_args.kwargs
         self.assertIn("@cf/meta/llama-4-scout-17b-16e-instruct", mock_post.call_args.args[0])
@@ -127,10 +130,7 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
         mock_post,
         _configured,
     ):
-        mock_create.side_effect = [
-            _rate_limit_error(),
-            _rate_limit_error(),
-        ]
+        mock_create.side_effect = _rate_limit_error()
         mock_post.return_value = MagicMock(
             status_code=429,
             headers={"Retry-After": "7"},
@@ -152,10 +152,7 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
         mock_post,
         _configured,
     ):
-        mock_create.side_effect = [
-            _rate_limit_error(),
-            _rate_limit_error(),
-        ]
+        mock_create.side_effect = _rate_limit_error()
         mock_post.return_value = MagicMock(
             status_code=200,
             headers={},
@@ -168,13 +165,21 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
 
         mock_post.assert_called_once()
 
-    def test_cloudflare_reads_only_the_documented_final_response_field(self):
+    def test_cloudflare_reads_only_verified_final_response_fields(self):
+        self.assertEqual(
+            _cloudflare_text_reply({
+                "result": {
+                    "choices": [{"message": {"content": "verified final answer"}}],
+                }
+            }),
+            "verified final answer",
+        )
         with self.assertRaises(ValueError):
             _cloudflare_text_reply({
                 "result": {
                     "choices": [{
                         "message": {
-                            "content": "This undocumented shape must not be read."
+                            "role": "assistant"
                         }
                     }]
                 }
@@ -183,6 +188,8 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
 
 class AskUpstreamRateLimitTests(unittest.TestCase):
     def setUp(self):
+        ai._MODEL_ROUTER.cooldown._failures.clear()
+        ai._MODEL_ROUTER.cooldown._cooldowns.clear()
         self.client = app.test_client()
         suffix = uuid.uuid4().hex[:10]
         self.email = f"upstream-{suffix}@example.com"
@@ -204,10 +211,7 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
         with patch("app.enforce_limit", return_value=None):
             with patch(
                 "services.ai.openrouter_client.chat.completions.create",
-                side_effect=[
-                    _rate_limit_error(),
-                    _rate_limit_error(retry_after=5),
-                ],
+                side_effect=_rate_limit_error(retry_after=5),
             ) as mock_create:
                 with patch(
                     "services.ai.cloudflare_text",
@@ -229,9 +233,10 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
             },
         )
         self.assertEqual(response.headers["Retry-After"], "5")
-        self.assertEqual(mock_create.call_count, 2)
-        mock_sleep.assert_called_once_with(0.25)
-        mock_fallback.assert_called_once()
+        mock_create.assert_called_once()
+        mock_sleep.assert_not_called()
+        # Conservative routing reaches the verified existing provider directly.
+        mock_fallback.assert_not_called()
         self.assertEqual(load_messages(self.conversation), [("user", "hello")])
 
         with patch("app.enforce_limit", return_value=None):
@@ -239,7 +244,11 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
                 "services.ai.openrouter_client.chat.completions.create",
                 return_value=_completion("recovered"),
             ):
-                retry = self.client.post("/ask", data={"message": "hello"})
+                with patch(
+                    "services.ai.cloudflare_text",
+                    side_effect=ProviderUnavailableError("cloudflare", "text_fast"),
+                ):
+                    retry = self.client.post("/ask", data={"message": "hello"})
 
         self.assertEqual(retry.status_code, 200)
         self.assertEqual(
@@ -275,7 +284,10 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
                 "services.ai.openrouter_client.chat.completions.create",
                 return_value=_completion(leaked),
             ):
-                with patch("services.ai.cloudflare_text") as mock_fallback:
+                with patch(
+                    "services.ai.cloudflare_text",
+                    side_effect=ProviderRateLimitError("cloudflare", "text_fast"),
+                ) as mock_fallback:
                     with patch("builtins.print") as mock_print:
                         response = self.client.post("/ask", data={"message": "hi"})
 
@@ -292,7 +304,7 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
             for value in call.args
         )
         self.assertIn("provider=openrouter", logged)
-        self.assertIn("stage=text_primary", logged)
+        self.assertIn("stage=text_general", logged)
         self.assertIn("status=200", logged)
         self.assertIn("error=ProviderOutputSafetyError", logged)
         self.assertNotIn(leaked, logged)
@@ -302,7 +314,11 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
                 "services.ai.openrouter_client.chat.completions.create",
                 return_value=_completion("Hi! How can I help?"),
             ):
-                retry = self.client.post("/ask", data={"message": "hi"})
+                with patch(
+                    "services.ai.cloudflare_text",
+                    side_effect=ProviderUnavailableError("cloudflare", "text_fast"),
+                ):
+                    retry = self.client.post("/ask", data={"message": "hi"})
 
         self.assertEqual(retry.status_code, 200)
         self.assertEqual(retry.get_json()["reply"], "Hi! How can I help?")
@@ -322,7 +338,7 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
         with patch("app.enforce_limit", return_value=None):
             with patch(
                 "services.ai.openrouter_client.chat.completions.create",
-                side_effect=[_rate_limit_error(), _rate_limit_error()],
+                side_effect=_rate_limit_error(),
             ):
                 with patch(
                     "services.ai._cloudflare_text_configured",
@@ -349,16 +365,13 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
         })
         self.assertNotIn(leaked, response.get_data(as_text=True))
         self.assertEqual(load_messages(self.conversation), [("user", "Hu")])
-        self.assertEqual(mock_post.call_count, 1)
+        mock_post.assert_not_called()
         logged = " ".join(
             str(value)
             for call in mock_print.call_args_list
             for value in call.args
         )
-        self.assertIn("provider=cloudflare", logged)
-        self.assertIn("stage=text_fallback", logged)
-        self.assertIn("status=200", logged)
-        self.assertIn("error=ProviderOutputSafetyError", logged)
+        self.assertNotIn("provider=cloudflare", logged)
         self.assertNotIn(leaked, logged)
 
     def test_final_output_boundary_rejects_think_and_returns_only_safe_final_section(self):
@@ -379,6 +392,10 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
             ensure_final_user_facing_text("Hi! How can I help?"),
             "Hi! How can I help?",
         )
+
+    def test_clean_step_by_step_response_with_final_answer_heading_is_preserved(self):
+        response = "Step 1: subtract 7.\nStep 2: divide by 3.\n\nFinal Answer:\nx = 5"
+        self.assertEqual(ensure_final_user_facing_text(response), response)
         self.assertEqual(
             ensure_final_user_facing_text("Hu! Kaise help karun?"),
             "Hu! Kaise help karun?",

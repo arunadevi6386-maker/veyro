@@ -87,6 +87,7 @@ class Day6Block1AuthSessionTests(unittest.TestCase):
                 "username": f"su{suffix}",
                 "email": email,
                 "password": "test-pass-123",
+                "terms_consent": "true",
             },
         )
         self.assertEqual(created.status_code, 200)
@@ -252,7 +253,9 @@ class Day6Block1QaMatrixTests(unittest.TestCase):
         missing = self.client.get("/conversation/99999999")
         self.assertEqual(missing.status_code, 403)
 
-    @patch("app.complete_vision", return_value="vision-ok")
+    @patch("app.describe_images", return_value=[{
+        "positions": (0,), "display_name": "dot.jpg", "text": "vision-ok",
+    }])
     def test_image_only_and_caption(self, _mock_vision):
         from tests.test_day4_vision import jpeg_bytes
 

@@ -21,6 +21,7 @@
         }());
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='scrollbars.css') }}">
 </head>
 <body>
 <div class="admin-shell" id="adminApp">
@@ -39,6 +40,7 @@
             <button type="button" data-section="roles" data-permission="roles.view"><span aria-hidden="true">◇</span>Roles &amp; Permissions</button>
             <button type="button" data-section="moderation" data-permission="reports.view"><span aria-hidden="true">△</span>Feedback &amp; Reports</button>
             <button type="button" data-section="ai-usage" data-permission="ai_metrics.view"><span aria-hidden="true">✦</span>AI &amp; Usage</button>
+            <button type="button" data-section="ai-models" data-permission="ai_metrics.view"><span aria-hidden="true">AI</span>AI Models</button>
             <button type="button" data-section="attachments" data-permission="attachments.view_metadata"><span aria-hidden="true">▱</span>Attachments</button>
             <button type="button" data-section="legal" data-permission="consent.view"><span aria-hidden="true">§</span>Legal &amp; Consent</button>
             <button type="button" data-section="audit" data-permission="audit.view"><span aria-hidden="true">◴</span>Audit Log</button>
@@ -140,6 +142,11 @@
                 <div class="metric-grid" id="aiCards"></div>
                 <article class="panel"><div class="panel-heading"><h3>Configured providers and models</h3><span>Secrets are never displayed</span></div><div id="aiConfiguration" class="definition-grid"></div></article>
                 <article class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Model</th><th>Stage</th><th>Requests</th><th>Success</th><th>Fallback</th><th>429</th><th>Failures</th><th>Avg latency</th></tr></thead><tbody id="aiUsageTable"></tbody></table></div></article>
+            </section>
+
+            <section class="admin-section" data-panel="ai-models" aria-labelledby="aiModelsHeading" hidden>
+                <div class="section-heading"><div><p class="eyebrow">Approved model catalog</p><h2 id="aiModelsHeading">AI Models</h2></div><p class="tracking-note">Live verification is required before users can be enabled.</p></div>
+                <article class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Provider / model</th><th>Tasks</th><th>Provider</th><th>Readiness</th><th>User routing</th><th>Last check</th><th>Failure / cooldown</th><th>Actions</th></tr></thead><tbody id="aiModelsTable"></tbody></table></div></article>
             </section>
 
             <section class="admin-section" data-panel="attachments" aria-labelledby="attachmentsHeading" hidden>

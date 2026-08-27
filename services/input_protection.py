@@ -37,6 +37,7 @@ MIN_PASSWORD_CHARS = 6
 
 ALLOWED_DOCUMENT_EXTENSIONS = frozenset({".txt", ".pdf", ".docx"})
 ALLOWED_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
+UNSUPPORTED_MOBILE_IMAGE_EXTENSIONS = frozenset({".heic", ".heif"})
 
 
 class DocumentInputError(Exception):
@@ -278,6 +279,10 @@ def _validated_attachment(file_storage, position):
         raise AttachmentInputError("Please upload a valid attachment.")
 
     extension = document_extension(filename)
+    if extension in UNSUPPORTED_MOBILE_IMAGE_EXTENSIONS:
+        raise AttachmentInputError(
+            "HEIC and HEIF images are not supported yet. Please choose JPG, PNG, WEBP, or GIF."
+        )
     if extension not in ALLOWED_IMAGE_EXTENSIONS | ALLOWED_DOCUMENT_EXTENSIONS:
         raise AttachmentInputError(
             "Unsupported attachment type. Please use JPG, JPEG, PNG, WEBP, GIF, PDF, DOCX, or TXT."

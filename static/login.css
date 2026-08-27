@@ -657,44 +657,6 @@ body{
 .legal-links a:hover {
     color: #bbb;
 }
-/* =========================================
-   LOGIN PAGE - INVISIBLE SCROLL
-========================================= */
-
-html,
-body,
-.login-page,
-.left-panel,
-.right-panel {
-    scrollbar-width: none !important;
-    -ms-overflow-style: none !important;
-}
-
-html::-webkit-scrollbar,
-body::-webkit-scrollbar,
-.login-page::-webkit-scrollbar,
-.left-panel::-webkit-scrollbar,
-.right-panel::-webkit-scrollbar {
-    display: none !important;
-    width: 0 !important;
-    height: 0 !important;
-}
-
-body {
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-}
-
-.login-page {
-    min-height: 100vh !important;
-    height: auto !important;
-}
-
-.right-panel {
-    min-height: 100vh !important;
-    height: auto !important;
-}
-
 /* =====================================================
    VEYRO AUTHENTICATION SURFACES
    Scoped to Login/Register so legal pages retain their own layout.
@@ -1010,8 +972,7 @@ html[data-theme] .login-page :is(a, button, input):focus-visible {
     html[data-theme] .login-page.register-page {
         min-height: 100dvh !important;
         height: auto !important;
-        overflow-x: hidden !important;
-        overflow-y: auto !important;
+        overflow: visible !important;
         flex-direction: column;
     }
 
@@ -1080,6 +1041,48 @@ html[data-theme] .login-page :is(a, button, input):focus-visible {
 
     html[data-theme] .login-page .legal-links {
         line-height: 1.8;
+    }
+}
+
+/* =====================================================
+   SCROLL / SMALL-VIEWPORT SAFETY
+   The document owns authentication overflow so long forms and consent text
+   remain reachable. The chat application retains its separate fixed shell.
+===================================================== */
+html,
+body {
+    min-height: 100%;
+    height: auto;
+}
+
+body {
+    min-height: 100dvh;
+    align-items: stretch;
+    overflow-y: auto;
+}
+
+.login-page,
+html[data-theme] .login-page,
+html[data-theme] .login-page.register-page {
+    min-height: 100dvh;
+    height: auto;
+    overflow: visible !important;
+}
+
+html[data-theme] .login-page :is(.left-panel, .right-panel) {
+    min-width: 0;
+}
+
+.login-page .right-panel,
+html[data-theme] .login-page .right-panel {
+    min-height: 100dvh;
+    height: auto;
+    overflow: visible;
+}
+
+@media (max-height: 720px) {
+    html[data-theme] .login-page .right-panel {
+        align-items: flex-start;
     }
 }
 

@@ -24,6 +24,16 @@ def jpeg_bytes(color=(30, 90, 180)):
     return output.getvalue()
 
 
+def image_bytes(image_format):
+    output = io.BytesIO()
+    image = Image.new("RGB", (24, 18), color=(30, 90, 180))
+    if image_format == "GIF":
+        image.save(output, format=image_format)
+    else:
+        image.save(output, format=image_format)
+    return output.getvalue()
+
+
 def docx_bytes(text="DOCX attachment text"):
     output = io.BytesIO()
     document = Document()
@@ -229,6 +239,44 @@ class MultiAttachmentRouteTests(unittest.TestCase):
         self.assertEqual(response.get_json()["reply"], "document accepted")
         mock_text.assert_called_once()
 
+    @patch("app.describe_images", return_value=[{
+        "positions": (0,), "display_name": "photo", "text": "seen",
+    }])
+    def test_supported_image_formats_are_validated_by_content_not_client_mime(self, _mock_vision):
+        for image_format, filename in (
+            ("JPEG", "photo.jpg"),
+            ("PNG", "photo.png"),
+            ("WEBP", "photo.webp"),
+            ("GIF", "photo.gif"),
+        ):
+            with self.subTest(filename=filename):
+                response = self.post("describe", [(image_bytes(image_format), filename)])
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.get_json()["attachments"][0]["kind"], "image")
+
+    @patch("app.describe_images", return_value=[{
+        "positions": (0,), "display_name": "photo.jpg", "text": "seen",
+    }])
+    def test_five_sequential_image_sends_remain_independent(self, _mock_vision):
+        for index in range(5):
+            response = self.post(
+                f"describe image {index}",
+                [(jpeg_bytes((index * 20, 80, 160)), f"photo-{index}.jpg")],
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["reply"], "seen")
+
+    @patch("app.describe_images")
+    def test_heic_and_heif_return_a_clear_unsupported_format_error(self, mock_vision):
+        for filename in ("iphone.heic", "iphone.heif"):
+            with self.subTest(filename=filename):
+                response = self.post("describe", [(b"mobile image", filename)])
+                payload = response.get_json()
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("HEIC and HEIF", payload["error"])
+                self.assertFalse(payload["retryable"])
+        mock_vision.assert_not_called()
+
     def test_request_size_413_is_structured_and_does_not_persist(self):
         original_limit = app.config.get("MAX_CONTENT_LENGTH")
         app.config["MAX_CONTENT_LENGTH"] = 512
@@ -307,6 +355,9 @@ class MultiAttachmentFrontendStaticTests(unittest.TestCase):
         self.assertIn("URL.revokeObjectURL(attachment.objectUrl)", script)
         self.assertIn("clearComposerAttachments();", script)
         self.assertIn("pendingRateLimitedRequest.attachments", script)
+        self.assertIn("createImmutableRequestSnapshot(message, attachments, responseMode)", script)
+        self.assertIn("askInFlight", script)
+        self.assertIn("HEIC and HEIF images are not supported yet", script)
         self.assertIn("attachment-preview-document", css)
         self.assertIn("message-attachment-chip", css)
         self.assertIn("flex-wrap:wrap", css)
