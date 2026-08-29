@@ -9,6 +9,9 @@ from database import hit_rate_limit
 LIMITS = {
     "ask_user": (20, 60),
     "ask_ip": (20, 60),
+    "think_user": (10, 60),
+    "deep_research_user": (6, 60),
+    "prompt_generation_user": (12, 60),
     "login_ip": (10, 600),
     "login_email": (10, 600),
     "register_ip": (5, 3600),

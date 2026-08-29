@@ -26,10 +26,17 @@ from services.ai import (
 )
 from services.model_router import (
     RESPONSE_MODE_NORMAL,
+    TEXT_REASONING,
     normalize_response_mode,
     text_request_class_for_mode,
 )
 from services.prompts import compose_system_prompt
+from services.research import (
+    DeepResearchUnavailableError,
+    append_verified_source_links,
+    build_deep_research_context,
+    normalise_search_sources,
+)
 from services.attachment_context import build_attachment_context
 from services.delivery import (
     delivery_instruction,
@@ -64,6 +71,10 @@ from services.input_protection import (
     validate_register_fields,
     validate_chat_tag,
 )
+from services.prompt_generation import (
+    PromptGenerationValidationError,
+    build_prompt_generation_messages,
+)
 
 import os
 import sqlite3
@@ -72,7 +83,7 @@ import secrets
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode
 
 from database import (
     init_db,
@@ -371,16 +382,31 @@ def require_conversation_access(conversation_id, user_id):
     return None
 
 
-def _system_prompt_for(response_mode=None):
+def _system_prompt_for(response_mode=None, think_enabled=False, deep_research_enabled=False):
     # Return the canonical system prompt dict for a response mode.
-    if normalize_response_mode(response_mode) == RESPONSE_MODE_NORMAL:
+    if (
+        normalize_response_mode(response_mode) == RESPONSE_MODE_NORMAL
+        and not think_enabled
+        and not deep_research_enabled
+    ):
         return SYSTEM_PROMPT
-    return {"role": "system", "content": compose_system_prompt(response_mode)}
+    return {
+        "role": "system",
+        "content": compose_system_prompt(
+            response_mode,
+            think_enabled=think_enabled,
+            deep_research_enabled=deep_research_enabled,
+        ),
+    }
 
 
-def build_chat_messages(conversation_id, response_mode=None):
+def build_chat_messages(conversation_id, response_mode=None, think_enabled=False, deep_research_enabled=False):
 
-    system_prompt = _system_prompt_for(response_mode)
+    system_prompt = _system_prompt_for(
+        response_mode,
+        think_enabled=think_enabled,
+        deep_research_enabled=deep_research_enabled,
+    )
     messages = [system_prompt.copy()]
 
     for record in load_message_records(conversation_id):
@@ -411,9 +437,13 @@ def build_chat_messages(conversation_id, response_mode=None):
     )
 
 
-def build_chat_messages_before(conversation_id, before_message_id, response_mode=None):
+def build_chat_messages_before(conversation_id, before_message_id, response_mode=None, think_enabled=False, deep_research_enabled=False):
     """Build provider history before a response that is being regenerated."""
-    system_prompt = _system_prompt_for(response_mode)
+    system_prompt = _system_prompt_for(
+        response_mode,
+        think_enabled=think_enabled,
+        deep_research_enabled=deep_research_enabled,
+    )
     messages = [system_prompt.copy()]
 
     for role, text in load_messages_before(conversation_id, before_message_id):
@@ -549,55 +579,6 @@ def generated_file_payload(generated_file):
     }
 
 
-def _normalise_search_sources(search):
-    """Convert provider results into bounded, display-safe source metadata."""
-    sources = []
-    seen_urls = set()
-    for item in search.get("results", []):
-        if not isinstance(item, dict):
-            continue
-        raw_url = str(item.get("url") or "").strip()
-        try:
-            parsed = urlsplit(raw_url)
-        except ValueError:
-            continue
-        if (
-            parsed.scheme.lower() not in {"http", "https"}
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-        ):
-            continue
-        try:
-            port = parsed.port
-        except ValueError:
-            continue
-        host = parsed.hostname.lower()
-        if ":" in host:
-            host = f"[{host}]"
-        if port is not None and port != {"http": 80, "https": 443}[parsed.scheme.lower()]:
-            host = f"{host}:{port}"
-        # Fragments do not identify a distinct search source and can carry
-        # unnecessary user-provided data. Preserve the actual page/query URL.
-        canonical_url = urlunsplit((
-            parsed.scheme.lower(), host, parsed.path or "/",
-            parsed.query, "",
-        ))
-        if canonical_url in seen_urls:
-            continue
-        seen_urls.add(canonical_url)
-        title = str(item.get("title") or "").strip()[:240]
-        snippet = str(item.get("content") or "").strip()[:600]
-        sources.append({
-            "title": title or parsed.hostname,
-            "url": canonical_url[:2048],
-            "domain": parsed.hostname.lower()[:253],
-            "snippet": snippet,
-            "source_type": "web_search",
-        })
-    return sources
-
-
 def build_search_context(prompt, message):
     """Keep optional web context additive and retain only real search sources."""
     if not message or not needs_internet(message):
@@ -607,7 +588,7 @@ def build_search_context(prompt, message):
     if not isinstance(search, dict) or "error" in search:
         return prompt, []
 
-    sources = _normalise_search_sources(search)
+    sources = normalise_search_sources(search)
     results = [
         f"Title: {source['title']}\nContent: {source['snippet']}"
         for source in sources
@@ -1050,7 +1031,13 @@ SETTINGS_PREFERENCE_FIELDS = {
     "send_with_enter",
     "confirm_chat_delete",
     "auto_scroll_latest",
+    "think_enabled",
+    "deep_research_enabled",
+    "text_size",
+    "icon_size",
 }
+
+SETTINGS_SIZE_VALUES = {"small", "default", "large"}
 
 
 def subscription_api_payload(user_id):
@@ -1122,8 +1109,12 @@ def user_settings():
     unknown_fields = set(payload) - SETTINGS_PREFERENCE_FIELDS
     if unknown_fields:
         return jsonify({"error": "Unsupported settings field."}), 400
-    if any(type(value) is not bool for value in payload.values()):
-        return jsonify({"error": "Settings values must be booleans."}), 400
+    for key, value in payload.items():
+        if key in {"text_size", "icon_size"}:
+            if not isinstance(value, str) or value not in SETTINGS_SIZE_VALUES:
+                return jsonify({"error": "Size settings must be Small, Default, or Large."}), 400
+        elif type(value) is not bool:
+            return jsonify({"error": "Settings values must be booleans."}), 400
 
     return jsonify({"preferences": update_user_preferences(user_id, payload)})
 
@@ -1903,6 +1894,69 @@ def regenerate_response():
 # ASK AI
 # =====================================
 
+@app.route("/generate_prompt", methods=["POST"])
+def generate_prompt():
+    """Enhance a composer draft without persisting or sending a chat message."""
+    try:
+        user_id, auth_error = require_login()
+        if auth_error:
+            return auth_error
+        limited = enforce_limit("prompt_generation_user", user_id)
+        if limited:
+            return limited
+
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({
+                "error": "Please send a valid prompt request.",
+                "error_code": "invalid_prompt_request",
+                "retryable": False,
+            }), 400
+
+        prompt_request, messages = build_prompt_generation_messages(
+            payload.get("text"),
+            payload.get("mode"),
+            payload.get("response_mode"),
+        )
+        generated = complete_text(
+            messages,
+            temperature=0.2,
+            max_tokens=min(MAX_TOKENS, 1200),
+            request_class=TEXT_FAST,
+        )
+        if not isinstance(generated, str) or not generated.strip():
+            raise ProviderUnavailableError("configured", TEXT_FAST)
+        generated = ensure_final_user_facing_text(generated)
+        return jsonify({
+            "prompt": generated,
+            "task_family": prompt_request.task_family,
+        })
+    except PromptGenerationValidationError as error:
+        return jsonify({
+            "error": error.message,
+            "error_code": error.code,
+            "retryable": False,
+        }), 400
+    except (ProviderRateLimitError, ProviderOutputSafetyError) as provider_error:
+        payload = {"error": "AI service is busy right now. Please try again shortly."}
+        if isinstance(provider_error.retry_after, int):
+            payload["retry_after"] = provider_error.retry_after
+        response = jsonify(payload)
+        if "retry_after" in payload:
+            response.headers["Retry-After"] = str(payload["retry_after"])
+        return response, 429
+    except ProviderUnavailableError:
+        return jsonify({
+            "error": "AI service timed out or is unavailable. Please try again.",
+            "error_code": "ai_service_unavailable",
+            "retryable": True,
+        }), 503
+    except HTTPException:
+        raise
+    except Exception as error:
+        log_ask_error(error)
+        return _generic_json_error()
+
 @app.route("/ask", methods=["POST"])
 def ask():
     try:
@@ -1918,7 +1972,21 @@ def ask():
         conversation_id = get_session_conversation_id(user_id)
         message = request.form.get("message", "").strip()
         response_mode = normalize_response_mode(request.form.get("response_mode"))
-        request_class = text_request_class_for_mode(response_mode)
+        think_enabled = request.form.get("think_enabled", "").strip().lower() == "true"
+        deep_research_enabled = request.form.get("deep_research_enabled", "").strip().lower() == "true"
+        if think_enabled:
+            limited = enforce_limit("think_user", user_id)
+            if limited:
+                return limited
+        if deep_research_enabled:
+            limited = enforce_limit("deep_research_user", user_id)
+            if limited:
+                return limited
+        request_class = (
+            TEXT_REASONING
+            if think_enabled or deep_research_enabled
+            else text_request_class_for_mode(response_mode)
+        )
 
         try:
             attachments = request_attachments()
@@ -2003,8 +2071,16 @@ def ask():
                 )
             if delivery_rules:
                 prompt = f"{prompt}\n\n{delivery_rules}"
-            prompt, response_sources = build_search_context(prompt, message)
-            messages = build_chat_messages(conversation_id, response_mode=response_mode)
+            if deep_research_enabled:
+                prompt, response_sources = build_deep_research_context(prompt, message)
+            else:
+                prompt, response_sources = build_search_context(prompt, message)
+            messages = build_chat_messages(
+                conversation_id,
+                response_mode=response_mode,
+                think_enabled=think_enabled,
+                deep_research_enabled=deep_research_enabled,
+            )
             if messages and messages[-1]["role"] == "user":
                 messages[-1]["content"] = prompt
             reply = complete_text(
@@ -2014,6 +2090,8 @@ def ask():
                 request_class=request_class,
             )
             reply = ensure_final_user_facing_text(reply)
+            if deep_research_enabled:
+                reply = append_verified_source_links(reply, response_sources)
 
         reply = suppress_unsolicited_processing_commentary(reply, message)
 
@@ -2043,6 +2121,8 @@ def ask():
             "attachments": [attachment.metadata() for attachment in attachments],
             "selected_context": selected_context,
             "response_mode": response_mode,
+            "think_enabled": think_enabled,
+            "deep_research_enabled": deep_research_enabled,
             "delivery_intents": list(delivery_intents),
             "generated_files": (
                 [generated_file_payload(generated_pdf)] if generated_pdf is not None else []
@@ -2068,6 +2148,13 @@ def ask():
         return jsonify({
             "error": "AI service timed out or is unavailable. Please try again.",
             "error_code": "ai_service_unavailable",
+            "retryable": True,
+        }), 503
+
+    except DeepResearchUnavailableError as research_error:
+        return jsonify({
+            "error": research_error.user_message,
+            "error_code": "deep_research_unavailable",
             "retryable": True,
         }), 503
 

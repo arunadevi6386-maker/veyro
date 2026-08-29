@@ -113,10 +113,10 @@
             id="skillsNav"
             class="menu-item active"
             type="button"
-            aria-haspopup="dialog"
+            aria-haspopup="menu"
             aria-expanded="false">
 
-            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+            <i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i>
 
             <span>Skills</span>
 
@@ -398,7 +398,7 @@
 
                 <i class="fa-solid fa-circle-notch fa-spin"></i>
 
-                <span>AI is typing...</span>
+                <span id="typingLabel">AI is typing...</span>
 
             </div>
 
@@ -417,6 +417,20 @@
                     <!-- ================= INPUT AREA ================= -->
 
             <footer class="bottom">
+
+            <div id="promptGenerationUtility" class="prompt-generation-utility" hidden>
+                <button
+                    id="generatePromptBtn"
+                    class="generate-prompt-btn"
+                    type="button"
+                    aria-label="Generate a stronger prompt from your draft"
+                    aria-describedby="promptGenerationHint"
+                    disabled>
+                    <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                    <span>Generate Prompt</span>
+                </button>
+            </div>
+            <div id="promptGenerationHint" class="prompt-generation-hint" role="status" aria-live="polite" hidden></div>
 
             <div class="input-box">
 
@@ -514,7 +528,11 @@
 <button
     id="pluginBtn"
     class="tool-btn"
-    title="Plugins">
+    type="button"
+    title="Plugins"
+    aria-label="Open Skills"
+    aria-haspopup="menu"
+    aria-expanded="false">
 
     <i class="fa-solid fa-plus"></i>
 
@@ -631,7 +649,10 @@
     <div class="attach-menu-divider" role="separator"></div>
 
     <button id="generateImage" class="attach-item media-generate-action" type="button">
-        <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+        <span class="media-generate-image-icon" aria-hidden="true">
+            <i class="fa-solid fa-image"></i>
+            <i class="fa-solid fa-sparkles"></i>
+        </span>
         <span>Generate image</span>
     </button>
 
@@ -713,6 +734,24 @@
 
         </div>
 
+    </div>
+
+    <div class="appearance-section appearance-size-section">
+        <span class="appearance-label">Text Size</span>
+        <div class="appearance-size-options" role="group" aria-label="Text Size">
+            <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="small" aria-pressed="false">Small</button>
+            <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="default" aria-pressed="true">Default</button>
+            <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="large" aria-pressed="false">Large</button>
+        </div>
+    </div>
+
+    <div class="appearance-section appearance-size-section">
+        <span class="appearance-label">Icon Size</span>
+        <div class="appearance-size-options" role="group" aria-label="Icon Size">
+            <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="small" aria-pressed="false">Small</button>
+            <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="default" aria-pressed="true">Default</button>
+            <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="large" aria-pressed="false">Large</button>
+        </div>
     </div>
 
     <div
@@ -883,21 +922,36 @@
     </section>
 </div>
 
-<section id="skillsPanel" class="workspace-panel skills-panel" role="dialog" aria-modal="true" aria-labelledby="skillsPanelTitle" hidden>
-    <div class="workspace-panel-card">
-        <header class="workspace-panel-header">
-            <div>
-                <p class="workspace-panel-eyebrow">Veyro</p>
-                <h2 id="skillsPanelTitle">Skills</h2>
-            </div>
-            <button id="skillsClose" class="workspace-panel-close" type="button" aria-label="Close Skills"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-        </header>
-        <div class="skills-placeholder">
-            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-            <p>Skills will let you extend what Veyro can do.</p>
-        </div>
-    </div>
-</section>
+<div id="skillsPanel" class="skills-menu" role="menu" aria-label="Skills" hidden>
+    <button
+        id="thinkToggle"
+        class="skill-item think-skill"
+        type="button"
+        role="switch"
+        aria-checked="false"
+        aria-describedby="thinkSkillDescription">
+        <span class="skill-item-icon" aria-hidden="true"><i class="fa-solid fa-brain"></i></span>
+        <span class="skill-item-copy">
+            <strong>Think</strong>
+            <span id="thinkSkillDescription">Deliberate reasoning for complex questions.</span>
+        </span>
+        <span id="thinkStateLabel" class="skill-item-state">Off</span>
+    </button>
+    <button
+        id="deepResearchToggle"
+        class="skill-item deep-research-skill"
+        type="button"
+        role="switch"
+        aria-checked="false"
+        aria-describedby="deepResearchSkillDescription">
+        <span class="skill-item-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass-chart"></i></span>
+        <span class="skill-item-copy">
+            <strong>Deep Research</strong>
+            <span id="deepResearchSkillDescription">Search, compare, and cite verified web sources.</span>
+        </span>
+        <span id="deepResearchStateLabel" class="skill-item-state">Off</span>
+    </button>
+</div>
 
 <section id="historyPanel" class="workspace-panel history-panel" role="dialog" aria-modal="true" aria-labelledby="historyPanelTitle" hidden>
     <div class="workspace-panel-card history-panel-card">

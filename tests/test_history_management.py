@@ -111,12 +111,14 @@ class HistoryManagementFrontendTests(unittest.TestCase):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         sidebar_nav = template.split('<nav class="sidebar-menu">', 1)[1].split("</nav>", 1)[0]
         history_open_scope = script.split("function openHistoryPanel()", 1)[1].split("function closeHistoryPanel()", 1)[0]
-        history_close_scope = script.split("function closeHistoryPanel()", 1)[1].split("function openSkillsPanel()", 1)[0]
-        skills_open_scope = script.split("function openSkillsPanel()", 1)[1].split("function closeSkillsPanel()", 1)[0]
-        skills_close_scope = script.split("function closeSkillsPanel()", 1)[1].split("function showHistoryRowMenu", 1)[0]
+        history_close_scope = script.split("function closeHistoryPanel()", 1)[1].split("function positionSkillsPanel", 1)[0]
+        skills_open_scope = script.split("function openSkillsPanel(trigger)", 1)[1].split("function closeSkillsPanel", 1)[0]
+        skills_close_scope = script.split("function closeSkillsPanel", 1)[1].split("function showHistoryRowMenu", 1)[0]
 
         self.assertIn('id="skillsNav"', template)
-        self.assertIn("fa-wand-magic-sparkles", template)
+        skills_scope = template.split('id="skillsNav"', 1)[1].split("</button>", 1)[0]
+        self.assertIn("fa-puzzle-piece", skills_scope)
+        self.assertNotIn("fa-wand-magic-sparkles", skills_scope)
         self.assertIn("<span>Skills</span>", template)
         self.assertIn('class="menu-item active"', sidebar_nav)
         self.assertNotIn("<span>Chats</span>", sidebar_nav)
@@ -137,7 +139,7 @@ class HistoryManagementFrontendTests(unittest.TestCase):
         self.assertIn('skillsNav?.classList.remove("active");', history_open_scope)
         self.assertIn('skillsNav?.classList.add("active");', history_close_scope)
         self.assertIn('historyNav?.classList.remove("active");', skills_open_scope)
-        self.assertIn('skillsNav?.classList.add("active");', skills_close_scope)
+        self.assertIn('[skillsNav, pluginBtn].forEach', skills_close_scope)
 
     def test_history_child_actions_are_portaled_above_the_workspace_and_keep_it_open(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")

@@ -52,6 +52,10 @@ class SettingsApiTests(unittest.TestCase):
             "send_with_enter": True,
             "confirm_chat_delete": True,
             "auto_scroll_latest": True,
+            "think_enabled": False,
+            "deep_research_enabled": False,
+            "text_size": "default",
+            "icon_size": "default",
         })
         second = self.client.get("/api/settings")
         self.assertEqual(second.status_code, 200)
@@ -75,6 +79,10 @@ class SettingsApiTests(unittest.TestCase):
             "send_with_enter": False,
             "confirm_chat_delete": True,
             "auto_scroll_latest": False,
+            "think_enabled": False,
+            "deep_research_enabled": False,
+            "text_size": "default",
+            "icon_size": "default",
         })
         self.assertEqual(
             self.client.get("/api/settings").get_json()["preferences"],
@@ -86,6 +94,10 @@ class SettingsApiTests(unittest.TestCase):
             "send_with_enter": True,
             "confirm_chat_delete": True,
             "auto_scroll_latest": True,
+            "think_enabled": False,
+            "deep_research_enabled": False,
+            "text_size": "default",
+            "icon_size": "default",
         })
 
     def test_settings_rejects_unknown_fields_wrong_types_and_client_user_ids(self):

@@ -21,6 +21,16 @@ class MediaGenerationFrontendTests(unittest.TestCase):
         self.assertNotIn("Generate voice", self.html)
         self.assertNotIn('data-media-mode="voice"', self.html)
 
+    def test_generate_image_has_a_distinct_image_and_sparkle_icon(self):
+        image_action = self.html.split('id="generateImage"', 1)[1].split("</button>", 1)[0]
+        upload_action = self.html.split('id="attachImage"', 1)[1].split("</button>", 1)[0]
+        self.assertIn('class="media-generate-image-icon"', image_action)
+        self.assertIn("fa-image", image_action)
+        self.assertIn("fa-sparkles", image_action)
+        self.assertNotIn("fa-wand-magic-sparkles", image_action)
+        self.assertNotIn('media-generate-image-icon', upload_action)
+        self.assertIn(".media-generate-image-icon", self.css)
+
     def test_panel_has_accessible_neutral_video_narration_fields(self):
         self.assertIn('id="mediaGenerationPanel"', self.html)
         self.assertIn('role="dialog"', self.html)

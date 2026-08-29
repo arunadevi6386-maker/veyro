@@ -16,6 +16,9 @@ const attachCamera = document.getElementById("attachCamera");
 const attachDocument = document.getElementById("attachDocument");
 const imagePreview = document.getElementById("imagePreview");
 const attachmentError = document.getElementById("attachmentError");
+const generatePromptBtn = document.getElementById("generatePromptBtn");
+const promptGenerationUtility = document.getElementById("promptGenerationUtility");
+const promptGenerationHint = document.getElementById("promptGenerationHint");
 const composerDropOverlay = document.getElementById("composerDropOverlay");
 const micBtn = document.getElementById("micBtn");
 const responseModeControl = document.getElementById("responseModeControl");
@@ -26,6 +29,7 @@ const responseModeSlider = document.getElementById("responseModeSlider");
 const responseModeValue = document.getElementById("responseModeValue");
 const newChatBtn = document.getElementById("newChatBtn");
 const typing = document.getElementById("typing");
+const typingLabel = document.getElementById("typingLabel");
 const jumpToLatest = document.getElementById("jumpToLatest");
 const mobileChatActions = document.getElementById("mobileChatActions");
 const recentChats = document.getElementById("recentChats");
@@ -103,7 +107,10 @@ const glassTransparency = document.getElementById("glassTransparency");
 const glassTransparencyValue = document.getElementById("glassTransparencyValue");
 const skillsNav = document.getElementById("skillsNav");
 const skillsPanel = document.getElementById("skillsPanel");
-const skillsClose = document.getElementById("skillsClose");
+const thinkToggle = document.getElementById("thinkToggle");
+const thinkStateLabel = document.getElementById("thinkStateLabel");
+const deepResearchToggle = document.getElementById("deepResearchToggle");
+const deepResearchStateLabel = document.getElementById("deepResearchStateLabel");
 const historyNav = document.getElementById("historyNav");
 const historyPanel = document.getElementById("historyPanel");
 const historyClose = document.getElementById("historyClose");
@@ -128,7 +135,12 @@ const DEFAULT_USER_PREFERENCES = Object.freeze({
     send_with_enter: true,
     confirm_chat_delete: true,
     auto_scroll_latest: true,
+    think_enabled: false,
+    deep_research_enabled: false,
+    text_size: "default",
+    icon_size: "default",
 });
+const INTERFACE_SIZE_VALUES = Object.freeze(["small", "default", "large"]);
 const VIEWPORT_DEBUG_ENABLED = new URLSearchParams(window.location.search).get("viewportDebug") === "1";
 const ACCENT_PRESETS = [
     "#4f8cff",
@@ -161,6 +173,11 @@ let historySelectionMode = false;
 let historyLoading = false;
 const selectedHistoryConversationIds = new Set();
 let historyPreviousFocus = null;
+let skillsPanelPreviousFocus = null;
+let skillsPanelTrigger = null;
+let skillsPanelAnchorRect = null;
+let skillsPanelPositionFrame = null;
+let researchProgressTimer = null;
 let activeHistoryRowMenuClose = null;
 let subscriptionLimitPreviousFocus = null;
 let lastSubscriptionLimitDialogKey = null;
@@ -173,6 +190,8 @@ let composerSelectedContext = null;
 let activeAskVeyroSelection = null;
 let askVeyroSelectionAction = null;
 let isActivatingAskVeyroSelection = false;
+let promptGenerationInFlight = false;
+let generatedPromptUndo = null;
 const regeneratingAssistantMessages = new Map();
 
 const MAX_SELECTED_CONTEXT_CHARS = 4000;
@@ -746,6 +765,15 @@ document.querySelectorAll("[data-setting]").forEach(function (control) {
     });
 });
 
+document.querySelectorAll("[data-size-setting]").forEach(function (control) {
+    control.addEventListener("click", function () {
+        const key = control.dataset.sizeSetting;
+        const value = control.dataset.sizeValue;
+        if (!INTERFACE_SIZE_VALUES.includes(value) || savingSettings.has(key)) return;
+        saveUserPreference(key, value, control);
+    });
+});
+
 document.querySelectorAll("[data-theme-choice]").forEach(function (button) {
     button.addEventListener("click", function () {
         applyTheme(button.dataset.themeChoice);
@@ -772,10 +800,14 @@ if (glassTransparency) {
 }
 
 if (resetAppearance) {
-    resetAppearance.addEventListener("click", function () {
+    resetAppearance.addEventListener("click", async function () {
         applyTheme("dark");
         applyAccent(DEFAULT_ACCENT);
         applyGlassOpacity(DEFAULT_GLASS_OPACITY);
+        await Promise.all([
+            saveUserPreference("text_size", "default"),
+            saveUserPreference("icon_size", "default"),
+        ]);
     });
 }
 
@@ -1291,9 +1323,15 @@ if (input) {
         this.style.height = "auto";
 
         this.style.height = this.scrollHeight + "px";
+        updateGeneratePromptAvailability();
 
     });
 
+}
+
+if (generatePromptBtn) {
+    generatePromptBtn.addEventListener("click", generatePromptFromComposer);
+    updateGeneratePromptAvailability();
 }
 
 
@@ -1412,6 +1450,129 @@ function showAttachmentError(message) {
     }
     attachmentError.textContent = message || "";
     attachmentError.hidden = !message;
+}
+
+const PROMPT_GENERATION_TRIVIAL_INPUTS = new Set([
+    "hello", "hi", "hey", "hi bro", "hello bro", "ok", "okay", "yes", "no",
+    "thanks", "thank you", "thx", "bye", "good morning", "good night",
+    "how are you", "kya haal hai", "kaise ho", "bye bhai", "ok thanks",
+    "theek hai", "haan", "nahi",
+]);
+
+function normalisePromptGenerationInput(value) {
+    return String(value || "")
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function promptGenerationInputIsUseful(value) {
+    const text = normalisePromptGenerationInput(value);
+    const casualKey = text.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").trim();
+    const words = text.match(/[\p{L}\p{N}]+/gu) || [];
+    return text.length >= 12 && words.length >= 3 && !PROMPT_GENERATION_TRIVIAL_INPUTS.has(casualKey);
+}
+
+function setPromptGenerationHint(message = "", state = "") {
+    if (!promptGenerationHint) return;
+    promptGenerationHint.replaceChildren();
+    if (message) promptGenerationHint.append(document.createTextNode(message));
+    promptGenerationHint.hidden = !message;
+    if (state) promptGenerationHint.dataset.state = state;
+    else delete promptGenerationHint.dataset.state;
+}
+
+function updateGeneratePromptAvailability() {
+    if (!generatePromptBtn || promptGenerationInFlight) return;
+    const value = input?.value || "";
+    const useful = promptGenerationInputIsUseful(value);
+    if (promptGenerationUtility) promptGenerationUtility.hidden = !useful;
+    generatePromptBtn.disabled = !useful;
+    generatePromptBtn.setAttribute("aria-disabled", String(!useful));
+    if (!useful) {
+        clearGeneratedPromptUndo();
+        setPromptGenerationHint("");
+    }
+}
+
+function clearGeneratedPromptUndo({ hideHint = false } = {}) {
+    generatedPromptUndo = null;
+    if (hideHint && promptGenerationHint?.dataset.state === "success") {
+        setPromptGenerationHint("");
+    }
+}
+
+function currentPromptGenerationMode() {
+    if (typeof isMediaComposerMode === "function" && isMediaComposerMode()) return composerMode;
+    if (userPreferences.deep_research_enabled) return "deep_research";
+    return userPreferences.think_enabled || responseMode === "smart" ? "think" : "chat";
+}
+
+function showPromptGenerationUndo(original, generated) {
+    generatedPromptUndo = { original, generated };
+    if (!promptGenerationHint) return;
+    promptGenerationHint.replaceChildren(document.createTextNode("Prompt generated. "));
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.textContent = "Undo";
+    undo.setAttribute("aria-label", "Restore your original prompt draft");
+    undo.addEventListener("click", function () {
+        const undoState = generatedPromptUndo;
+        if (!input || !undoState) return;
+        // Manual edits remain part of this one generated-draft lifecycle, so
+        // Undo can still restore the exact original without a provider call.
+        generatedPromptUndo = null;
+        input.value = undoState.original;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        setPromptGenerationHint("");
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+    });
+    promptGenerationHint.append(undo);
+    promptGenerationHint.hidden = false;
+    promptGenerationHint.dataset.state = "success";
+}
+
+async function generatePromptFromComposer() {
+    if (!input || !generatePromptBtn || promptGenerationInFlight) return;
+    const original = normalisePromptGenerationInput(input.value);
+    if (!promptGenerationInputIsUseful(original)) {
+        updateGeneratePromptAvailability();
+        return;
+    }
+    promptGenerationInFlight = true;
+    generatePromptBtn.disabled = true;
+    generatePromptBtn.classList.add("is-processing");
+    generatePromptBtn.setAttribute("aria-busy", "true");
+    setPromptGenerationHint("Generating a stronger prompt…");
+    try {
+        const response = await fetch("/generate_prompt", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                text: original,
+                mode: currentPromptGenerationMode(),
+                response_mode: responseMode,
+            }),
+        });
+        if (isUnauthorized(response)) return;
+        const data = await response.json().catch(function () { return {}; });
+        if (!response.ok || typeof data.prompt !== "string" || !data.prompt.trim()) {
+            setPromptGenerationHint(data.error || "Could not generate a prompt. Please try again.", "error");
+            return;
+        }
+        const generated = data.prompt.trim();
+        input.value = generated;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        showPromptGenerationUndo(original, generated);
+    } catch (_error) {
+        setPromptGenerationHint("Could not generate a prompt. Please try again.", "error");
+    } finally {
+        promptGenerationInFlight = false;
+        generatePromptBtn.classList.remove("is-processing");
+        generatePromptBtn.removeAttribute("aria-busy");
+        updateGeneratePromptAvailability();
+    }
 }
 
 function revokeAttachmentPreview(attachment) {
@@ -4336,6 +4497,7 @@ function showTyping(requestState) {
         typing.dataset.requestId = String(requestState ? requestState.id : "");
         typing.style.display = "flex";
     }
+    startResearchProgress(requestState?.snapshot?.deepResearchEnabled);
     scheduleJumpToLatestStateUpdate();
 }
 
@@ -4348,9 +4510,54 @@ function hideTyping(requestState) {
     if (!requestId || typing.dataset.requestId === requestId) {
         typing.style.display = "none";
         delete typing.dataset.requestId;
+        stopResearchProgress();
     }
     scheduleJumpToLatestStateUpdate();
 }
+
+function startResearchProgress(enabled) {
+    stopResearchProgress();
+    if (!typingLabel) return;
+    if (!enabled) {
+        typingLabel.textContent = "AI is typing...";
+        return;
+    }
+    const states = ["Searching", "Reading sources", "Comparing", "Preparing answer"];
+    let index = 0;
+    typingLabel.textContent = states[index];
+    researchProgressTimer = window.setInterval(function () {
+        index = (index + 1) % states.length;
+        typingLabel.textContent = states[index];
+    }, 1700);
+}
+
+function stopResearchProgress() {
+    if (researchProgressTimer) {
+        window.clearInterval(researchProgressTimer);
+        researchProgressTimer = null;
+    }
+    if (typingLabel) typingLabel.textContent = "AI is typing...";
+}
+
+// The effect is state-only: each passive scroll handler changes a class only
+// when the leading-edge state actually changes. Settings is intentionally not
+// included because its form controls should retain ordinary scrolling.
+function installTopScrollFade(container) {
+    if (!container || container.closest("#settingsPanel")) return;
+    let isFaded = null;
+    const sync = function () {
+        const next = container.scrollTop > 1;
+        if (next === isFaded) return;
+        isFaded = next;
+        container.classList.toggle("top-scroll-fade-active", next);
+    };
+    container.addEventListener("scroll", sync, { passive: true });
+    sync();
+}
+
+installTopScrollFade(chat);
+installTopScrollFade(recentChats);
+installTopScrollFade(historyList);
 
 // ======================================================
 // AUTH / API ERROR HANDLING
@@ -4376,6 +4583,8 @@ function createImmutableRequestSnapshot(message, attachments, selectedResponseMo
         message,
         attachments: Object.freeze(attachments.slice()),
         responseMode: normaliseResponseMode(selectedResponseMode),
+        thinkEnabled: Boolean(userPreferences.think_enabled),
+        deepResearchEnabled: Boolean(userPreferences.deep_research_enabled),
         selectedContext: composerSelectedContext
             ? Object.freeze({ ...composerSelectedContext })
             : null,
@@ -4838,10 +5047,64 @@ async function saveSubscriptionSelection() {
 function renderUserPreferences() {
     document.querySelectorAll("[data-setting]").forEach(function (control) {
         const key = control.dataset.setting;
-        if (Object.hasOwn(userPreferences, key)) {
+        if (Object.hasOwn(userPreferences, key) && control.type === "checkbox") {
             control.checked = Boolean(userPreferences[key]);
         }
     });
+    applyInterfaceSizing();
+    renderThinkUi();
+    renderDeepResearchUi();
+}
+
+function normaliseInterfaceSize(value) {
+    return INTERFACE_SIZE_VALUES.includes(value) ? value : "default";
+}
+
+function applyInterfaceSizing() {
+    const textSize = normaliseInterfaceSize(userPreferences.text_size);
+    const iconSize = normaliseInterfaceSize(userPreferences.icon_size);
+    const root = document.documentElement;
+    root.dataset.textSize = textSize;
+    root.dataset.iconSize = iconSize;
+    document.querySelectorAll("[data-size-setting]").forEach(function (control) {
+        const selected = control.dataset.sizeValue === userPreferences[control.dataset.sizeSetting];
+        control.classList.toggle("active", selected);
+        control.setAttribute("aria-pressed", String(selected));
+    });
+}
+
+function renderThinkUi() {
+    const enabled = Boolean(userPreferences.think_enabled);
+    if (thinkToggle) {
+        thinkToggle.classList.toggle("is-active", enabled);
+        thinkToggle.setAttribute("aria-checked", String(enabled));
+    }
+    if (thinkStateLabel) thinkStateLabel.textContent = enabled ? "On" : "Off";
+}
+
+function toggleThink() {
+    if (!thinkToggle || savingSettings.has("think_enabled")) return;
+    saveUserPreference("think_enabled", !userPreferences.think_enabled, thinkToggle);
+    closeSkillsPanel();
+}
+
+function renderDeepResearchUi() {
+    const enabled = Boolean(userPreferences.deep_research_enabled);
+    if (deepResearchToggle) {
+        deepResearchToggle.classList.toggle("is-active", enabled);
+        deepResearchToggle.setAttribute("aria-checked", String(enabled));
+    }
+    if (deepResearchStateLabel) deepResearchStateLabel.textContent = enabled ? "On" : "Off";
+}
+
+function toggleDeepResearch() {
+    if (!deepResearchToggle || savingSettings.has("deep_research_enabled")) return;
+    saveUserPreference(
+        "deep_research_enabled",
+        !userPreferences.deep_research_enabled,
+        deepResearchToggle,
+    );
+    closeSkillsPanel();
 }
 
 async function loadUserPreferences() {
@@ -4955,6 +5218,7 @@ async function saveUserPreference(key, value, control) {
     if (!Object.hasOwn(DEFAULT_USER_PREFERENCES, key) || savingSettings.has(key)) return;
     const previous = userPreferences[key];
     userPreferences[key] = value;
+    renderUserPreferences();
     savingSettings.add(key);
     if (control) control.disabled = true;
     showSettingsError("");
@@ -5325,6 +5589,8 @@ async function sendMessage(options = {}) {
         pendingRateLimitedRequest.message === message &&
         pendingRateLimitedRequest.attachments.length === attachments.length &&
         pendingRateLimitedRequest.responseMode === responseMode &&
+        pendingRateLimitedRequest.thinkEnabled === Boolean(userPreferences.think_enabled) &&
+        pendingRateLimitedRequest.deepResearchEnabled === Boolean(userPreferences.deep_research_enabled) &&
         pendingRateLimitedRequest.attachments.every(function (attachment, index) {
             return attachment.file === attachments[index].file;
         })
@@ -5337,6 +5603,7 @@ async function sendMessage(options = {}) {
     const snapshot = createImmutableRequestSnapshot(message, attachments, responseMode);
     attachments = snapshot.attachments;
 
+    clearGeneratedPromptUndo({ hideHint: true });
     input.value = "";
     input.style.height = "28px";
     resetAttachmentInputs();
@@ -5398,6 +5665,8 @@ async function sendMessage(options = {}) {
     const formData = new FormData();
     formData.append("message", message);
     formData.append("response_mode", snapshot.responseMode);
+    formData.append("think_enabled", String(snapshot.thinkEnabled));
+    formData.append("deep_research_enabled", String(snapshot.deepResearchEnabled));
     if (Number.isInteger(activeConversationId)) {
         formData.append("conversation_id", String(activeConversationId));
     }
@@ -5470,6 +5739,8 @@ async function sendMessage(options = {}) {
                 message,
                 attachments,
                 responseMode: snapshot.responseMode,
+                thinkEnabled: snapshot.thinkEnabled,
+                deepResearchEnabled: snapshot.deepResearchEnabled,
                 selectedContext: snapshot.selectedContext,
                 element: userMessageElement,
             };
@@ -5489,6 +5760,8 @@ async function sendMessage(options = {}) {
                 message,
                 attachments,
                 responseMode: snapshot.responseMode,
+                thinkEnabled: snapshot.thinkEnabled,
+                deepResearchEnabled: snapshot.deepResearchEnabled,
                 selectedContext: snapshot.selectedContext,
                 element: userMessageElement,
             };
@@ -5510,6 +5783,8 @@ async function sendMessage(options = {}) {
                 message,
                 attachments,
                 responseMode: snapshot.responseMode,
+                thinkEnabled: snapshot.thinkEnabled,
+                deepResearchEnabled: snapshot.deepResearchEnabled,
                 selectedContext: snapshot.selectedContext,
                 element: userMessageElement,
             };
@@ -5557,6 +5832,8 @@ async function sendMessage(options = {}) {
                 message,
                 attachments,
                 responseMode: snapshot.responseMode,
+                thinkEnabled: snapshot.thinkEnabled,
+                deepResearchEnabled: snapshot.deepResearchEnabled,
                 selectedContext: snapshot.selectedContext,
                 element: userMessageElement,
             };
@@ -8107,24 +8384,117 @@ function closeHistoryPanel() {
     scheduleBreakReminderPresentation();
 }
 
-function openSkillsPanel() {
-    if (!skillsPanel) return;
+function skillsViewportBounds() {
+    const viewport = window.visualViewport;
+    if (!viewport) return { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+    return {
+        left: viewport.offsetLeft,
+        top: viewport.offsetTop,
+        right: viewport.offsetLeft + viewport.width,
+        bottom: viewport.offsetTop + viewport.height,
+    };
+}
+
+function clampSkillsPanelPosition(value, minimum, maximum) {
+    return Math.max(minimum, Math.min(value, Math.max(minimum, maximum)));
+}
+
+function refreshSkillsPanelAnchorFromTrigger() {
+    if (!skillsPanelTrigger) return;
+    // Closing the mobile drawer moves its trigger off canvas. Its opening
+    // rectangle is intentionally retained until the menu closes; all other
+    // triggers are remeasured for layout and visual-viewport changes.
+    if (skillsPanelTrigger === skillsNav && isMobileSidebarLayout() && !sidebar?.classList.contains("mobile-open")) {
+        return;
+    }
+    const rect = skillsPanelTrigger.getBoundingClientRect();
+    skillsPanelAnchorRect = {
+        left: rect.left, right: rect.right,
+        top: rect.top, bottom: rect.bottom,
+    };
+}
+
+function positionSkillsPanel() {
+    if (!skillsPanel || skillsPanel.hidden || !skillsPanelAnchorRect) return;
+    refreshSkillsPanelAnchorFromTrigger();
+    const anchor = skillsPanelAnchorRect;
+    const panelRect = skillsPanel.getBoundingClientRect();
+    const viewport = skillsViewportBounds();
+    const gutter = 10;
+    const isSidebarTrigger = skillsPanelTrigger === skillsNav;
+    const rightCandidate = anchor.right + gutter;
+    const leftCandidate = anchor.left - panelRect.width - gutter;
+    const preferredLeft = isSidebarTrigger
+        ? (rightCandidate + panelRect.width <= viewport.right - gutter ? rightCandidate : leftCandidate)
+        : anchor.right - panelRect.width;
+    let preferredTop = isSidebarTrigger ? anchor.top : anchor.top - panelRect.height - gutter;
+    const composerRect = composer?.getBoundingClientRect();
+    if (!isSidebarTrigger && composerRect && preferredTop + panelRect.height > composerRect.top) {
+        preferredTop = composerRect.top - panelRect.height - gutter;
+    }
+    const left = clampSkillsPanelPosition(preferredLeft, viewport.left + gutter, viewport.right - panelRect.width - gutter);
+    const top = clampSkillsPanelPosition(preferredTop, viewport.top + gutter, viewport.bottom - panelRect.height - gutter);
+    skillsPanel.style.left = `${Math.round(left)}px`;
+    skillsPanel.style.top = `${Math.round(top)}px`;
+}
+
+function scheduleSkillsPanelPosition() {
+    if (!skillsPanel || skillsPanel.hidden || skillsPanelPositionFrame) return;
+    skillsPanelPositionFrame = requestAnimationFrame(function () {
+        skillsPanelPositionFrame = null;
+        positionSkillsPanel();
+    });
+}
+
+function openSkillsPanel(trigger) {
+    if (!skillsPanel || !trigger) return;
+    if (!skillsPanel.hidden && skillsPanelTrigger === trigger) {
+        closeSkillsPanel({ restoreFocus: false });
+        return;
+    }
     closeAppearancePanel();
     closeSettingsPanel();
+    const triggerRect = trigger.getBoundingClientRect();
+    skillsPanelAnchorRect = {
+        left: triggerRect.left, right: triggerRect.right,
+        top: triggerRect.top, bottom: triggerRect.bottom,
+    };
     closeMobileSidebar();
+    skillsPanelPreviousFocus = document.activeElement;
+    skillsPanelTrigger = trigger;
     skillsPanel.hidden = false;
     historyNav?.classList.remove("active");
     skillsNav?.classList.add("active");
-    skillsNav?.setAttribute("aria-expanded", "true");
-    requestAnimationFrame(function () { skillsClose?.focus(); });
+    [skillsNav, pluginBtn].forEach(function (control) {
+        control?.setAttribute("aria-expanded", String(control === trigger));
+    });
+    requestAnimationFrame(function () {
+        positionSkillsPanel();
+        thinkToggle?.focus();
+    });
 }
 
-function closeSkillsPanel() {
+function closeSkillsPanel({ restoreFocus = false } = {}) {
     if (!skillsPanel || skillsPanel.hidden) return;
     skillsPanel.hidden = true;
-    skillsNav?.classList.add("active");
-    skillsNav?.setAttribute("aria-expanded", "false");
+    skillsPanel.style.removeProperty("top");
+    skillsPanel.style.removeProperty("left");
+    [skillsNav, pluginBtn].forEach(function (control) {
+        control?.setAttribute("aria-expanded", "false");
+    });
+    const previousFocus = skillsPanelPreviousFocus;
+    skillsPanelTrigger = null;
+    skillsPanelAnchorRect = null;
+    skillsPanelPreviousFocus = null;
+    if (restoreFocus && previousFocus?.isConnected) previousFocus.focus();
     scheduleBreakReminderPresentation();
+}
+
+window.addEventListener("resize", scheduleSkillsPanelPosition, { passive: true });
+window.addEventListener("orientationchange", scheduleSkillsPanelPosition, { passive: true });
+if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", scheduleSkillsPanelPosition, { passive: true });
+    window.visualViewport.addEventListener("scroll", scheduleSkillsPanelPosition, { passive: true });
 }
 
 function showHistoryRowMenu(item, anchor) {
@@ -8324,8 +8694,10 @@ async function deleteSelectedHistoryConversations() {
     }
 }
 
-if (skillsNav) skillsNav.addEventListener("click", openSkillsPanel);
-if (skillsClose) skillsClose.addEventListener("click", closeSkillsPanel);
+if (skillsNav) skillsNav.addEventListener("click", function () { openSkillsPanel(skillsNav); });
+if (pluginBtn) pluginBtn.addEventListener("click", function () { openSkillsPanel(pluginBtn); });
+if (thinkToggle) thinkToggle.addEventListener("click", toggleThink);
+if (deepResearchToggle) deepResearchToggle.addEventListener("click", toggleDeepResearch);
 if (historyNav) historyNav.addEventListener("click", openHistoryPanel);
 if (historyClose) historyClose.addEventListener("click", closeHistoryPanel);
 if (historySelectToggle) historySelectToggle.addEventListener("click", function () {
@@ -8340,13 +8712,22 @@ if (historyDeleteSelected) historyDeleteSelected.addEventListener("click", funct
     else deleteSelectedHistoryConversations().then(function (result) { if (!result?.ok) setHistoryError(result?.error || "Could not delete selected chats."); });
 });
 if (historyLoadMore) historyLoadMore.addEventListener("click", function () { loadHistoryPage(false); });
-if (skillsPanel) skillsPanel.addEventListener("click", function (event) { if (event.target === skillsPanel) closeSkillsPanel(); });
 if (historyPanel) historyPanel.addEventListener("click", function (event) { if (event.target === historyPanel) closeHistoryPanel(); });
+document.addEventListener("pointerdown", function (event) {
+    if (
+        skillsPanel
+        && !skillsPanel.hidden
+        && !skillsPanel.contains(event.target)
+        && !skillsPanelTrigger?.contains(event.target)
+    ) {
+        closeSkillsPanel();
+    }
+});
 document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
         if (document.querySelector(".history-child-dialog") || document.getElementById("historyRowMenu")) return;
         closeHistoryPanel();
-        closeSkillsPanel();
+        closeSkillsPanel({ restoreFocus: true });
     }
 });
 

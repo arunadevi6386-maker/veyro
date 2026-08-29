@@ -294,10 +294,34 @@ def _migrate_user_preferences(cursor, conn):
                 CHECK (confirm_chat_delete IN (0, 1)),
             auto_scroll_latest INTEGER NOT NULL DEFAULT 1
                 CHECK (auto_scroll_latest IN (0, 1)),
+            think_enabled INTEGER NOT NULL DEFAULT 0
+                CHECK (think_enabled IN (0, 1)),
+            deep_research_enabled INTEGER NOT NULL DEFAULT 0
+                CHECK (deep_research_enabled IN (0, 1)),
+            text_size TEXT NOT NULL DEFAULT 'default'
+                CHECK (text_size IN ('small', 'default', 'large')),
+            icon_size TEXT NOT NULL DEFAULT 'default'
+                CHECK (icon_size IN ('small', 'default', 'large')),
             updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )
     """)
+    if not _table_has_column(cursor, "user_preferences", "think_enabled"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN think_enabled INTEGER NOT NULL DEFAULT 0"
+        )
+    if not _table_has_column(cursor, "user_preferences", "deep_research_enabled"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN deep_research_enabled INTEGER NOT NULL DEFAULT 0"
+        )
+    if not _table_has_column(cursor, "user_preferences", "text_size"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN text_size TEXT NOT NULL DEFAULT 'default'"
+        )
+    if not _table_has_column(cursor, "user_preferences", "icon_size"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN icon_size TEXT NOT NULL DEFAULT 'default'"
+        )
     conn.commit()
 
 
@@ -1807,7 +1831,13 @@ USER_PREFERENCE_DEFAULTS = {
     "send_with_enter": True,
     "confirm_chat_delete": True,
     "auto_scroll_latest": True,
+    "think_enabled": False,
+    "deep_research_enabled": False,
+    "text_size": "default",
+    "icon_size": "default",
 }
+
+USER_PREFERENCE_SIZE_VALUES = frozenset({"small", "default", "large"})
 
 
 def get_user_preferences(user_id):
@@ -1824,7 +1854,8 @@ def get_user_preferences(user_id):
         conn.commit()
         row = conn.execute(
             """
-            SELECT send_with_enter, confirm_chat_delete, auto_scroll_latest
+            SELECT send_with_enter, confirm_chat_delete, auto_scroll_latest, think_enabled,
+                   deep_research_enabled, text_size, icon_size
             FROM user_preferences
             WHERE user_id = ?
             """,
@@ -1836,6 +1867,10 @@ def get_user_preferences(user_id):
             "send_with_enter": bool(row["send_with_enter"]),
             "confirm_chat_delete": bool(row["confirm_chat_delete"]),
             "auto_scroll_latest": bool(row["auto_scroll_latest"]),
+            "think_enabled": bool(row["think_enabled"]),
+            "deep_research_enabled": bool(row["deep_research_enabled"]),
+            "text_size": row["text_size"] if row["text_size"] in USER_PREFERENCE_SIZE_VALUES else "default",
+            "icon_size": row["icon_size"] if row["icon_size"] in USER_PREFERENCE_SIZE_VALUES else "default",
         }
     finally:
         conn.close()
@@ -1851,7 +1886,12 @@ def update_user_preferences(user_id, updates):
 
     get_user_preferences(user_id)
     assignments = ", ".join(f"{key} = ?" for key in updates)
-    values = [1 if updates[key] else 0 for key in updates]
+    values = [
+        (1 if updates[key] else 0)
+        if isinstance(USER_PREFERENCE_DEFAULTS[key], bool)
+        else updates[key]
+        for key in updates
+    ]
     conn = connect_db()
     try:
         conn.execute(

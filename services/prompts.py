@@ -482,6 +482,25 @@ MODE_BLOCKS = {
     ),
 }
 
+THINK_MODE_BLOCK = """
+Think capability: Enabled
+- Use deliberate analysis for complex questions, including alternatives,
+  edge cases, verification, and correctness checks where useful.
+- Give the user a clear answer, useful steps, and a concise reasoning summary
+  when appropriate; do not reveal hidden chain-of-thought or scratchpad text.
+- Keep simple answers direct and proportionate to the question.
+"""
+
+DEEP_RESEARCH_BLOCK = """
+Deep Research capability: Enabled
+- Use the supplied verified web research as evidence; compare sources and flag
+  material conflicts or uncertainty rather than guessing.
+- Structure the answer with a concise summary, detailed findings where useful,
+  and a conclusion. Do not reveal hidden chain-of-thought.
+- Do not invent citations, source names, URLs, or a Sources section. Verified
+  source links are attached by the application only when they were retrieved.
+"""
+
 # Canonical, deterministic assembly order.  Every block is injected exactly
 # once; only the mode block varies by request.
 BASE_BLOCKS = (
@@ -506,7 +525,7 @@ BASE_BLOCKS = (
 )
 
 
-def compose_system_prompt(response_mode=None):
+def compose_system_prompt(response_mode=None, think_enabled=False, deep_research_enabled=False):
     """Return the composed Veyro system prompt for a response mode.
 
     ``None`` and unknown values normalize to Normal, matching the existing
@@ -515,12 +534,20 @@ def compose_system_prompt(response_mode=None):
     mode = normalize_response_mode(response_mode)
     parts = [block.strip() for block in BASE_BLOCKS if block and block.strip()]
     parts.append(MODE_BLOCKS[mode].strip())
+    if think_enabled:
+        parts.append(THINK_MODE_BLOCK.strip())
+    if deep_research_enabled:
+        parts.append(DEEP_RESEARCH_BLOCK.strip())
     return "\n\n".join(parts)
 
-def compose_vision_system_prompt(response_mode=None):
+def compose_vision_system_prompt(response_mode=None, think_enabled=False, deep_research_enabled=False):
     """Return the canonical Veyro prompt plus vision-specific guidance."""
     return (
-        compose_system_prompt(response_mode)
+        compose_system_prompt(
+            response_mode,
+            think_enabled=think_enabled,
+            deep_research_enabled=deep_research_enabled,
+        )
         + "\n\n"
         + VEYRO_VISION_GUIDANCE.strip()
     )

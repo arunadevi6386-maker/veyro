@@ -149,10 +149,23 @@ class ResponseModeFrontendTests(unittest.TestCase):
         glass_scope = css.split('html[data-theme="glass"] .response-mode-popover', 1)[1].split("}", 1)[0]
         self.assertIn("var(--glass-alpha)", glass_scope)
         self.assertIn("backdrop-filter: blur(var(--glass-blur))", glass_scope)
-        mobile_scope = css.rsplit("@media (max-width: 768px)", 1)[1]
+        response_mode_scope = css.split("COMPOSER RESPONSE MODES", 1)[1].split("FINAL ICON, MODE PILL + RECENT CHAT POLISH", 1)[0]
+        mobile_scope = response_mode_scope.rsplit("@media (max-width: 768px)", 1)[1]
         self.assertIn("width: clamp(220px, 66vw, 248px);", mobile_scope)
         self.assertIn("max-width: calc(100vw - 24px);", mobile_scope)
         self.assertIn(".response-mode-slider { height: 32px; }", mobile_scope)
+
+    def test_visible_response_mode_pill_scales_without_resizing_the_composer_hit_area(self):
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        polish_scope = css.split("FINAL ICON, MODE PILL + RECENT CHAT POLISH", 1)[1]
+        self.assertIn("font-size: calc(13px * var(--veyro-text-scale)) !important;", polish_scope)
+        self.assertIn("font-size: calc(10px * var(--veyro-icon-scale)) !important;", polish_scope)
+        self.assertIn(".response-mode-button::before", polish_scope)
+        self.assertIn('html[data-icon-size="small"] .response-mode-button::before { inset: 3px 4px; }', polish_scope)
+        self.assertIn('html[data-icon-size="large"] .response-mode-button::before { inset: -1px -2px; }', polish_scope)
+        self.assertIn("pointer-events: none;", polish_scope)
+        self.assertIn("border-color: transparent !important;", polish_scope)
+        self.assertNotIn("height:", polish_scope.split(".response-mode-button {", 1)[1].split("}", 1)[0])
 
 
 if __name__ == "__main__":

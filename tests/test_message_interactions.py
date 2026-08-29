@@ -746,37 +746,28 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("@media (prefers-reduced-motion: reduce)", css)
         self.assertIn("animation: none;", css)
 
-    def test_composer_top_feather_is_small_simple_and_noninteractive(self):
+    def test_chat_bottom_fade_is_small_simple_and_noninteractive(self):
         template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
-        feather_css = css.split("COMPOSER TOP FEATHER", 1)[1]
-        feather_css = feather_css.split("SITE ANNOUNCEMENT / RESPONSE REPORTING", 1)[0]
+        fade_css = css.split("TOP SCROLL FADE", 1)[1]
 
         self.assertIn('class="composer-region"', template)
         self.assertNotIn('class="composer-backdrop"', template)
-        self.assertIn("html[data-theme] .bottom .input-box::before", feather_css)
-        self.assertNotIn("html[data-theme] .bottom::before", feather_css)
-        self.assertNotIn("html[data-theme] .bottom .input-box::after", feather_css)
-        self.assertIn("pointer-events: none", feather_css)
-        self.assertIn("bottom: 100%", feather_css)
-        self.assertIn("height: 24px", feather_css)
-        self.assertIn("width: 100%", feather_css)
-        self.assertIn("background: linear-gradient", feather_css)
-        self.assertIn("transparent 0%", feather_css)
-        self.assertIn("var(--glass-bg) 100%", feather_css)
-        self.assertNotIn("backdrop-filter", feather_css)
-        self.assertNotIn("mask", feather_css)
-        self.assertNotIn("radial-gradient", feather_css)
-        self.assertNotIn("border:", feather_css)
-        self.assertNotIn("border-radius:", feather_css)
-        self.assertNotIn("box-shadow:", feather_css)
-        self.assertNotIn("--composer-underlay", feather_css)
-        self.assertNotIn("--composer-fade-height", feather_css)
-        self.assertIn("padding-bottom: 180px", feather_css)
-        self.assertIn("@media (max-width: 768px)", feather_css)
-        self.assertIn("padding-bottom: 52px !important", feather_css)
-        self.assertIn("scroll-padding-bottom: 52px", feather_css)
+        self.assertNotIn("COMPOSER TOP FEATHER", css)
+        self.assertNotIn(".bottom .input-box::before", css)
+        self.assertIn("#chat {", fade_css)
+        self.assertIn("#chat.top-scroll-fade-active", fade_css)
+        self.assertIn("mask-image: linear-gradient", fade_css)
+        self.assertIn("calc(100% - 34px)", fade_css)
+        chat_mask_css = fade_css.split("#chat {", 1)[1].split(".appearance-panel", 1)[0]
+        self.assertNotIn("pointer-events", chat_mask_css)
+        self.assertNotIn("backdrop-filter", chat_mask_css)
+        self.assertNotIn("::before", chat_mask_css)
+        self.assertNotIn("radial-gradient", chat_mask_css)
+        self.assertIn("padding-bottom: 180px", css)
+        self.assertIn("padding-bottom: 52px !important", css)
+        self.assertIn("scroll-padding-bottom: 52px", css)
         self.assertIn("background: transparent", css)
         self.assertIn("html[data-theme] .input-box", css)
         self.assertIn("backdrop-filter: blur(var(--glass-blur))", css)
@@ -796,8 +787,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         keyboard_scope = script.split("function syncMobileViewportHeight()", 1)[1]
         keyboard_scope = keyboard_scope.split("if (window.visualViewport)", 1)[0]
-        feather_css = css.split("COMPOSER TOP FEATHER", 1)[1]
-        feather_css = feather_css.split("SITE ANNOUNCEMENT / RESPONSE REPORTING", 1)[0]
+        keyboard_css = css
 
         self.assertIn("function getKeyboardInset(viewport)", script)
         self.assertIn("window.visualViewport.addEventListener", script)
@@ -809,22 +799,21 @@ class MessageInteractionStaticTests(unittest.TestCase):
         post_render_scope = post_render_scope.split("function scheduleMobileViewportSync", 1)[0]
         self.assertIn("window.requestAnimationFrame", post_render_scope)
         self.assertIn('classList.contains("keyboard-open")', keyboard_scope)
-        self.assertIn("margin-bottom: var(--keyboard-offset, 0px)", feather_css)
-        self.assertEqual(feather_css.count("margin-bottom: var(--keyboard-offset, 0px)"), 1)
-        self.assertIn("padding-bottom: 52px !important", feather_css)
-        self.assertIn("scroll-padding-bottom: 52px", feather_css)
+        self.assertIn("margin-bottom: var(--keyboard-offset, 0px)", keyboard_css)
+        self.assertEqual(keyboard_css.count("margin-bottom: var(--keyboard-offset, 0px)"), 1)
+        self.assertIn("padding-bottom: 52px !important", keyboard_css)
+        self.assertIn("scroll-padding-bottom: 52px", keyboard_css)
         self.assertNotIn(
             "padding-bottom: calc(20px + var(--composer-fade-height) + var(--keyboard-offset",
-            feather_css,
+            keyboard_css,
         )
-        self.assertIn("html.keyboard-open .bottom", feather_css)
-        self.assertIn("padding-bottom: 10px !important", feather_css)
-        keyboard_bottom_css = feather_css.split("html.keyboard-open .bottom", 1)[1]
+        self.assertIn("html.keyboard-open .bottom", keyboard_css)
+        self.assertIn("padding-bottom: 10px !important", keyboard_css)
+        keyboard_bottom_css = keyboard_css.split("html.keyboard-open .bottom", 1)[1]
         keyboard_bottom_css = keyboard_bottom_css.split("}", 1)[0]
         self.assertNotIn("env(safe-area-inset-bottom)", keyboard_bottom_css)
-        self.assertIn("bottom: 100%", feather_css)
-        self.assertIn("height: 24px", feather_css)
-        self.assertIn("padding-bottom: 180px", feather_css)
+        self.assertNotIn(".bottom .input-box::before", keyboard_css)
+        self.assertIn("padding-bottom: 180px", keyboard_css)
         self.assertIn("z-index: 300200", css)
         for control in ("message", "attachBtn", "responseModeButton", "micBtn", "sendBtn"):
             self.assertIn(f'id="{control}"', template)
