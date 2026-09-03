@@ -56,6 +56,7 @@ class SettingsApiTests(unittest.TestCase):
             "deep_research_enabled": False,
             "text_size": "default",
             "icon_size": "default",
+            "response_style": "default",
         })
         second = self.client.get("/api/settings")
         self.assertEqual(second.status_code, 200)
@@ -83,6 +84,7 @@ class SettingsApiTests(unittest.TestCase):
             "deep_research_enabled": False,
             "text_size": "default",
             "icon_size": "default",
+            "response_style": "default",
         })
         self.assertEqual(
             self.client.get("/api/settings").get_json()["preferences"],
@@ -98,6 +100,7 @@ class SettingsApiTests(unittest.TestCase):
             "deep_research_enabled": False,
             "text_size": "default",
             "icon_size": "default",
+            "response_style": "default",
         })
 
     def test_settings_rejects_unknown_fields_wrong_types_and_client_user_ids(self):
@@ -126,8 +129,9 @@ class SettingsApiTests(unittest.TestCase):
         self.assertNotIn('href="/logout"', sidebar)
         self.assertNotIn('href="/privacy"', sidebar)
         self.assertNotIn('href="/acceptable-use"', sidebar)
-        for route in ("/privacy", "/acceptable-use", "/terms", "/logout"):
-            self.assertIn(f'href="{route}"', settings_panel)
+        for route in ("/privacy", "/acceptable-use", "/terms"):
+            self.assertIn(f'href="{route}?from=settings"', settings_panel)
+        self.assertIn('href="/logout"', settings_panel)
         for route in ("/privacy", "/acceptable-use", "/terms"):
             self.assertEqual(self.client.get(route).status_code, 200)
         self.assertIn('id="settingsAccountSection"', settings_panel)
@@ -135,6 +139,62 @@ class SettingsApiTests(unittest.TestCase):
 
 
 class SettingsFrontendContractTests(unittest.TestCase):
+    def test_settings_workspace_has_real_sections_and_one_copy_of_each_control(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+
+        self.assertIn('class="settings-nav"', template)
+        for section in ("general", "appearance", "account", "privacy"):
+            self.assertIn(f'data-settings-section="{section}"', template)
+            self.assertIn(f'data-settings-panel="{section}"', template)
+        self.assertGreater(
+            template.index('id="settingsAppearanceSection"'),
+            template.index('id="settingsPanel"'),
+        )
+        self.assertIn('id="appearancePanel"', template)
+        self.assertIn('id="appearancePanelContent"', template)
+        self.assertEqual(template.count('data-size-setting="text_size"'), 3)
+        self.assertEqual(template.count('data-size-setting="icon_size"'), 3)
+        self.assertEqual(template.count('id="accentColorPicker"'), 1)
+        self.assertIn('function selectSettingsSection(section', script)
+        self.assertIn('panel.hidden = panel.dataset.settingsPanel !== nextSection', script)
+        self.assertIn('settingsPanel.dataset.activeSection', script)
+        self.assertIn('document.getElementById("appearancePanel")', script)
+        self.assertIn("function restoreAppearanceSectionToSettings()", script)
+        self.assertIn("appearancePanelContent.appendChild(settingsAppearanceSection)", script)
+        self.assertIn('savingSettings.has(key)', script)
+        self.assertIn('userPreferences[key] = previous', script)
+        self.assertIn('grid-template-columns: 168px minmax(0, 1fr);', css)
+        self.assertIn('grid-template-columns: repeat(2, minmax(0, 1fr));', css)
+        self.assertIn('env(safe-area-inset-bottom)', css)
+
+    def test_settings_workspace_keeps_response_and_account_boundaries_honest(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+
+        response_popover = template.split('id="responseModePopover"', 1)[1].split('</footer>', 1)[0]
+        self.assertIn('id="thinkToggle"', response_popover)
+        self.assertIn('id="deepResearchToggle"', response_popover)
+        self.assertIn('id="settingsAccountSection"', template)
+        self.assertIn('id="settingsPrivacySection"', template)
+        self.assertIn('id="openSubscriptionFromSettings"', template)
+        self.assertIn('id="openSubscriptionFromAccount"', template)
+        for route in ("/privacy", "/acceptable-use", "/terms"):
+            self.assertIn(f'href="{route}?from=settings"', template)
+        self.assertIn('href="/logout"', template)
+        self.assertIn('openSettingsPanel("appearance")', script)
+        self.assertIn('id="responseStyleTrigger"', template)
+        self.assertIn('role="listbox"', template)
+        self.assertNotIn('<select id="responseStyleSetting"', template)
+        self.assertIn("function chooseResponseStyle(value)", script)
+        self.assertIn("function setResponseStyleOpen(open", script)
+        self.assertIn("function toggleResponseStyleSelect()", script)
+        self.assertIn("setResponseStyleOpen(!isResponseStyleOpen());", script)
+        self.assertIn(".veyro-select-options[hidden]", css)
+        self.assertIn('selectSettingsSection(initialSection === "limits"', script)
+
     def test_composer_delete_scroll_and_sidebar_use_saved_settings_contracts(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
@@ -186,6 +246,31 @@ class SettingsFrontendContractTests(unittest.TestCase):
         self.assertIn('fetch("/api/profile"', script)
         self.assertIn("function renderProfile(profile)", script)
         self.assertIn("settings-profile-form", css)
+
+    def test_recent_chat_active_state_uses_theme_tokens_and_preserves_focus_affordance(self):
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        active_scope = css.split("FINAL DESKTOP UI POLISH", 1)[1].split("Custom response-style", 1)[0]
+
+        self.assertIn(".sidebar .recent-chat.active", active_scope)
+        self.assertIn("var(--accent-color)", active_scope)
+        self.assertIn("var(--surface-control)", active_scope)
+        self.assertIn(".recent-chat.active:hover", active_scope)
+        self.assertIn(".recent-chat:focus-visible", active_scope)
+        self.assertIn('html[data-theme="glass"]', active_scope)
+
+    def test_response_style_trigger_uses_one_toggle_state_and_keeps_inside_clicks_open(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        state_scope = script.split("function isResponseStyleOpen()", 1)[1]
+        state_scope = state_scope.split("function renderResponseStyleSelect", 1)[0]
+        outside_scope = script.split('document.addEventListener("click", function (event) {', 1)[1]
+        outside_scope = outside_scope.split("if (\n        settingsPanel", 1)[0]
+
+        self.assertIn("responseStyleOptions.hidden = !nextOpen;", state_scope)
+        self.assertIn('setAttribute("aria-expanded", String(nextOpen))', state_scope)
+        self.assertIn("toggleResponseStyleSelect();", script)
+        self.assertIn("!responseStyleControl?.contains(event.target)", outside_scope)
+        self.assertIn(".veyro-select-options[hidden]", css)
 
 
 class ProfileApiTests(unittest.TestCase):

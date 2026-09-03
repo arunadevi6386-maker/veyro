@@ -8,7 +8,8 @@ from tests._database_isolation import activate_test_database
 activate_test_database()
 
 from app import app
-from database import create_conversation, create_user, delete_user, get_user_by_email
+from database import create_conversation, create_user, delete_user, get_user_by_email, load_message_records
+from services.ai import MAX_TOKENS, NORMAL_CHAT_MAX_TOKENS
 from services.model_router import (
     RESPONSE_MODE_FAST,
     RESPONSE_MODE_NORMAL,
@@ -81,6 +82,58 @@ class ResponseModeRouteTests(unittest.TestCase):
             self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_GENERAL)
 
     @patch("app.enforce_limit", return_value=None)
+    @patch("app.complete_text", return_value="Budget response")
+    def test_fast_and_normal_use_the_latency_bounded_budget_without_changing_smart(self, complete, _limited):
+        fast = self.client.post("/ask", data={
+            "message": "Fast budget check",
+            "response_mode": "fast",
+        })
+        self.assertEqual(fast.status_code, 200)
+        self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_FAST)
+        self.assertEqual(complete.call_args.kwargs["max_tokens"], NORMAL_CHAT_MAX_TOKENS)
+
+        normal = self.client.post("/ask", data={
+            "message": "Normal budget check",
+            "response_mode": "normal",
+        })
+        self.assertEqual(normal.status_code, 200)
+        self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_GENERAL)
+        self.assertEqual(complete.call_args.kwargs["max_tokens"], NORMAL_CHAT_MAX_TOKENS)
+        self.assertEqual(normal.get_json()["think_enabled"], False)
+        self.assertEqual(normal.get_json()["deep_research_enabled"], False)
+
+        smart = self.client.post("/ask", data={
+            "message": "Smart budget check",
+            "response_mode": "smart",
+        })
+        self.assertEqual(smart.status_code, 200)
+        self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_REASONING)
+        self.assertEqual(complete.call_args.kwargs["max_tokens"], MAX_TOKENS)
+
+    @patch("app.enforce_limit", return_value=None)
+    @patch("app.ensure_final_user_facing_text", side_effect=lambda text: text)
+    @patch("app.complete_text", return_value="Safe normal answer")
+    @patch("app.build_deep_research_context")
+    def test_normal_is_one_safe_persisted_generation_without_think_or_deep(self, deep_research, complete, safety, _limited):
+        response = self.client.post("/ask", data={
+            "message": "Explain unit testing briefly",
+            "response_mode": "normal",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(complete.call_count, 1)
+        self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_GENERAL)
+        self.assertEqual(complete.call_args.kwargs["max_tokens"], NORMAL_CHAT_MAX_TOKENS)
+        self.assertNotIn("Think capability: Enabled", complete.call_args.args[0][0]["content"])
+        self.assertNotIn("Deep Research capability: Enabled", complete.call_args.args[0][0]["content"])
+        deep_research.assert_not_called()
+        safety.assert_called_once_with("Safe normal answer")
+        self.assertEqual(
+            [record["role"] for record in load_message_records(self.conversation)],
+            ["user", "assistant"],
+        )
+
+    @patch("app.enforce_limit", return_value=None)
     @patch("app.complete_text", return_value="Smart search response")
     @patch("app.build_search_context", return_value=("Prompt with web context", [{"title": "Source"}]))
     def test_smart_policy_preserves_search_capability_routing(self, search_context, complete, _limited):
@@ -112,8 +165,10 @@ class ResponseModeFrontendTests(unittest.TestCase):
         self.assertIn('min="0" max="2" step="1"', control_scope)
         self.assertEqual(control_scope.count('data-response-mode-marker="'), 3)
         self.assertEqual(control_scope.count('data-response-mode-label="'), 3)
-        self.assertIn('class="response-mode-advanced" aria-disabled="true"', control_scope)
-        self.assertNotIn('responseModeAdvancedToggle', control_scope)
+        self.assertIn('class="response-mode-capabilities"', control_scope)
+        self.assertIn('id="thinkToggle"', control_scope)
+        self.assertIn('id="deepResearchToggle"', control_scope)
+        self.assertNotIn('response-mode-advanced', control_scope)
 
     def test_popup_slider_persists_closes_reliably_and_has_theme_mobile_contracts(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")

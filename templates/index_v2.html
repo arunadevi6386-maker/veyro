@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-viewport-diagnostics-enabled="{{ 'true' if viewport_diagnostics_enabled else 'false' }}">
 
 <head>
 
@@ -39,7 +39,7 @@
           href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='style_v2.css') }}">
+          href="{{ url_for('static', filename='style_v2.css', v='stable-visible-frame-v1') }}">
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='scrollbars.css') }}">
@@ -71,7 +71,10 @@
             <button
                 id="searchBtn"
                 class="icon-btn"
-                type="button">
+                type="button"
+                aria-label="Search chats"
+                aria-expanded="false"
+                aria-controls="sidebarSearchPanel">
 
                 <i class="fa-solid fa-magnifying-glass"></i>
 
@@ -89,6 +92,16 @@
         </div>
 
     </div>
+
+    <section id="sidebarSearchPanel" class="sidebar-search-panel" aria-label="Search chats" hidden>
+        <label class="sidebar-search-field" for="sidebarSearchInput">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input id="sidebarSearchInput" type="search" maxlength="80" autocomplete="off" placeholder="Search chats" aria-describedby="sidebarSearchStatus">
+            <button id="sidebarSearchClear" type="button" aria-label="Close chat search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </label>
+        <p id="sidebarSearchStatus" class="sidebar-search-status" role="status" aria-live="polite"></p>
+        <div id="sidebarSearchResults" class="sidebar-search-results" aria-live="polite"></div>
+    </section>
 
 
     <!-- New Chat -->
@@ -219,6 +232,7 @@
     <!-- ================= MAIN ================= -->
 
     <main class="main">
+        <div class="mobile-visible-frame">
 
         <!-- Top Bar -->
 
@@ -238,7 +252,7 @@
 
     </button>
 
-    <h2>Veyro</h2>
+    <h2 id="topbarBrand">Veyro</h2>
 
 </div>
 
@@ -301,9 +315,7 @@
                  class="welcome-screen">
 
                 <div class="welcome-logo">
-
-                    <i class="fa-solid fa-sparkles"></i>
-
+                    <span class="veyro-logo-mark" aria-hidden="true">✦</span>
                 </div>
 
                 <h1>
@@ -569,14 +581,25 @@
                                     <span data-response-mode-label="normal">Normal</span>
                                     <span data-response-mode-label="smart">Smart</span>
                                 </div>
-                                <div class="response-mode-advanced" aria-disabled="true" title="Advanced options are coming later"><span>Advanced</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></div>
+                                <div class="response-mode-capabilities" role="group" aria-label="Response controls">
+                                    <button id="thinkToggle" class="response-mode-capability-toggle" type="button" role="switch" aria-checked="false" aria-describedby="thinkCapabilityDescription">
+                                        <span><strong>Think</strong><small id="thinkCapabilityDescription">Deliberate reasoning for complex questions.</small></span>
+                                        <span id="thinkStateLabel" class="response-mode-capability-state">Off</span>
+                                    </button>
+                                    <button id="deepResearchToggle" class="response-mode-capability-toggle" type="button" role="switch" aria-checked="false" aria-describedby="deepResearchCapabilityDescription">
+                                        <span><strong>Deep Research</strong><small id="deepResearchCapabilityDescription">Search, compare, and cite verified sources.</small></span>
+                                        <span id="deepResearchStateLabel" class="response-mode-capability-state">Off</span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
 
                         <button
                             id="visionBtn"
                             class="tool-btn"
-                            title="Vision">
+                            type="button"
+                            title="Veyro Vision is coming soon"
+                            aria-label="Veyro Vision is coming soon">
 
                             <i class="fa-solid fa-eye"></i>
 
@@ -585,7 +608,11 @@
                         <button
                             id="micBtn"
                             class="tool-btn"
-                            title="Voice">
+                            type="button"
+                            title="Voice chat is not available yet"
+                            aria-label="Voice chat is not available yet"
+                            aria-disabled="true"
+                            disabled>
 
                             <i class="fa-solid fa-microphone"></i>
 
@@ -675,156 +702,6 @@
 </div>
 
 <div
-    id="appearancePanel"
-    class="appearance-panel"
-    role="dialog"
-    aria-modal="false"
-    aria-labelledby="appearanceTitle"
-    hidden>
-
-    <div class="appearance-panel-header">
-
-        <div>
-            <h2 id="appearanceTitle">Appearance</h2>
-            <p>Personalize your Veyro workspace.</p>
-        </div>
-
-        <button
-            id="appearanceClose"
-            class="appearance-close"
-            type="button"
-            aria-label="Close Appearance">
-            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-        </button>
-
-    </div>
-
-    <div class="appearance-section">
-
-        <span class="appearance-label">Theme</span>
-
-        <div
-            class="appearance-theme-options"
-            role="group"
-            aria-label="Theme">
-
-            <button
-                class="appearance-theme-option"
-                type="button"
-                data-theme-choice="dark">
-                <i class="fa-solid fa-moon" aria-hidden="true"></i>
-                <span>Dark</span>
-            </button>
-
-            <button
-                class="appearance-theme-option"
-                type="button"
-                data-theme-choice="light">
-                <i class="fa-solid fa-sun" aria-hidden="true"></i>
-                <span>Light</span>
-            </button>
-
-            <button
-                class="appearance-theme-option"
-                type="button"
-                data-theme-choice="glass">
-                <i class="fa-solid fa-gem" aria-hidden="true"></i>
-                <span>Frosted Glass</span>
-            </button>
-
-        </div>
-
-    </div>
-
-    <div class="appearance-section appearance-size-section">
-        <span class="appearance-label">Text Size</span>
-        <div class="appearance-size-options" role="group" aria-label="Text Size">
-            <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="small" aria-pressed="false">Small</button>
-            <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="default" aria-pressed="true">Default</button>
-            <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="large" aria-pressed="false">Large</button>
-        </div>
-    </div>
-
-    <div class="appearance-section appearance-size-section">
-        <span class="appearance-label">Icon Size</span>
-        <div class="appearance-size-options" role="group" aria-label="Icon Size">
-            <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="small" aria-pressed="false">Small</button>
-            <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="default" aria-pressed="true">Default</button>
-            <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="large" aria-pressed="false">Large</button>
-        </div>
-    </div>
-
-    <div
-        id="glassTransparencySection"
-        class="appearance-section glass-transparency-section"
-        hidden>
-
-        <label class="appearance-label" for="glassTransparency">
-            Glass Transparency
-            <span id="glassTransparencyValue">55%</span>
-        </label>
-
-        <input
-            id="glassTransparency"
-            class="glass-transparency"
-            type="range"
-            min="0"
-            max="80"
-            step="1"
-            value="55"
-            aria-label="Glass Transparency"
-            aria-valuemin="0"
-            aria-valuemax="80"
-            aria-valuenow="55">
-
-        <div class="glass-transparency-scale" aria-hidden="true">
-            <span>Opaque</span>
-            <span>Transparent</span>
-        </div>
-
-    </div>
-
-    <div class="appearance-section">
-
-        <label class="appearance-label" for="accentColorPicker">Accent color</label>
-
-        <div class="accent-picker-row">
-
-            <input
-                id="accentColorPicker"
-                class="accent-color-picker"
-                type="color"
-                value="#4f8cff"
-                aria-label="Choose accent color">
-
-            <span class="accent-picker-value" aria-live="polite">#4F8CFF</span>
-
-        </div>
-
-        <div
-            class="accent-presets"
-            role="group"
-            aria-label="Accent color presets">
-
-            <button type="button" class="accent-swatch" data-accent="#4f8cff" aria-label="Ocean blue" title="Ocean blue"></button>
-            <button type="button" class="accent-swatch" data-accent="#16a085" aria-label="Teal" title="Teal"></button>
-            <button type="button" class="accent-swatch" data-accent="#d9903d" aria-label="Amber" title="Amber"></button>
-            <button type="button" class="accent-swatch" data-accent="#cf6475" aria-label="Rose" title="Rose"></button>
-            <button type="button" class="accent-swatch" data-accent="#718096" aria-label="Graphite" title="Graphite"></button>
-        </div>
-
-        <button
-            id="resetAppearance"
-            class="appearance-reset"
-            type="button">
-            Reset Default
-        </button>
-
-    </div>
-
-</div>
-
-<div
     id="settingsPanel"
     class="settings-panel"
     role="dialog"
@@ -834,16 +711,25 @@
     <div class="settings-panel-header">
         <div>
             <h2 id="settingsTitle">Settings</h2>
-            <p>Choose how Veyro works for you.</p>
+            <p>Personalize your workspace and account.</p>
         </div>
         <button id="settingsClose" class="settings-close" type="button" aria-label="Close Settings">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
     </div>
 
-    <p id="settingsError" class="settings-error" role="status" hidden></p>
+    <div class="settings-layout">
+        <nav class="settings-nav" aria-label="Settings sections" role="tablist">
+            <button class="settings-nav-item is-active" type="button" role="tab" aria-selected="true" aria-controls="settingsGeneralSection" id="settingsGeneralTab" data-settings-section="general"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>General</span></button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsAppearanceSection" id="settingsAppearanceTab" data-settings-section="appearance"><i class="fa-solid fa-palette" aria-hidden="true"></i><span>Appearance</span></button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsAccountSection" id="settingsAccountTab" data-settings-section="account"><i class="fa-solid fa-user" aria-hidden="true"></i><span>Account</span></button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPrivacySection" id="settingsPrivacyTab" data-settings-section="privacy"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>Privacy</span></button>
+        </nav>
 
-    <section class="settings-section" aria-labelledby="chatBehaviorSettingsTitle">
+        <div class="settings-content">
+            <p id="settingsError" class="settings-error" role="status" hidden></p>
+
+    <section id="settingsGeneralSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsGeneralTab" data-settings-panel="general">
         <h3 id="chatBehaviorSettingsTitle">Chat behavior</h3>
         <label class="settings-toggle-row" for="sendWithEnterSetting">
             <span><strong>Send with Enter</strong><small>Enter sends; Shift+Enter adds a new line.</small></span>
@@ -857,9 +743,89 @@
             <span><strong>Auto-scroll to latest response</strong><small>Follow new Veyro responses when appropriate.</small></span>
             <input id="autoScrollLatestSetting" type="checkbox" data-setting="auto_scroll_latest" checked>
         </label>
+        <label class="settings-profile-field settings-response-style-field" for="responseStyleSetting">
+            <span>Response style</span>
+            <input id="responseStyleSetting" type="hidden" data-setting="response_style" value="default">
+            <div id="responseStyleControl" class="veyro-select" aria-describedby="responseStyleDescription">
+                <button id="responseStyleTrigger" class="veyro-select-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="responseStyleOptions">
+                    <span id="responseStyleValue">Default</span>
+                    <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                </button>
+                <div id="responseStyleOptions" class="veyro-select-options" role="listbox" aria-label="Response style" hidden>
+                    <button type="button" role="option" data-response-style-value="default" aria-selected="true">Default</button>
+                    <button type="button" role="option" data-response-style-value="concise" aria-selected="false">Concise</button>
+                    <button type="button" role="option" data-response-style-value="professional" aria-selected="false">Professional</button>
+                    <button type="button" role="option" data-response-style-value="friendly" aria-selected="false">Friendly</button>
+                    <button type="button" role="option" data-response-style-value="technical" aria-selected="false">Technical</button>
+                </div>
+            </div>
+            <small id="responseStyleDescription">Applies a controlled writing style without changing Veyro safety rules.</small>
+        </label>
     </section>
 
-    <section id="settingsSubscriptionSection" class="settings-section" aria-labelledby="subscriptionSettingsTitle">
+    <section id="settingsAppearanceSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsAppearanceTab" data-settings-panel="appearance" hidden>
+        <h3>Appearance</h3>
+        <p class="settings-section-intro">Choose the visual details used throughout Veyro.</p>
+        <div class="appearance-section">
+            <span class="appearance-label">Theme</span>
+            <div class="appearance-theme-options" role="group" aria-label="Theme">
+                <button class="appearance-theme-option" type="button" data-theme-choice="dark"><i class="fa-solid fa-moon" aria-hidden="true"></i><span>Dark</span></button>
+                <button class="appearance-theme-option" type="button" data-theme-choice="light"><i class="fa-solid fa-sun" aria-hidden="true"></i><span>Light</span></button>
+                <button class="appearance-theme-option" type="button" data-theme-choice="glass"><i class="fa-solid fa-gem" aria-hidden="true"></i><span>Frosted Glass</span></button>
+            </div>
+        </div>
+        <div class="appearance-section appearance-size-section">
+            <span class="appearance-label">Text Size</span>
+            <div class="appearance-size-options" role="group" aria-label="Text Size">
+                <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="small" aria-pressed="false">Small</button>
+                <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="default" aria-pressed="true">Default</button>
+                <button type="button" class="appearance-size-option" data-size-setting="text_size" data-size-value="large" aria-pressed="false">Large</button>
+            </div>
+        </div>
+        <div class="appearance-section appearance-size-section">
+            <span class="appearance-label">Icon Size</span>
+            <div class="appearance-size-options" role="group" aria-label="Icon Size">
+                <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="small" aria-pressed="false">Small</button>
+                <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="default" aria-pressed="true">Default</button>
+                <button type="button" class="appearance-size-option" data-size-setting="icon_size" data-size-value="large" aria-pressed="false">Large</button>
+            </div>
+        </div>
+        <div id="glassTransparencySection" class="appearance-section glass-transparency-section" hidden>
+            <label class="appearance-label" for="glassTransparency">Glass Transparency <span id="glassTransparencyValue">55%</span></label>
+            <input id="glassTransparency" class="glass-transparency" type="range" min="0" max="80" step="1" value="55" aria-label="Glass Transparency" aria-valuemin="0" aria-valuemax="80" aria-valuenow="55">
+            <div class="glass-transparency-scale" aria-hidden="true"><span>Opaque</span><span>Transparent</span></div>
+        </div>
+        <div class="appearance-section">
+            <label class="appearance-label" for="accentColorPicker">Accent color</label>
+            <div class="accent-picker-row"><input id="accentColorPicker" class="accent-color-picker" type="color" value="#4f8cff" aria-label="Choose accent color"><span class="accent-picker-value" aria-live="polite">#4F8CFF</span></div>
+            <div class="accent-presets" role="group" aria-label="Accent color presets">
+                <button type="button" class="accent-swatch" data-accent="#4f8cff" aria-label="Ocean blue" title="Ocean blue"></button><button type="button" class="accent-swatch" data-accent="#16a085" aria-label="Teal" title="Teal"></button><button type="button" class="accent-swatch" data-accent="#d9903d" aria-label="Amber" title="Amber"></button><button type="button" class="accent-swatch" data-accent="#cf6475" aria-label="Rose" title="Rose"></button><button type="button" class="accent-swatch" data-accent="#718096" aria-label="Graphite" title="Graphite"></button>
+            </div>
+            <button id="resetAppearance" class="appearance-reset" type="button">Reset Default</button>
+        </div>
+    </section>
+
+    <section id="settingsAccountSection" class="settings-section settings-tab-panel settings-account-section" role="tabpanel" aria-labelledby="settingsAccountTab" data-settings-panel="account" tabindex="-1" hidden>
+        <h3 id="accountSettingsTitle">Account</h3>
+        <div class="settings-account-summary">
+            <span id="settingsProfileAvatar" class="settings-account-avatar" aria-hidden="true">
+                {% if account_profile.initials %}{{ account_profile.initials }}{% else %}<i class="fa-solid fa-user"></i>{% endif %}
+            </span>
+            <span class="settings-account-details"><strong id="settingsProfileName">{{ account_profile.display_name }}</strong><small id="settingsProfileEmail">{{ account_profile.email or "Veyro account" }}</small></span>
+        </div>
+        <form id="profileDisplayNameForm" class="settings-profile-form" novalidate>
+            <label class="settings-profile-field" for="profileDisplayName"><span>Display name</span><input id="profileDisplayName" type="text" value="{{ account_profile.display_name }}" maxlength="80" autocomplete="name" required></label>
+            <label class="settings-profile-field" for="profileEmail"><span>Email</span><input id="profileEmail" type="email" value="{{ account_profile.email }}" readonly></label>
+            <div class="settings-profile-actions"><p id="profileDisplayNameStatus" class="settings-profile-status" role="status" aria-live="polite"></p><button id="profileDisplayNameSave" type="submit" class="settings-profile-save">Save name</button></div>
+        </form>
+        <button id="openSubscriptionFromAccount" class="settings-link-row" type="button">
+            <span>Current plan</span>
+            <span class="settings-account-plan"><strong id="settingsAccountPlan">{{ subscription_plan_name }}</strong><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+        </button>
+        <a class="settings-link-row" href="/logout"><span>Logout</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+    </section>
+
+    <section id="settingsSubscriptionSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsAccountTab" data-settings-panel="account" hidden>
         <h3 id="subscriptionSettingsTitle">Subscription</h3>
         <div class="settings-subscription-summary">
             <div class="settings-subscription-row"><span>Current plan</span><strong id="settingsCurrentPlan">{{ subscription_plan_name }}</strong></div>
@@ -870,87 +836,26 @@
         <p class="subscription-testing-notice">Payments are not connected yet. Plan selection is currently available for testing.</p>
     </section>
 
-    <section id="settingsLimitsSection" class="settings-section" aria-labelledby="limitsSettingsTitle" tabindex="-1">
+    <section id="settingsLimitsSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsAccountTab" data-settings-panel="account" tabindex="-1" hidden>
         <h3 id="limitsSettingsTitle">Usage &amp; Limits</h3>
         <div id="settingsSubscriptionLimits" class="settings-limits-list" aria-live="polite">
             <p class="settings-loading">Loading plan allowances…</p>
         </div>
     </section>
 
-    <section class="settings-section" aria-labelledby="privacySettingsTitle">
+    <section id="settingsPrivacySection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsPrivacyTab" data-settings-panel="privacy" hidden>
         <h3 id="privacySettingsTitle">Data &amp; privacy</h3>
-        <a class="settings-link-row" href="/privacy"><span>Privacy Policy</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
-        <a class="settings-link-row" href="/acceptable-use"><span>Acceptable Use</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
-        <a class="settings-link-row" href="/terms"><span>Terms</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+        <a class="settings-link-row" href="/privacy?from=settings"><span>Privacy Policy</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+        <a class="settings-link-row" href="/acceptable-use?from=settings"><span>Acceptable Use</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+        <a class="settings-link-row" href="/terms?from=settings"><span>Terms</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
     </section>
 
-    <section id="settingsAccountSection" class="settings-section settings-account-section" aria-labelledby="accountSettingsTitle" tabindex="-1">
-        <h3 id="accountSettingsTitle">Account</h3>
-        <div class="settings-account-summary">
-            <span id="settingsProfileAvatar" class="settings-account-avatar" aria-hidden="true">
-                {% if account_profile.initials %}
-                    {{ account_profile.initials }}
-                {% else %}
-                    <i class="fa-solid fa-user"></i>
-                {% endif %}
-            </span>
-            <span class="settings-account-details">
-                <strong id="settingsProfileName">{{ account_profile.display_name }}</strong>
-                <small id="settingsProfileEmail">{{ account_profile.email or "Veyro account" }}</small>
-            </span>
         </div>
-        <form id="profileDisplayNameForm" class="settings-profile-form" novalidate>
-            <label class="settings-profile-field" for="profileDisplayName">
-                <span>Display name</span>
-                <input id="profileDisplayName" type="text" value="{{ account_profile.display_name }}" maxlength="80" autocomplete="name" required>
-            </label>
-            <label class="settings-profile-field" for="profileEmail">
-                <span>Email</span>
-                <input id="profileEmail" type="email" value="{{ account_profile.email }}" readonly>
-            </label>
-            <div class="settings-profile-actions">
-                <p id="profileDisplayNameStatus" class="settings-profile-status" role="status" aria-live="polite"></p>
-                <button id="profileDisplayNameSave" type="submit" class="settings-profile-save">Save name</button>
-            </div>
-        </form>
-        <button id="openSubscriptionFromAccount" class="settings-link-row" type="button">
-            <span>Current plan</span>
-            <span class="settings-account-plan"><strong id="settingsAccountPlan">{{ subscription_plan_name }}</strong><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
-        </button>
-        <button id="openAppearanceFromSettings" class="settings-link-row" type="button"><span>Appearance</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
-        <a class="settings-link-row" href="/logout"><span>Logout</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
-    </section>
+    </div>
 </div>
 
-<div id="skillsPanel" class="skills-menu" role="menu" aria-label="Skills" hidden>
-    <button
-        id="thinkToggle"
-        class="skill-item think-skill"
-        type="button"
-        role="switch"
-        aria-checked="false"
-        aria-describedby="thinkSkillDescription">
-        <span class="skill-item-icon" aria-hidden="true"><i class="fa-solid fa-brain"></i></span>
-        <span class="skill-item-copy">
-            <strong>Think</strong>
-            <span id="thinkSkillDescription">Deliberate reasoning for complex questions.</span>
-        </span>
-        <span id="thinkStateLabel" class="skill-item-state">Off</span>
-    </button>
-    <button
-        id="deepResearchToggle"
-        class="skill-item deep-research-skill"
-        type="button"
-        role="switch"
-        aria-checked="false"
-        aria-describedby="deepResearchSkillDescription">
-        <span class="skill-item-icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass-chart"></i></span>
-        <span class="skill-item-copy">
-            <strong>Deep Research</strong>
-            <span id="deepResearchSkillDescription">Search, compare, and cite verified web sources.</span>
-        </span>
-        <span id="deepResearchStateLabel" class="skill-item-state">Off</span>
-    </button>
+<div id="skillsPanel" class="skills-menu" role="menu" aria-label="Skills" tabindex="-1" hidden>
+    <p id="skillsPanelMessage" class="skills-empty" role="status" aria-live="polite">No additional skills are available yet.</p>
 </div>
 
 <section id="historyPanel" class="workspace-panel history-panel" role="dialog" aria-modal="true" aria-labelledby="historyPanelTitle" hidden>
@@ -1166,11 +1071,113 @@
     </div>
 </div>
 
-<script src="{{ url_for('static', filename='script_v2.js') }}"></script>
-
-<div id="imageLightbox" class="image-lightbox" hidden>
-    <img id="lightboxImg" alt="Full size image">
+<div
+    id="appearancePanel"
+    class="appearance-panel"
+    role="dialog"
+    aria-modal="false"
+    aria-labelledby="appearanceDirectTitle"
+    hidden>
+    <div class="appearance-panel-header">
+        <div>
+            <h2 id="appearanceDirectTitle">Appearance</h2>
+            <p>Personalize your workspace.</p>
+        </div>
+        <button id="appearanceDirectClose" class="appearance-close" type="button" aria-label="Close Appearance">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+    </div>
+    <div id="appearancePanelContent" class="appearance-panel-content"></div>
 </div>
+
+
+<div id="imageLightbox"
+     class="image-lightbox"
+     hidden
+     role="dialog"
+     aria-modal="true"
+     aria-label="Image viewer">
+
+    <div class="image-lightbox-toolbar">
+
+        <button id="lightboxCloseBtn"
+                class="image-lightbox-action"
+                type="button"
+                aria-label="Close image viewer"
+                title="Close">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+
+        <div class="image-lightbox-toolbar-right">
+
+            <button id="lightboxZoomOutBtn"
+                    class="image-lightbox-action"
+                    type="button"
+                    aria-label="Zoom out"
+                    title="Zoom out">
+                <i class="fa-solid fa-minus" aria-hidden="true"></i>
+            </button>
+
+            <button id="lightboxZoomInBtn"
+                    class="image-lightbox-action"
+                    type="button"
+                    aria-label="Zoom in"
+                    title="Zoom in">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            </button>
+
+            <button id="lightboxDownloadBtn"
+                    class="image-lightbox-action"
+                    type="button"
+                    aria-label="Download image"
+                    title="Download">
+                <i class="fa-solid fa-download" aria-hidden="true"></i>
+            </button>
+
+            <button id="lightboxShareBtn"
+                    class="image-lightbox-action"
+                    type="button"
+                    aria-label="Share image"
+                    title="Share">
+                <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
+            </button>
+
+        </div>
+
+    </div>
+
+    <div id="imageLightboxStage" class="image-lightbox-stage">
+        <img id="lightboxImg"
+             alt="Full size image"
+             draggable="false">
+
+        <button id="lightboxPreviousBtn"
+                class="image-lightbox-nav image-lightbox-nav-previous"
+                type="button"
+                aria-label="Previous image"
+                title="Previous image"
+                hidden>
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+        </button>
+
+        <button id="lightboxNextBtn"
+                class="image-lightbox-nav image-lightbox-nav-next"
+                type="button"
+                aria-label="Next image"
+                title="Next image"
+                hidden>
+            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+        </button>
+
+        <p id="lightboxImagePosition"
+           class="image-lightbox-position"
+           aria-live="polite"
+           hidden></p>
+    </div>
+
+</div>
+
+<script src="{{ url_for('static', filename='script_v2.js', v='stable-visible-frame-v1') }}"></script>
 
 </body>
 

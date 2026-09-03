@@ -64,11 +64,11 @@ class IosSendButtonComposerTests(unittest.TestCase):
         self.assertIn("askInFlight", self.script.split("function hasValidComposerSendDraft()", 1)[1].split("function handleSendButtonPointerDown", 1)[0])
 
     def test_stale_keyboard_open_viewport_measurements_cannot_restore_the_offset(self):
-        viewport = self.script.split("function syncMobileViewportHeight()", 1)[1].split("if (window.visualViewport)", 1)[0]
-        self.assertIn("if (mobileKeyboardState === MOBILE_KEYBOARD_STATE.DISMISSING)", viewport)
-        self.assertIn("if (inset >= 80)", viewport)
-        self.assertIn("return;", viewport)
-        self.assertIn("setMobileKeyboardState(MOBILE_KEYBOARD_STATE.CLOSED)", viewport)
+        decision = self.script.split("function mobileViewportSampleDecision(sample)", 1)[1].split("function beginMobileKeyboardOpening", 1)[0]
+        self.assertIn("MOBILE_KEYBOARD_STATE.DISMISSING", decision)
+        self.assertIn("delta < -8", decision)
+        self.assertIn("opposite_direction_unconfirmed", decision)
+        self.assertIn("STABILITY_CONFIRMATION", self.script)
 
     def test_viewport_events_are_frame_coalesced_and_the_blur_timer_is_removed(self):
         scheduler = self.script.split('function scheduleMobileViewportSync(eventName = "SYNC")', 1)[1].split("function beginSendButtonKeyboardDismissal()", 1)[0]
@@ -76,8 +76,37 @@ class IosSendButtonComposerTests(unittest.TestCase):
         self.assertIn("window.requestAnimationFrame", scheduler)
         self.assertIn("window.cancelAnimationFrame", self.script)
         self.assertNotIn("setTimeout(syncMobileViewportHeight, 120)", self.script)
-        self.assertEqual(self.script.count('window.visualViewport.addEventListener(\n        "resize",\n        function () { scheduleMobileViewportSync("VV_RESIZE"); }'), 1)
-        self.assertEqual(self.script.count('window.visualViewport.addEventListener(\n        "scroll",\n        function () { scheduleMobileViewportSync("VV_SCROLL"); }'), 1)
+        listeners = self.script.split("if (window.visualViewport)", 1)[1].split("window.addEventListener(\n    \"resize\"", 1)[0]
+        self.assertEqual(listeners.count('scheduleMobileViewportSync("VV_RESIZE");'), 1)
+        self.assertEqual(listeners.count('scheduleMobileViewportSync("VV_SCROLL");'), 1)
+        self.assertNotIn("syncMobileVisualViewportPan", listeners)
+        self.assertIn("syncMobileVisibleFrame(", scheduler)
+
+    def test_transition_generation_and_dismissal_reject_stale_state_after_raw_frame_writing(self):
+        scheduler = self.script.split('function scheduleMobileViewportSync(eventName = "SYNC")', 1)[1].split("function beginSendButtonKeyboardDismissal()", 1)[0]
+        viewport = self.script.split("function syncMobileViewportHeight(sample = null)", 1)[1].split("if (window.visualViewport)", 1)[0]
+        self.assertIn("let mobileViewportGeneration = 0", self.script)
+        self.assertIn("mobileViewportSampleDecision(sample)", scheduler)
+        self.assertIn("syncMobileVisibleFrame(", scheduler)
+        self.assertIn("STALE_VIEWPORT_SAMPLE", scheduler)
+        self.assertLess(
+            self.script.index("function mobileViewportSampleDecision(sample)"),
+            self.script.index("function syncMobileViewportHeight(sample = null)"),
+        )
+
+    def test_ordered_samples_reject_rapid_reversal_geometry_before_writing(self):
+        scheduler = self.script.split('function scheduleMobileViewportSync(eventName = "SYNC")', 1)[1].split("function beginSendButtonKeyboardDismissal", 1)[0]
+        viewport = self.script.split("function syncMobileViewportHeight(sample = null)", 1)[1].split("if (window.visualViewport)", 1)[0]
+        self.assertIn("let mobileViewportSampleSequence = 0", self.script)
+        self.assertIn("let lastAppliedMobileViewportSampleSequence = 0", self.script)
+        self.assertIn("function captureMobileViewportSample", self.script)
+        self.assertIn("function mobileViewportSampleStillCurrent", self.script)
+        self.assertIn("pendingMobileViewportSample = captureMobileViewportSample(eventName);", scheduler)
+        self.assertIn("STALE_VIEWPORT_SAMPLE", scheduler)
+        self.assertIn("syncMobileViewportHeight(sample);", scheduler)
+        self.assertIn("STALE_OPENING_CLOSE_SAMPLE", viewport)
+        self.assertIn("visibleFrameHeightChanged", viewport)
+        self.assertLess(scheduler.index("syncMobileVisibleFrame("), scheduler.index("mobileViewportSampleDecision(sample)"))
 
     def test_progressive_fallback_and_safe_area_composer_rules_remain_intact(self):
         self.assertIn("if (window.visualViewport)", self.script)

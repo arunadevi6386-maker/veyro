@@ -131,6 +131,13 @@ class HistoryManagementFrontendTests(unittest.TestCase):
         self.assertIn('fetch(`/api/conversations/history${cursor}`)', script)
         self.assertIn('"/api/conversations/bulk-delete"', script)
         self.assertIn("function enterMediaComposerMode", script)
+        self.assertIn('beginMobileKeyboardDismissal();', history_open_scope)
+        self.assertIn('historyPreviousFocus = composerWasFocused ? historyNav : document.activeElement;', history_open_scope)
+        self.assertIn('scheduleMobileViewportSync("HISTORY_OPEN");', history_open_scope)
+        self.assertIn('scheduleMobileViewportSync("HISTORY_CLOSE");', history_close_scope)
+        self.assertIn('shouldRestorePreviousFocus(historyPreviousFocus)', history_close_scope)
+        self.assertIn('acquirePageScrollLock("history");', history_open_scope)
+        self.assertIn('releasePageScrollLock("history");', history_close_scope)
         self.assertIn("closeMobileSidebar();", script)
         self.assertIn(".history-list", css)
         self.assertIn("overflow-y: auto", css)
@@ -164,6 +171,9 @@ class HistoryManagementFrontendTests(unittest.TestCase):
         self.assertLess(css.index("z-index: 100120"), css.index("z-index: 100130"))
         self.assertLess(css.index("z-index: 100130"), css.index(".history-child-dialog { z-index: 100140; }"))
         self.assertNotIn("9999999", css)
+        self.assertIn("html.veyro-visible-frame .workspace-panel", css)
+        self.assertIn("height: var(--veyro-vv-height, 100dvh);", css)
+        self.assertIn("html.veyro-visible-frame .workspace-panel-card", css)
 
     def test_skills_and_history_use_explicit_dark_light_and_glass_materials(self):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
@@ -223,7 +233,8 @@ class HistoryManagementFrontendTests(unittest.TestCase):
         self.assertIn('event.target.closest(".recent-chat-actions, .recent-chat-delete")', row_scope)
         self.assertIn("suppressRecentChatActivationUntil", row_scope)
         self.assertIn("await openConversation(chatItem.id, btn);", row_scope)
-        self.assertIn("await loadConversation(id);", open_scope)
+        self.assertIn("if (await loadConversation(id))", open_scope)
+        self.assertIn("highlightChat(button);", open_scope)
         self.assertIn("closeMobileSidebar();", open_scope)
         self.assertIn('btn.classList.toggle("active", Number(chatItem.id) === activeConversationId);', row_scope)
 

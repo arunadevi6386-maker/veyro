@@ -151,14 +151,17 @@ class MediaGenerationRouteTests(unittest.TestCase):
         self.assertEqual(misplaced_narration.status_code, 400)
         self.assertEqual(stale_field.status_code, 400)
 
-    def test_disabled_provider_never_creates_fake_media(self):
+    def test_disabled_provider_accepts_a_terminal_failed_job_without_fake_media(self):
         self._login(self.user_a)
         for generation_type in ("image", "video", "video_with_voice"):
             response = self.client.post("/api/media/generations", json={
                 "type": generation_type, "prompt": "sunset",
             })
-            self.assertEqual(response.status_code, 503)
-            self.assertEqual(response.get_json()["error_code"], "media_provider_not_configured")
+            self.assertEqual(response.status_code, 202)
+            job = response.get_json()["generation"]
+            self.assertEqual(job["status"], "failed")
+            self.assertEqual(job["error_code"], "media_provider_not_configured")
+            self.assertEqual(job["artifacts"], [])
 
     def test_fake_provider_job_artifact_and_owner_isolation(self):
         app_module.media_generation_service = self._fake_service()

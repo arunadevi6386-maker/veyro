@@ -38,7 +38,7 @@
 
     <link
         rel="stylesheet"
-        href="{{ url_for('static', filename='login.css') }}"
+        href="{{ url_for('static', filename='login.css', v='auth-scrollport-v8') }}"
     >
 
     <link
@@ -96,6 +96,44 @@
         .register-card {
             margin-top: 24px;
             margin-bottom: 24px;
+        }
+
+        /* The desktop shell is fixed; only this form-bearing panel scrolls.
+           The narrow stacked layout above keeps its natural document scroll. */
+        @media (min-width: 901px) {
+            html {
+                height: 100dvh !important;
+                min-height: 100dvh !important;
+                overflow: hidden !important;
+            }
+
+            body.register-body {
+                height: 100dvh !important;
+                min-height: 0 !important;
+                overflow: hidden !important;
+            }
+
+            .register-page {
+                height: 100dvh !important;
+                min-height: 100dvh !important;
+                max-height: 100dvh !important;
+                align-items: stretch !important;
+                overflow: clip !important;
+            }
+
+            .register-panel {
+                height: 100% !important;
+                min-height: 0 !important;
+                max-height: 100% !important;
+                align-items: flex-start !important;
+                overflow-x: clip !important;
+                overflow-y: auto !important;
+                overscroll-behavior: contain;
+            }
+
+            .register-card {
+                margin-block: auto !important;
+            }
         }
 
 
@@ -167,21 +205,24 @@
 
     <!-- ================= LEFT PANEL ================= -->
 
-    <div class="left-panel">
+    <div class="left-panel auth-brand-panel">
 
-        <div class="brand">
+        <div class="brand auth-brand">
 
-            <div class="logo">
-                ✨
+            <div class="logo" aria-hidden="true">✦</div>
+
+            <p class="auth-brand-kicker">VEYRO WORKSPACE</p>
+
+            <h1>Veyro</h1>
+
+            <h2>Your AI workspace, built around you.</h2>
+            <p class="auth-brand-copy">Bring conversations, research, and files into one focused space for better work.</p>
+
+            <div class="auth-signal-card" aria-label="Veyro workspace features">
+                <span class="auth-signal-orb" aria-hidden="true"></span>
+                <div><strong>Ready when you are</strong><small>Conversations · Research · Files</small></div>
+                <span class="auth-signal-status"><i aria-hidden="true"></i> Connected</span>
             </div>
-
-            <h1>
-                Veyro
-            </h1>
-
-            <p>
-                Create your AI account
-            </p>
 
         </div>
 
@@ -351,7 +392,7 @@
                             I agree to the
 
                             <a
-                                href="/terms"
+                                href="/terms?from=register"
                                 target="_blank"
                                 rel="noopener"
                             >Terms</a>
@@ -359,7 +400,7 @@
                             and
 
                             <a
-                                href="/privacy"
+                                href="/privacy?from=register"
                                 target="_blank"
                                 rel="noopener"
                             >Privacy Policy</a>
@@ -393,11 +434,11 @@
                 </div>
 
                 <div class="legal-links">
-                    <a href="/privacy">Privacy notice</a>
+                    <a href="/privacy?from=register">Privacy notice</a>
                     &nbsp;·&nbsp;
-                    <a href="/terms">Terms</a>
+                    <a href="/terms?from=register">Terms</a>
                     &nbsp;·&nbsp;
-                    <a href="/acceptable-use">Acceptable use</a>
+                    <a href="/acceptable-use?from=register">Acceptable use</a>
                 </div>
 
             </form>

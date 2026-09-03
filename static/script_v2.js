@@ -14,13 +14,13 @@ const documentInput = document.getElementById("documentInput");
 const cameraInput = document.getElementById("cameraInput");
 const attachCamera = document.getElementById("attachCamera");
 const attachDocument = document.getElementById("attachDocument");
+const visionBtn = document.getElementById("visionBtn");
 const imagePreview = document.getElementById("imagePreview");
 const attachmentError = document.getElementById("attachmentError");
 const generatePromptBtn = document.getElementById("generatePromptBtn");
 const promptGenerationUtility = document.getElementById("promptGenerationUtility");
 const promptGenerationHint = document.getElementById("promptGenerationHint");
 const composerDropOverlay = document.getElementById("composerDropOverlay");
-const micBtn = document.getElementById("micBtn");
 const responseModeControl = document.getElementById("responseModeControl");
 const responseModeButton = document.getElementById("responseModeButton");
 const responseModeLabel = document.getElementById("responseModeLabel");
@@ -43,16 +43,24 @@ const mediaComposerModeLabel = document.getElementById("mediaComposerModeLabel")
 const cancelMediaComposerMode = document.getElementById("cancelMediaComposerMode");
 const composerInputBox = document.querySelector(".input-box");
 const sidebar = document.getElementById("sidebar");
+const searchBtn = document.getElementById("searchBtn");
 const sidebarToggle = document.getElementById("sidebarToggle");
+const sidebarSearchPanel = document.getElementById("sidebarSearchPanel");
+const sidebarSearchInput = document.getElementById("sidebarSearchInput");
+const sidebarSearchClear = document.getElementById("sidebarSearchClear");
+const sidebarSearchStatus = document.getElementById("sidebarSearchStatus");
+const sidebarSearchResults = document.getElementById("sidebarSearchResults");
 const themeToggle = document.getElementById("themeToggle");
 const appearanceBtn = document.getElementById("appearanceBtn");
 const appearancePanel = document.getElementById("appearancePanel");
-const appearanceClose = document.getElementById("appearanceClose");
+const appearancePanelContent = document.getElementById("appearancePanelContent");
+const appearanceDirectClose = document.getElementById("appearanceDirectClose");
 const settingsBtn = document.getElementById("settingsBtn");
 const settingsPanel = document.getElementById("settingsPanel");
 const settingsClose = document.getElementById("settingsClose");
 const settingsError = document.getElementById("settingsError");
-const openAppearanceFromSettings = document.getElementById("openAppearanceFromSettings");
+const settingsContent = document.querySelector(".settings-content");
+const settingsAppearanceSection = document.getElementById("settingsAppearanceSection");
 const accountProfileBtn = document.getElementById("accountProfileBtn");
 const settingsAccountSection = document.getElementById("settingsAccountSection");
 const sidebarProfileName = document.getElementById("sidebarProfileName");
@@ -105,8 +113,14 @@ const resetAppearance = document.getElementById("resetAppearance");
 const glassTransparencySection = document.getElementById("glassTransparencySection");
 const glassTransparency = document.getElementById("glassTransparency");
 const glassTransparencyValue = document.getElementById("glassTransparencyValue");
+const responseStyleSetting = document.getElementById("responseStyleSetting");
+const responseStyleControl = document.getElementById("responseStyleControl");
+const responseStyleTrigger = document.getElementById("responseStyleTrigger");
+const responseStyleValue = document.getElementById("responseStyleValue");
+const responseStyleOptions = document.getElementById("responseStyleOptions");
 const skillsNav = document.getElementById("skillsNav");
 const skillsPanel = document.getElementById("skillsPanel");
+const skillsPanelMessage = document.getElementById("skillsPanelMessage");
 const thinkToggle = document.getElementById("thinkToggle");
 const thinkStateLabel = document.getElementById("thinkStateLabel");
 const deepResearchToggle = document.getElementById("deepResearchToggle");
@@ -139,9 +153,12 @@ const DEFAULT_USER_PREFERENCES = Object.freeze({
     deep_research_enabled: false,
     text_size: "default",
     icon_size: "default",
+    response_style: "default",
 });
 const INTERFACE_SIZE_VALUES = Object.freeze(["small", "default", "large"]);
-const VIEWPORT_DEBUG_ENABLED = new URLSearchParams(window.location.search).get("viewportDebug") === "1";
+const VIEWPORT_DIAGNOSTICS_ENABLED = document.documentElement.dataset.viewportDiagnosticsEnabled === "true";
+const VIEWPORT_DEBUG_ENABLED = VIEWPORT_DIAGNOSTICS_ENABLED
+    && new URLSearchParams(window.location.search).get("viewportDebug") === "1";
 const ACCENT_PRESETS = [
     "#4f8cff",
     "#16a085",
@@ -150,13 +167,15 @@ const ACCENT_PRESETS = [
     "#718096"
 ];
 
-let voiceMode = false;
 let responseMode = "normal";
 let activeConversationId = null;
 let editResendMode = false;
 let activeMessageActionMenu = null;
 let activeNativeTextSelection = null;
 let activeMobileLongPressCancel = null;
+let sidebarSearchDebounceTimer = null;
+let sidebarSearchController = null;
+let sidebarSearchRequestId = 0;
 let sendSuccessResetTimer = null;
 let userPreferences = { ...DEFAULT_USER_PREFERENCES };
 const savingSettings = new Set();
@@ -167,16 +186,19 @@ let activeSubscriptionLimitHit = null;
 let pendingSubscriptionLimitDialog = null;
 let currentProfile = null;
 let profileSaveInFlight = false;
+let appearancePanelPreviousFocus = null;
 let historyItems = [];
 let historyNextCursor = null;
 let historySelectionMode = false;
 let historyLoading = false;
 const selectedHistoryConversationIds = new Set();
 let historyPreviousFocus = null;
+const pageScrollLockOwners = new Set();
 let skillsPanelPreviousFocus = null;
 let skillsPanelTrigger = null;
 let skillsPanelAnchorRect = null;
 let skillsPanelPositionFrame = null;
+let skillsPanelNoticeTimer = null;
 let researchProgressTimer = null;
 let activeHistoryRowMenuClose = null;
 let subscriptionLimitPreviousFocus = null;
@@ -625,41 +647,50 @@ function applyAccent(color, persist = true) {
     });
 }
 
-function closeAppearancePanel() {
-    if (!appearancePanel) {
+function restoreAppearanceSectionToSettings() {
+    if (!settingsAppearanceSection || !settingsContent || settingsAppearanceSection.parentElement === settingsContent) {
         return;
     }
+    settingsContent.insertBefore(settingsAppearanceSection, settingsAccountSection || null);
+    settingsAppearanceSection.setAttribute("aria-labelledby", "settingsAppearanceTab");
+    settingsAppearanceSection.hidden = true;
+}
 
+function closeAppearancePanel({ restoreFocus = true } = {}) {
+    if (!appearancePanel || appearancePanel.hidden) {
+        appearanceBtn?.setAttribute("aria-expanded", "false");
+        return;
+    }
     appearancePanel.hidden = true;
-
-    if (appearanceBtn) {
-        appearanceBtn.setAttribute("aria-expanded", "false");
+    restoreAppearanceSectionToSettings();
+    appearanceBtn?.setAttribute("aria-expanded", "false");
+    const previousFocus = appearancePanelPreviousFocus;
+    appearancePanelPreviousFocus = null;
+    if (restoreFocus && previousFocus?.isConnected) {
+        previousFocus.focus({ preventScroll: true });
     }
     scheduleBreakReminderPresentation();
 }
 
 function openAppearancePanel() {
-    if (!appearancePanel) {
-        return;
-    }
-
     applyTheme(document.documentElement.dataset.theme, false);
     applyAccent(localStorage.getItem("veyro-accent") || DEFAULT_ACCENT, false);
     applyGlassOpacity(
         localStorage.getItem("veyro-glass-opacity") || DEFAULT_GLASS_OPACITY,
         false
     );
-    appearancePanel.hidden = false;
-
-    if (appearanceBtn) {
-        appearanceBtn.setAttribute("aria-expanded", "true");
+    if (!appearancePanel || !appearancePanelContent || !settingsAppearanceSection) {
+        openSettingsPanel("appearance");
+        return;
     }
-
-    requestAnimationFrame(function () {
-        if (appearanceClose) {
-            appearanceClose.focus();
-        }
-    });
+    appearancePanelPreviousFocus = document.activeElement;
+    closeSettingsPanel();
+    settingsAppearanceSection.hidden = false;
+    settingsAppearanceSection.setAttribute("aria-labelledby", "appearanceDirectTitle");
+    appearancePanelContent.appendChild(settingsAppearanceSection);
+    appearancePanel.hidden = false;
+    appearanceBtn?.setAttribute("aria-expanded", "true");
+    window.requestAnimationFrame(function () { appearanceDirectClose?.focus(); });
 }
 
 applyTheme(document.documentElement.dataset.theme, false);
@@ -685,7 +716,6 @@ if (themeToggle) {
 if (appearanceBtn) {
     appearanceBtn.addEventListener("click", function (event) {
         event.stopPropagation();
-
         if (appearancePanel && !appearancePanel.hidden) {
             closeAppearancePanel();
         } else {
@@ -694,8 +724,16 @@ if (appearanceBtn) {
     });
 }
 
-if (appearanceClose) {
-    appearanceClose.addEventListener("click", closeAppearancePanel);
+if (appearanceDirectClose) {
+    appearanceDirectClose.addEventListener("click", function () {
+        closeAppearancePanel();
+    });
+}
+
+if (appearancePanel) {
+    appearancePanel.addEventListener("click", function (event) {
+        if (event.target === appearancePanel) closeAppearancePanel();
+    });
 }
 
 if (settingsBtn) {
@@ -752,16 +790,102 @@ if (profileDisplayNameForm) {
     profileDisplayNameForm.addEventListener("submit", saveUserProfile);
 }
 
-if (openAppearanceFromSettings) {
-    openAppearanceFromSettings.addEventListener("click", function () {
-        closeSettingsPanel();
-        openAppearancePanel();
+document.querySelectorAll("[data-settings-section]").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+        selectSettingsSection(tab.dataset.settingsSection, { focusTab: false });
     });
-}
+});
 
 document.querySelectorAll("[data-setting]").forEach(function (control) {
     control.addEventListener("change", function () {
-        saveUserPreference(control.dataset.setting, control.checked, control);
+        saveUserPreference(
+            control.dataset.setting,
+            control.type === "checkbox" ? control.checked : control.value,
+            control,
+        );
+    });
+});
+
+function responseStyleOptionButtons() {
+    return Array.from(responseStyleOptions?.querySelectorAll("[data-response-style-value]") || []);
+}
+
+function isResponseStyleOpen() {
+    return Boolean(responseStyleOptions && !responseStyleOptions.hidden);
+}
+
+function setResponseStyleOpen(open, { focusSelected = false, restoreFocus = false } = {}) {
+    if (!responseStyleOptions || !responseStyleTrigger) return;
+    const nextOpen = Boolean(open) && !responseStyleTrigger.disabled;
+    responseStyleOptions.hidden = !nextOpen;
+    responseStyleTrigger.setAttribute("aria-expanded", String(nextOpen));
+    if (nextOpen && focusSelected) {
+        const selected = responseStyleOptionButtons().find(function (option) {
+            return option.getAttribute("aria-selected") === "true";
+        });
+        selected?.focus({ preventScroll: true });
+    } else if (!nextOpen && restoreFocus) {
+        responseStyleTrigger.focus({ preventScroll: true });
+    }
+}
+
+function toggleResponseStyleSelect() {
+    setResponseStyleOpen(!isResponseStyleOpen());
+}
+
+function renderResponseStyleSelect() {
+    const value = userPreferences.response_style || "default";
+    const selected = responseStyleOptionButtons().find(function (option) {
+        return option.dataset.responseStyleValue === value;
+    }) || responseStyleOptionButtons()[0];
+    if (!selected) return;
+    if (responseStyleSetting) responseStyleSetting.value = selected.dataset.responseStyleValue;
+    if (responseStyleValue) responseStyleValue.textContent = selected.textContent;
+    responseStyleOptionButtons().forEach(function (option) {
+        option.setAttribute("aria-selected", String(option === selected));
+    });
+}
+
+function chooseResponseStyle(value) {
+    const selected = responseStyleOptionButtons().find(function (option) {
+        return option.dataset.responseStyleValue === value;
+    });
+    if (!selected || savingSettings.has("response_style")) return;
+    setResponseStyleOpen(false);
+    saveUserPreference("response_style", value, responseStyleTrigger);
+}
+
+if (responseStyleTrigger) {
+    responseStyleTrigger.addEventListener("click", function () {
+        toggleResponseStyleSelect();
+    });
+    responseStyleTrigger.addEventListener("keydown", function (event) {
+        if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+            event.preventDefault();
+            setResponseStyleOpen(true, { focusSelected: true });
+        } else if (event.key === "Escape") {
+            setResponseStyleOpen(false);
+        }
+    });
+}
+
+responseStyleOptionButtons().forEach(function (option) {
+    option.addEventListener("click", function () {
+        chooseResponseStyle(option.dataset.responseStyleValue);
+    });
+    option.addEventListener("keydown", function (event) {
+        const options = responseStyleOptionButtons();
+        const index = options.indexOf(option);
+        if (event.key === "Escape") {
+            event.preventDefault();
+            setResponseStyleOpen(false, { restoreFocus: true });
+        } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+            event.preventDefault();
+            const nextIndex = event.key === "Home" ? 0
+                : event.key === "End" ? options.length - 1
+                    : (index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+            options[nextIndex]?.focus({ preventScroll: true });
+        }
     });
 });
 
@@ -813,12 +937,11 @@ if (resetAppearance) {
 
 document.addEventListener("click", function (event) {
     if (
-        appearancePanel &&
-        !appearancePanel.hidden &&
-        !appearancePanel.contains(event.target) &&
-        !appearanceBtn?.contains(event.target)
+        responseStyleOptions &&
+        isResponseStyleOpen() &&
+        !responseStyleControl?.contains(event.target)
     ) {
-        closeAppearancePanel();
+        setResponseStyleOpen(false);
     }
     if (
         settingsPanel &&
@@ -827,6 +950,14 @@ document.addEventListener("click", function (event) {
         !settingsBtn?.contains(event.target)
     ) {
         closeSettingsPanel();
+    }
+    if (
+        appearancePanel &&
+        !appearancePanel.hidden &&
+        !appearancePanel.contains(event.target) &&
+        !appearanceBtn?.contains(event.target)
+    ) {
+        closeAppearancePanel({ restoreFocus: false });
     }
     if (subscriptionPanel && !subscriptionPanel.hidden && event.target === subscriptionPanel) {
         closeSubscriptionPanel();
@@ -937,34 +1068,532 @@ function isAllowedImageFile(file) {
 
 const imageLightbox = document.getElementById("imageLightbox");
 const lightboxImg = document.getElementById("lightboxImg");
+const imageLightboxStage = document.getElementById("imageLightboxStage");
+const lightboxCloseBtn = document.getElementById("lightboxCloseBtn");
+const lightboxZoomOutBtn = document.getElementById("lightboxZoomOutBtn");
+const lightboxZoomInBtn = document.getElementById("lightboxZoomInBtn");
+const lightboxDownloadBtn = document.getElementById("lightboxDownloadBtn");
+const lightboxShareBtn = document.getElementById("lightboxShareBtn");
+const lightboxPreviousBtn = document.getElementById("lightboxPreviousBtn");
+const lightboxNextBtn = document.getElementById("lightboxNextBtn");
+const lightboxImagePosition = document.getElementById("lightboxImagePosition");
+const LIGHTBOX_MIN_ZOOM = 1;
+const LIGHTBOX_MAX_ZOOM = 5;
+const LIGHTBOX_ZOOM_STEP = 0.25;
 
-function openImageLightbox(src) {
-    if (!imageLightbox || !lightboxImg || !src) {
+const imageViewerState = {
+    images: [],
+    index: 0,
+    zoom: LIGHTBOX_MIN_ZOOM,
+    panX: 0,
+    panY: 0,
+    previousFocus: null,
+    pointers: new Map(),
+    gesture: null,
+    ignoreBackdropClick: false,
+    suppressSwipe: false,
+};
+
+function isImageViewerOpen() {
+    return Boolean(imageLightbox && !imageLightbox.hidden && imageLightbox.classList.contains("open"));
+}
+
+function imageSourceFromElement(image) {
+    if (!image || image === lightboxImg || image.closest("#imageLightbox")) {
+        return "";
+    }
+    return image.currentSrc || image.src || "";
+}
+
+function viewerImagesFor(image) {
+    const group = image.closest("[data-image-gallery], .sent-user-image-gallery")
+        || image.closest(".message");
+    const candidates = group ? Array.from(group.querySelectorAll("img")) : [image];
+    const images = candidates.filter(function (candidate) {
+        return Boolean(imageSourceFromElement(candidate));
+    }).map(function (candidate) {
+        return {
+            src: imageSourceFromElement(candidate),
+            alt: candidate.alt || "Image",
+        };
+    });
+    return images.length ? images : [{ src: imageSourceFromElement(image), alt: image.alt || "Image" }];
+}
+
+function resetImageViewerTransform() {
+    imageViewerState.zoom = LIGHTBOX_MIN_ZOOM;
+    imageViewerState.panX = 0;
+    imageViewerState.panY = 0;
+    imageViewerState.pointers.clear();
+    imageViewerState.gesture = null;
+    imageViewerState.ignoreBackdropClick = false;
+    imageViewerState.suppressSwipe = false;
+    updateImageViewerTransform();
+}
+
+function imageViewerPanBounds(zoom = imageViewerState.zoom) {
+    if (!imageLightboxStage || !lightboxImg) return { x: 0, y: 0 };
+    const imageWidth = lightboxImg.offsetWidth || 0;
+    const imageHeight = lightboxImg.offsetHeight || 0;
+    return {
+        x: Math.max(0, (imageWidth * zoom - imageLightboxStage.clientWidth) / 2),
+        y: Math.max(0, (imageHeight * zoom - imageLightboxStage.clientHeight) / 2),
+    };
+}
+
+function constrainImageViewerPan() {
+    const bounds = imageViewerPanBounds();
+    imageViewerState.panX = Math.max(-bounds.x, Math.min(bounds.x, imageViewerState.panX));
+    imageViewerState.panY = Math.max(-bounds.y, Math.min(bounds.y, imageViewerState.panY));
+}
+
+function updateImageViewerTransform() {
+    if (!lightboxImg) return;
+    constrainImageViewerPan();
+    lightboxImg.style.transform = `translate3d(${imageViewerState.panX}px, ${imageViewerState.panY}px, 0) scale(${imageViewerState.zoom})`;
+    lightboxImg.classList.toggle("is-zoomed", imageViewerState.zoom > LIGHTBOX_MIN_ZOOM);
+    if (imageLightboxStage) {
+        imageLightboxStage.classList.toggle("is-pannable", imageViewerState.zoom > LIGHTBOX_MIN_ZOOM);
+    }
+    if (lightboxZoomOutBtn) lightboxZoomOutBtn.disabled = imageViewerState.zoom <= LIGHTBOX_MIN_ZOOM;
+    if (lightboxZoomInBtn) lightboxZoomInBtn.disabled = imageViewerState.zoom >= LIGHTBOX_MAX_ZOOM;
+}
+
+function setImageViewerZoom(nextZoom) {
+    const boundedZoom = Math.max(LIGHTBOX_MIN_ZOOM, Math.min(LIGHTBOX_MAX_ZOOM, nextZoom));
+    imageViewerState.zoom = boundedZoom <= LIGHTBOX_MIN_ZOOM + 0.005
+        ? LIGHTBOX_MIN_ZOOM
+        : boundedZoom;
+    if (imageViewerState.zoom === LIGHTBOX_MIN_ZOOM) {
+        imageViewerState.panX = 0;
+        imageViewerState.panY = 0;
+    }
+    updateImageViewerTransform();
+}
+
+function setImageViewerZoomAtPoint(nextZoom, clientX, clientY) {
+    if (!imageLightboxStage) {
+        setImageViewerZoom(nextZoom);
         return;
     }
-    lightboxImg.src = src;
+    const previousZoom = imageViewerState.zoom;
+    const boundedZoom = Math.max(LIGHTBOX_MIN_ZOOM, Math.min(LIGHTBOX_MAX_ZOOM, nextZoom));
+    const zoom = boundedZoom <= LIGHTBOX_MIN_ZOOM + 0.005
+        ? LIGHTBOX_MIN_ZOOM
+        : boundedZoom;
+    if (previousZoom === zoom) return;
+    const stage = imageLightboxStage.getBoundingClientRect();
+    const pointX = clientX - stage.left - imageLightboxStage.clientWidth / 2;
+    const pointY = clientY - stage.top - imageLightboxStage.clientHeight / 2;
+    const scaleChange = zoom / previousZoom;
+    imageViewerState.zoom = zoom;
+    if (zoom === LIGHTBOX_MIN_ZOOM) {
+        imageViewerState.panX = 0;
+        imageViewerState.panY = 0;
+    } else {
+        imageViewerState.panX += pointX * (1 - scaleChange);
+        imageViewerState.panY += pointY * (1 - scaleChange);
+    }
+    updateImageViewerTransform();
+}
+
+function updateImageViewerNavigation() {
+    const multiple = imageViewerState.images.length > 1;
+    [lightboxPreviousBtn, lightboxNextBtn].forEach(function (button) {
+        if (button) button.hidden = !multiple;
+    });
+    if (lightboxImagePosition) {
+        lightboxImagePosition.hidden = !multiple;
+        lightboxImagePosition.textContent = multiple
+            ? `${imageViewerState.index + 1} of ${imageViewerState.images.length}`
+            : "";
+    }
+}
+
+function displayImageViewerItem(index) {
+    const images = imageViewerState.images;
+    if (!images.length || !lightboxImg) return;
+    imageViewerState.index = (index + images.length) % images.length;
+    const item = images[imageViewerState.index];
+    resetImageViewerTransform();
+    lightboxImg.alt = item.alt || "Full size image";
+    lightboxImg.src = item.src;
+    updateImageViewerNavigation();
+}
+
+function openImageLightbox(src, opener, gallery) {
+    if (!imageLightbox || !lightboxImg || !src) return;
+    const images = Array.isArray(gallery) && gallery.length ? gallery : [{ src, alt: "Full size image" }];
+    imageViewerState.images = images.filter(function (item) { return item && item.src; });
+    const selectedIndex = imageViewerState.images.findIndex(function (item) { return item.src === src; });
+    imageViewerState.index = selectedIndex >= 0 ? selectedIndex : 0;
+    if (opener instanceof HTMLElement) opener.tabIndex = -1;
+    imageViewerState.previousFocus = opener instanceof HTMLElement ? opener : document.activeElement;
+    document.documentElement.classList.add("image-lightbox-open");
+    document.body.classList.add("image-lightbox-open");
     imageLightbox.hidden = false;
     imageLightbox.classList.add("open");
-}
-
-function closeImageLightbox() {
-    if (!imageLightbox || !lightboxImg) {
-        return;
-    }
-    imageLightbox.classList.remove("open");
-    imageLightbox.hidden = true;
-    lightboxImg.src = "";
-}
-
-if (imageLightbox) {
-    imageLightbox.addEventListener("click", function () {
-        closeImageLightbox();
+    displayImageViewerItem(imageViewerState.index);
+    window.requestAnimationFrame(function () {
+        (lightboxCloseBtn || imageLightbox).focus({ preventScroll: true });
     });
 }
 
-document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") {
+function closeImageLightbox() {
+    if (!isImageViewerOpen() || !lightboxImg) return;
+    const previousFocus = imageViewerState.previousFocus;
+    imageLightbox.classList.remove("open");
+    imageLightbox.hidden = true;
+    lightboxImg.removeAttribute("src");
+    resetImageViewerTransform();
+    imageViewerState.images = [];
+    document.documentElement.classList.remove("image-lightbox-open");
+    document.body.classList.remove("image-lightbox-open");
+    if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === "function") {
+        previousFocus.focus({ preventScroll: true });
+    }
+    imageViewerState.previousFocus = null;
+}
+
+function moveImageViewer(direction) {
+    if (imageViewerState.images.length > 1) {
+        displayImageViewerItem(imageViewerState.index + direction);
+    }
+}
+
+function imageViewerFilename(src, type) {
+    const extensionByType = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+    try {
+        const filename = new URL(src, window.location.href).pathname.split("/").pop();
+        if (filename && /\.(?:jpe?g|png|webp|gif)$/i.test(filename)) return filename;
+    } catch (error) {
+        // A data URL has no filename; use the content type fallback below.
+    }
+    return `veyro-image.${extensionByType[type] || "png"}`;
+}
+
+function triggerImageDownload(href, filename) {
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+}
+
+async function downloadLightboxImage() {
+    const src = lightboxImg && lightboxImg.currentSrc;
+    if (!src) return;
+    try {
+        const response = await fetch(src);
+        if (!response.ok) throw new Error("Image download was unavailable");
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        triggerImageDownload(objectUrl, imageViewerFilename(src, blob.type));
+        window.setTimeout(function () { URL.revokeObjectURL(objectUrl); }, 1000);
+    } catch (error) {
+        // Browsers may block cross-origin fetches. Let their native download handling try.
+        try { triggerImageDownload(src, imageViewerFilename(src)); } catch (fallbackError) { /* optional action */ }
+    }
+}
+
+function shareableImageUrl(src) {
+    try {
+        const url = new URL(src, window.location.href);
+        return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+    } catch (error) {
+        return "";
+    }
+}
+
+async function copyImageViewerUrl(url) {
+    if (!url) return false;
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+            await navigator.clipboard.writeText(url);
+            return true;
+        }
+        const textarea = document.createElement("textarea");
+        textarea.value = url;
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        return copied;
+    } catch (error) {
+        return false;
+    }
+}
+
+async function shareLightboxImage() {
+    const src = lightboxImg && lightboxImg.currentSrc;
+    if (!src) return;
+    const url = shareableImageUrl(src);
+    try {
+        if (navigator.share) {
+            try {
+                const response = await fetch(src);
+                if (!response.ok) throw new Error("Image sharing was unavailable");
+                const blob = await response.blob();
+                const file = new File([blob], imageViewerFilename(src, blob.type), { type: blob.type || "image/png" });
+                if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+                    await navigator.share({ files: [file], title: "Veyro image" });
+                    return;
+                }
+            } catch (error) {
+                if (error && error.name === "AbortError") return;
+            }
+            if (url) {
+                await navigator.share({ title: "Veyro image", url });
+                return;
+            }
+        }
+        await copyImageViewerUrl(url);
+    } catch (error) {
+        // Sharing is optional. The viewer remains usable if a browser rejects it.
+    }
+}
+
+function imageViewerDistance(first, second) {
+    return Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY);
+}
+
+function imageViewerCenter(first, second) {
+    return {
+        clientX: (first.clientX + second.clientX) / 2,
+        clientY: (first.clientY + second.clientY) / 2,
+    };
+}
+
+function suppressImageViewerBackdropClick() {
+    imageViewerState.ignoreBackdropClick = true;
+    window.setTimeout(function () { imageViewerState.ignoreBackdropClick = false; }, 0);
+}
+
+function clearImageViewerGestureState(suppressBackdrop = true) {
+    imageViewerState.pointers.clear();
+    imageViewerState.gesture = null;
+    imageViewerState.suppressSwipe = false;
+    if (suppressBackdrop) suppressImageViewerBackdropClick();
+}
+
+function startImageViewerGesture(event) {
+    if (
+        !isImageViewerOpen()
+        || (event.target instanceof Element && event.target.closest("button"))
+    ) return;
+    imageViewerState.pointers.set(event.pointerId, event);
+    if (typeof event.pointerId === "number") {
+        try {
+            imageLightboxStage.setPointerCapture?.(event.pointerId);
+        } catch (error) {
+            // Pointer capture is an enhancement; Safari can decline a stale pointer.
+        }
+    }
+    const points = Array.from(imageViewerState.pointers.values());
+    if (points.length === 1) {
+        imageViewerState.ignoreBackdropClick = false;
+        imageViewerState.suppressSwipe = false;
+        imageViewerState.gesture = {
+            kind: "drag",
+            startX: event.clientX,
+            startY: event.clientY,
+            panX: imageViewerState.panX,
+            panY: imageViewerState.panY,
+            moved: false,
+        };
+    } else if (points.length === 2) {
+        imageViewerState.gesture = {
+            kind: "pinch",
+            pinchDistance: Math.max(1, imageViewerDistance(points[0], points[1])),
+            pinchZoom: imageViewerState.zoom,
+            moved: false,
+        };
+        imageViewerState.suppressSwipe = true;
+    }
+}
+
+function moveImageViewerGesture(event) {
+    if (!imageViewerState.pointers.has(event.pointerId)) return;
+    imageViewerState.pointers.set(event.pointerId, event);
+    const points = Array.from(imageViewerState.pointers.values());
+    const gesture = imageViewerState.gesture;
+    if (!gesture) return;
+    if (points.length >= 2 && gesture.pinchDistance) {
+        gesture.moved = true;
+        imageViewerState.suppressSwipe = true;
+        event.preventDefault();
+        const center = imageViewerCenter(points[0], points[1]);
+        setImageViewerZoomAtPoint(
+            gesture.pinchZoom * imageViewerDistance(points[0], points[1]) / gesture.pinchDistance,
+            center.clientX,
+            center.clientY,
+        );
+        return;
+    }
+    if (points.length === 1) {
+        const deltaX = event.clientX - gesture.startX;
+        const deltaY = event.clientY - gesture.startY;
+        const moved = Math.hypot(deltaX, deltaY) > 4;
+        gesture.moved = gesture.moved || moved;
+        if (moved) event.preventDefault();
+        if (imageViewerState.zoom <= LIGHTBOX_MIN_ZOOM) return;
+        imageViewerState.suppressSwipe = true;
+        imageViewerState.panX = gesture.panX + deltaX;
+        imageViewerState.panY = gesture.panY + deltaY;
+        updateImageViewerTransform();
+    }
+}
+
+function endImageViewerGesture(event) {
+    const gesture = imageViewerState.gesture;
+    imageViewerState.pointers.delete(event.pointerId);
+    if (typeof event.pointerId === "number") {
+        try {
+            if (imageLightboxStage?.hasPointerCapture?.(event.pointerId)) {
+                imageLightboxStage.releasePointerCapture(event.pointerId);
+            }
+        } catch (error) {
+            // The browser may have released capture before pointerup/cancel.
+        }
+    }
+    if (imageViewerState.pointers.size === 1) {
+        const remaining = Array.from(imageViewerState.pointers.values())[0];
+        imageViewerState.gesture = {
+            kind: "drag",
+            startX: remaining.clientX,
+            startY: remaining.clientY,
+            panX: imageViewerState.panX,
+            panY: imageViewerState.panY,
+            moved: true,
+        };
+        imageViewerState.suppressSwipe = true;
+        return;
+    }
+    if (!imageViewerState.pointers.size && gesture) {
+        const horizontalDistance = event.clientX - gesture.startX;
+        const verticalDistance = event.clientY - gesture.startY;
+        const backdropTap = event.target === imageLightboxStage && !gesture.moved;
+        if (
+            gesture.kind === "drag"
+            &&
+            imageViewerState.zoom === LIGHTBOX_MIN_ZOOM
+            && !imageViewerState.suppressSwipe
+            && Math.abs(horizontalDistance) > 52
+            && Math.abs(verticalDistance) < 50
+        ) {
+            moveImageViewer(horizontalDistance > 0 ? -1 : 1);
+        }
+        const suppressBackdrop = gesture.moved || imageViewerState.suppressSwipe;
+        clearImageViewerGestureState(suppressBackdrop);
+        if (backdropTap) closeImageLightbox();
+    }
+}
+
+function cancelImageViewerGesture(event) {
+    if (!imageViewerState.pointers.has(event.pointerId)) return;
+    clearImageViewerGestureState(true);
+}
+
+function touchPointForImageViewer(touch, target) {
+    return {
+        pointerId: `touch-${touch.identifier}`,
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+        target,
+        preventDefault: function () {},
+    };
+}
+
+function handleImageViewerTouch(event, action) {
+    if (window.PointerEvent) return;
+    Array.from(event.changedTouches || []).forEach(function (touch) {
+        action(touchPointForImageViewer(touch, event.target));
+    });
+    if (event.cancelable) event.preventDefault();
+}
+
+if (imageLightbox && imageLightboxStage) {
+    imageLightbox.addEventListener("click", function (event) {
+        if (
+            (event.target === imageLightbox || event.target === imageLightboxStage)
+            && !imageViewerState.ignoreBackdropClick
+        ) closeImageLightbox();
+    });
+    imageLightboxStage.addEventListener("wheel", function (event) {
+        if (!isImageViewerOpen()) return;
+        event.preventDefault();
+        setImageViewerZoom(imageViewerState.zoom + (event.deltaY < 0 ? LIGHTBOX_ZOOM_STEP : -LIGHTBOX_ZOOM_STEP));
+    }, { passive: false });
+    imageLightboxStage.addEventListener("pointerdown", startImageViewerGesture, { passive: false });
+    imageLightboxStage.addEventListener("pointermove", moveImageViewerGesture, { passive: false });
+    imageLightboxStage.addEventListener("pointerup", endImageViewerGesture, { passive: false });
+    imageLightboxStage.addEventListener("pointercancel", cancelImageViewerGesture, { passive: false });
+    imageLightboxStage.addEventListener("lostpointercapture", cancelImageViewerGesture);
+    // iOS Safari has supported Pointer Events since 13.4. This fallback is
+    // deliberately enabled only for older WebKit, so the two gesture systems
+    // never compete on a modern phone.
+    imageLightboxStage.addEventListener("touchstart", function (event) {
+        handleImageViewerTouch(event, startImageViewerGesture);
+    }, { passive: false });
+    imageLightboxStage.addEventListener("touchmove", function (event) {
+        handleImageViewerTouch(event, moveImageViewerGesture);
+    }, { passive: false });
+    imageLightboxStage.addEventListener("touchend", function (event) {
+        handleImageViewerTouch(event, endImageViewerGesture);
+    }, { passive: false });
+    imageLightboxStage.addEventListener("touchcancel", function (event) {
+        handleImageViewerTouch(event, cancelImageViewerGesture);
+    }, { passive: false });
+}
+
+if (chat) chat.addEventListener("click", function (event) {
+    const image = event.target instanceof Element ? event.target.closest("img") : null;
+    if (!image || !imageSourceFromElement(image) || image.closest("#imagePreview")) return;
+    openImageLightbox(imageSourceFromElement(image), image, viewerImagesFor(image));
+});
+if (lightboxCloseBtn) lightboxCloseBtn.addEventListener("click", closeImageLightbox);
+if (lightboxZoomOutBtn) lightboxZoomOutBtn.addEventListener("click", function () { setImageViewerZoom(imageViewerState.zoom - LIGHTBOX_ZOOM_STEP); });
+if (lightboxZoomInBtn) lightboxZoomInBtn.addEventListener("click", function () { setImageViewerZoom(imageViewerState.zoom + LIGHTBOX_ZOOM_STEP); });
+if (lightboxPreviousBtn) lightboxPreviousBtn.addEventListener("click", function () { moveImageViewer(-1); });
+if (lightboxNextBtn) lightboxNextBtn.addEventListener("click", function () { moveImageViewer(1); });
+if (lightboxDownloadBtn) lightboxDownloadBtn.addEventListener("click", downloadLightboxImage);
+if (lightboxShareBtn) lightboxShareBtn.addEventListener("click", shareLightboxImage);
+
+document.addEventListener("keydown", function (event) {
+    if (!isImageViewerOpen()) return;
+    if (event.key === "Escape") {
+        event.preventDefault();
         closeImageLightbox();
+    } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        moveImageViewer(-1);
+    } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        moveImageViewer(1);
+    } else if (event.key === "Tab") {
+        const controls = [
+            lightboxCloseBtn,
+            lightboxZoomOutBtn,
+            lightboxZoomInBtn,
+            lightboxDownloadBtn,
+            lightboxShareBtn,
+            lightboxPreviousBtn,
+            lightboxNextBtn,
+        ].filter(function (control) {
+            return control && !control.hidden && !control.disabled;
+        });
+        if (!controls.length) return;
+        const currentIndex = controls.indexOf(document.activeElement);
+        const nextIndex = event.shiftKey
+            ? (currentIndex <= 0 ? controls.length - 1 : currentIndex - 1)
+            : (currentIndex === controls.length - 1 ? 0 : currentIndex + 1);
+        event.preventDefault();
+        controls[nextIndex].focus();
     }
 });
 
@@ -1070,6 +1699,165 @@ function closeMobileSidebar() {
     closeMessageActionMenu();
     setMobileSidebarOpen(false);
     resetChatSwipeStates();
+}
+
+function setSidebarSearchStatus(message = "") {
+    if (sidebarSearchStatus) sidebarSearchStatus.textContent = message;
+}
+
+function renderSidebarSearchState(message = "", retryable = false) {
+    if (!sidebarSearchResults) return;
+    sidebarSearchResults.replaceChildren();
+    if (!message) return;
+    const state = document.createElement("p");
+    state.className = "sidebar-search-state";
+    state.textContent = message;
+    sidebarSearchResults.appendChild(state);
+    if (retryable) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "sidebar-search-retry";
+        retry.textContent = "Try again";
+        retry.addEventListener("click", function () {
+            searchSidebarConversations(sidebarSearchInput?.value || "");
+        });
+        sidebarSearchResults.appendChild(retry);
+    }
+}
+
+function cancelSidebarSearchRequest() {
+    if (sidebarSearchDebounceTimer) window.clearTimeout(sidebarSearchDebounceTimer);
+    sidebarSearchDebounceTimer = null;
+    sidebarSearchController?.abort();
+    sidebarSearchController = null;
+    sidebarSearchRequestId += 1;
+    sidebarSearchResults?.removeAttribute("aria-busy");
+}
+
+function setSidebarSearchOpen(open, focus = false) {
+    const visible = Boolean(open);
+    if (!sidebarSearchPanel) return;
+    sidebarSearchPanel.hidden = !visible;
+    searchBtn?.setAttribute("aria-expanded", String(visible));
+    if (!visible) {
+        cancelSidebarSearchRequest();
+        sidebarSearchInput.value = "";
+        setSidebarSearchStatus("");
+        renderSidebarSearchState();
+    } else if (focus) {
+        window.requestAnimationFrame(function () { sidebarSearchInput?.focus(); });
+    }
+}
+
+async function openSidebarSearchResult(result) {
+    const conversationId = Number(result?.conversation_id);
+    if (!Number.isInteger(conversationId)) return;
+    setSidebarSearchOpen(false);
+    if (isMobileSidebarLayout()) closeMobileSidebar();
+
+    const loaded = await loadConversation(conversationId);
+    if (!loaded) return;
+    await loadConversations();
+}
+
+function renderSidebarSearchResults(results) {
+    if (!sidebarSearchResults) return;
+    sidebarSearchResults.replaceChildren();
+    results.forEach(function (result) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "sidebar-search-result";
+        button.dataset.conversationId = String(result.conversation_id);
+        const title = document.createElement("strong");
+        title.textContent = result.title || "New Chat";
+        button.appendChild(title);
+        button.addEventListener("click", function () { openSidebarSearchResult(result); });
+        sidebarSearchResults.appendChild(button);
+    });
+}
+
+async function searchSidebarConversations(rawQuery) {
+    const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
+    if (!query) {
+        setSidebarSearchStatus("");
+        renderSidebarSearchState();
+        return;
+    }
+    if (query.length < 2) {
+        setSidebarSearchStatus("Enter at least 2 characters.");
+        renderSidebarSearchState();
+        return;
+    }
+    sidebarSearchController?.abort();
+    const controller = new AbortController();
+    sidebarSearchController = controller;
+    const requestId = ++sidebarSearchRequestId;
+    sidebarSearchResults?.setAttribute("aria-busy", "true");
+    setSidebarSearchStatus("Searching chats…");
+    try {
+        const response = await fetch(`/api/conversations/search?q=${encodeURIComponent(query)}`, {
+            signal: controller.signal,
+        });
+        if (isUnauthorized(response) || requestId !== sidebarSearchRequestId) return;
+        const data = await response.json().catch(function () { return {}; });
+        if (requestId !== sidebarSearchRequestId || sidebarSearchPanel?.hidden) return;
+        if (!response.ok || !Array.isArray(data.results)) throw new Error("sidebar_search_failed");
+        if (data.results.length) {
+            setSidebarSearchStatus(`${data.results.length} chat${data.results.length === 1 ? "" : "s"} found.`);
+            renderSidebarSearchResults(data.results);
+        } else {
+            setSidebarSearchStatus("");
+            renderSidebarSearchState("No chats found.");
+        }
+    } catch (error) {
+        if (error?.name === "AbortError" || requestId !== sidebarSearchRequestId || sidebarSearchPanel?.hidden) return;
+        console.error("SIDEBAR SEARCH ERROR:", error);
+        setSidebarSearchStatus("");
+        renderSidebarSearchState("Could not search chats.", true);
+    } finally {
+        if (requestId === sidebarSearchRequestId) {
+            sidebarSearchResults?.removeAttribute("aria-busy");
+        }
+    }
+}
+
+if (searchBtn) {
+    searchBtn.addEventListener("click", function () {
+        closeMessageActionMenu();
+        closeSkillsPanel();
+        setSidebarSearchOpen(sidebarSearchPanel?.hidden, true);
+    });
+}
+
+if (sidebarSearchInput) {
+    sidebarSearchInput.addEventListener("input", function () {
+        const query = sidebarSearchInput.value.trim();
+        if (sidebarSearchDebounceTimer) window.clearTimeout(sidebarSearchDebounceTimer);
+        if (!query || query.length < 2) {
+            sidebarSearchController?.abort();
+            sidebarSearchController = null;
+            searchSidebarConversations(query);
+            return;
+        }
+        sidebarSearchDebounceTimer = window.setTimeout(function () {
+            sidebarSearchDebounceTimer = null;
+            searchSidebarConversations(query);
+        }, 240);
+    });
+    sidebarSearchInput.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            setSidebarSearchOpen(false);
+            searchBtn?.focus();
+        }
+    });
+}
+
+if (sidebarSearchClear) {
+    sidebarSearchClear.addEventListener("click", function () {
+        setSidebarSearchOpen(false);
+        searchBtn?.focus();
+    });
 }
 
 function shouldCloseMobileSidebarFromSwipe(start, end) {
@@ -1213,6 +2001,13 @@ if (sidebarToggle && sidebar) {
     };
 }
 
+if (visionBtn) {
+    visionBtn.addEventListener("click", function (event) {
+        event.preventDefault();
+        showSkillsPanelNotice(visionBtn, "Veyro Vision is coming soon.");
+    });
+}
+
 
 // First load
 updateDesktopSidebar();
@@ -1324,6 +2119,7 @@ if (input) {
 
         this.style.height = this.scrollHeight + "px";
         updateGeneratePromptAvailability();
+        markMobileComposerLayoutDirty("COMPOSER_INPUT");
 
     });
 
@@ -1639,7 +2435,7 @@ function renderComposerAttachments() {
     });
 
     if (typeof syncMobileViewportHeight === "function") {
-        syncMobileViewportHeight();
+        markMobileComposerLayoutDirty("ATTACHMENT_LAYOUT");
     }
 }
 
@@ -2008,10 +2804,6 @@ if (type === "user") {
             img.src = URL.createObjectURL(stableBlob);
         }
 
-        img.addEventListener("click", function () {
-            openImageLightbox(img.src);
-        });
-
         img.addEventListener("error", function () {
             img.remove();
             if (!caption || isImageFallbackLabel) {
@@ -2064,18 +2856,51 @@ async function copyMessageText(text, button) {
         if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
             await navigator.clipboard.writeText(exactText);
         } else {
+            // Clipboard API is unavailable in a few older/insecure contexts.
+            // Keep its focus/selection work completely outside the viewport and
+            // never restore focus to the composer (which could reopen a mobile
+            // keyboard after a message-action tap).
+            const activeElement = document.activeElement;
+            const scrollX = window.scrollX;
+            const scrollY = window.scrollY;
+            const selection = window.getSelection ? window.getSelection() : null;
+            const ranges = selection
+                ? Array.from({ length: selection.rangeCount }, function (_, index) {
+                    return selection.getRangeAt(index).cloneRange();
+                })
+                : [];
             const temp = document.createElement("textarea");
             temp.value = exactText;
+            temp.setAttribute("readonly", "");
+            temp.setAttribute("aria-hidden", "true");
+            temp.tabIndex = -1;
             temp.style.position = "fixed";
             temp.style.left = "-9999px";
             temp.style.top = "0";
+            temp.style.opacity = "0";
+            temp.style.pointerEvents = "none";
             document.body.appendChild(temp);
-            temp.focus();
-            temp.select();
-            const copied = document.execCommand("copy");
-            temp.remove();
-            if (!copied) {
-                throw new Error("Copy command was rejected");
+            try {
+                temp.focus({ preventScroll: true });
+                temp.select();
+                const copied = document.execCommand("copy");
+                if (!copied) {
+                    throw new Error("Copy command was rejected");
+                }
+            } finally {
+                temp.remove();
+                if (
+                    activeElement instanceof HTMLElement
+                    && activeElement !== input
+                    && activeElement.isConnected
+                ) {
+                    activeElement.focus({ preventScroll: true });
+                }
+                if (selection) {
+                    selection.removeAllRanges();
+                    ranges.forEach(function (range) { selection.addRange(range); });
+                }
+                window.scrollTo(scrollX, scrollY);
             }
         }
         if (button) {
@@ -2302,15 +3127,6 @@ if (composer) {
 if (composerForm) {
     composerForm.addEventListener("submit", closeMessageActionMenu);
 }
-
-[micBtn].forEach(function (control) {
-    if (control) {
-        control.addEventListener("click", function () {
-            closeMessageActionMenu();
-            closeResponseModePopover();
-        });
-    }
-});
 
 [attachBtn, pluginBtn].forEach(function (control) {
     if (control) control.addEventListener("click", closeResponseModePopover);
@@ -2839,13 +3655,46 @@ function isCurrentAssistantRegenerationTarget(requestState) {
     );
 }
 
+function isPersistedDatabaseId(value) {
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0;
+}
+
+function setPersistedMessageIdentity(message, { messageId, conversationId }) {
+    if (!message) return false;
+    if (!isPersistedDatabaseId(messageId) || !isPersistedDatabaseId(conversationId)) {
+        delete message.dataset.messageId;
+        delete message.dataset.conversationId;
+        return false;
+    }
+    message.dataset.messageId = String(Number(messageId));
+    message.dataset.conversationId = String(Number(conversationId));
+    return true;
+}
+
+function resolvePersistedAssistantRegenerationTarget(message) {
+    const assistantMessageId = Number(message?.dataset?.messageId);
+    const messageConversationId = Number(message?.dataset?.conversationId);
+    const currentConversationId = Number(activeConversationId);
+    if (
+        !isPersistedDatabaseId(assistantMessageId)
+        || !isPersistedDatabaseId(messageConversationId)
+        || !isPersistedDatabaseId(currentConversationId)
+        || messageConversationId !== currentConversationId
+    ) {
+        return null;
+    }
+    return { assistantMessageId, conversationId: currentConversationId };
+}
+
 async function regenerateAssistantMessage(message) {
     closeMessageActionMenu();
-    const assistantMessageId = Number(message.dataset.messageId);
-    const conversationId = Number(message.dataset.conversationId || activeConversationId);
+    const target = resolvePersistedAssistantRegenerationTarget(message);
+    if (!target) return;
+    const { assistantMessageId, conversationId } = target;
     if (
-        !Number.isInteger(assistantMessageId)
-        || !Number.isInteger(conversationId)
+        !isPersistedDatabaseId(assistantMessageId)
+        || !isPersistedDatabaseId(conversationId)
         || regeneratingAssistantMessages.has(assistantMessageId)
     ) {
         return;
@@ -2899,9 +3748,16 @@ async function regenerateAssistantMessage(message) {
         if (
             body
             && typeof data.reply === "string"
+            && Number(data.assistant_message_id) === assistantMessageId
             && isCurrentAssistantRegenerationTarget(requestState)
         ) {
             closeMessageActionMenu();
+            // The row is replaced in place; retain canonical persisted IDs for
+            // follow-up actions after reloads and regenerations.
+            setPersistedMessageIdentity(message, {
+                messageId: data.assistant_message_id,
+                conversationId,
+            });
             renderAssistantMarkdown(body, data.reply);
             body.style.display = "";
             scrollChatToLatest();
@@ -3803,37 +4659,70 @@ function createSentImageTile(attachment, position) {
     tile.className = "sent-image-tile";
     tile.dataset.attachmentPosition = String(position);
 
-    if (attachment.file) {
+    const persistedUrl = typeof attachment.url === "string"
+        && attachment.url.startsWith("/message-attachments/")
+        ? attachment.url
+        : "";
+
+    if (persistedUrl || attachment.file) {
         const image = document.createElement("img");
         image.className = "chat-image";
         image.alt = attachmentDisplayName(attachment);
-        image.addEventListener("click", function () {
-            if (image.src) {
-                openImageLightbox(image.src);
-            }
-        });
         image.addEventListener("error", function () {
             tile.classList.add("sent-image-tile-unavailable");
             tile.replaceChildren(createUnavailableImageContent(attachment));
         }, { once: true });
-        const reader = new FileReader();
-        reader.onload = function () {
-            image.src = typeof reader.result === "string" ? reader.result : "";
-        };
-        reader.onerror = function () {
-            tile.classList.add("sent-image-tile-unavailable");
-            tile.replaceChildren(createUnavailableImageContent(attachment));
-        };
-        reader.readAsDataURL(attachment.file);
+        if (persistedUrl) {
+            image.src = persistedUrl;
+        } else {
+            const reader = new FileReader();
+            reader.onload = function () {
+                if (image.isConnected) {
+                    image.src = typeof reader.result === "string" ? reader.result : "";
+                }
+            };
+            reader.onerror = function () {
+                tile.classList.add("sent-image-tile-unavailable");
+                tile.replaceChildren(createUnavailableImageContent(attachment));
+            };
+            reader.readAsDataURL(attachment.file);
+        }
         tile.appendChild(image);
         return tile;
     }
 
-    // Only safe metadata is persisted. Preserve the same count-based gallery
-    // structure on history reload without inventing a URL for unavailable bytes.
+    // Older metadata-only records predate private image storage. Keep their
+    // gallery position without inventing a URL; newly saved records use the
+    // authenticated persisted source above.
     tile.classList.add("sent-image-tile-unavailable");
     tile.appendChild(createUnavailableImageContent(attachment));
     return tile;
+}
+
+function hydrateOptimisticUserAttachments(messageElement, attachments) {
+    if (!messageElement || !Array.isArray(attachments) || !attachments.length) {
+        return;
+    }
+    const bubble = messageElement.querySelector(".user-message-shell");
+    if (!bubble) return;
+    attachments.forEach(function (attachment, fallbackPosition) {
+        if (
+            attachment.kind !== "image"
+            || typeof attachment.url !== "string"
+            || !attachment.url.startsWith("/message-attachments/")
+        ) {
+            return;
+        }
+        const position = Number.isInteger(Number(attachment.position))
+            ? Number(attachment.position)
+            : fallbackPosition;
+        const tile = bubble.querySelector(
+            `.sent-image-tile[data-attachment-position="${position}"]`
+        );
+        if (tile) {
+            tile.replaceWith(createSentImageTile(attachment, position));
+        }
+    });
 }
 
 function appendUserAttachments(bubble, attachments) {
@@ -3991,6 +4880,23 @@ function appendInlineMarkdown(parent, text) {
         cursor = token.lastIndex;
     }
     parent.appendChild(document.createTextNode(source.slice(cursor)));
+}
+
+function appendAssistantImageMarkdown(parent, line) {
+    const match = String(line || "").trim().match(/^!\[([^\]]*)\]\(([^\s)]+)\)$/);
+    const src = match && safeExternalUrl(match[2]);
+    if (!src) return false;
+    const image = document.createElement("img");
+    image.className = "chat-image assistant-chat-image";
+    image.src = src;
+    image.alt = match[1] || "AI-generated image";
+    image.loading = "lazy";
+    image.referrerPolicy = "no-referrer";
+    const figure = document.createElement("figure");
+    figure.className = "assistant-image-figure";
+    figure.appendChild(image);
+    parent.appendChild(figure);
+    return true;
 }
 
 function createResponseCopyButton(label, textProvider) {
@@ -4166,6 +5072,12 @@ function renderAssistantMarkdown(body, rawText, deliveryIntents = []) {
             continue;
         }
 
+        if (appendAssistantImageMarkdown(activeCopyableSection ? activeCopyableSection.content : root, line)) {
+            if (activeCopyableSection) activeCopyableSection.lines.push(line);
+            index += 1;
+            continue;
+        }
+
         paragraph.push(line);
         index += 1;
     }
@@ -4237,12 +5149,7 @@ function addMessage(sender, text, type, options = {}) {
     const rawText = typeof text === "string" ? text : String(text || "");
     const message = document.createElement("div");
     message.className = "message " + type;
-    if (Number.isInteger(Number(options.messageId))) {
-        message.dataset.messageId = String(options.messageId);
-    }
-    if (Number.isInteger(Number(options.conversationId))) {
-        message.dataset.conversationId = String(options.conversationId);
-    }
+    setPersistedMessageIdentity(message, options);
 
     const bubble = document.createElement("div");
     bubble.className = type === "user" ? "bubble user-message-shell" : "bubble";
@@ -4324,7 +5231,7 @@ function addMessage(sender, text, type, options = {}) {
         copyButton.addEventListener("click", function () { copyMessageText(rawText, copyButton); });
         assistantActions.appendChild(copyButton);
         const messageId = Number(options.messageId);
-        const isPersistedAssistant = sender === "AI" && Number.isInteger(messageId);
+        const isPersistedAssistant = sender === "AI" && isPersistedDatabaseId(messageId);
         if (isPersistedAssistant) {
             const goodButton = createMessageActionButton("Good response", "solid fa-thumbs-up", options.feedback === "good");
             goodButton.dataset.feedbackRating = "good";
@@ -4367,7 +5274,7 @@ if (siteAnnouncement && dismissAnnouncement) {
     dismissAnnouncement.addEventListener("click", function () {
         siteAnnouncement.remove();
         if (typeof syncMobileViewportHeight === "function") {
-            syncMobileViewportHeight();
+            scheduleMobileViewportSync("ANNOUNCEMENT_DISMISS");
         }
     });
 }
@@ -4409,6 +5316,11 @@ function updateJumpToLatestState() {
 }
 
 function scheduleJumpToLatestStateUpdate() {
+
+    if (isMobileKeyboardLayout() && mobileViewportTransitionActive) {
+        pendingNonessentialChatScroll = true;
+        return;
+    }
 
     if (jumpToLatestUpdateFrame !== null) {
         return;
@@ -4461,6 +5373,11 @@ function scrollChatToLatest(force = false) {
     }
 
     if (!force && (!userPreferences.auto_scroll_latest || !chatWasNearLatest)) {
+        return;
+    }
+
+    if (!force && isMobileKeyboardLayout() && mobileViewportTransitionActive) {
+        pendingNonessentialChatScroll = true;
         return;
     }
 
@@ -4589,6 +5506,27 @@ function createImmutableRequestSnapshot(message, attachments, selectedResponseMo
             ? Object.freeze({ ...composerSelectedContext })
             : null,
     });
+}
+
+function resetComposerAfterAcceptedSend() {
+    if (!input) return;
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    // The input event owns autosizing and send-button state. Preserve the
+    // compact fallback for browsers that do not recalculate synchronously.
+    input.style.height = "28px";
+}
+
+function consumeDeepResearchForAcceptedSend(snapshot) {
+    if (!snapshot?.deepResearchEnabled) return;
+    // Snapshotting happens first, so this request remains a research request.
+    // Persisting is deliberately independent of Think, which stays sticky.
+    void saveUserPreference(
+        "deep_research_enabled",
+        false,
+        deepResearchToggle,
+    );
+    closeResponseModePopover();
 }
 
 function showSettingsError(message = "") {
@@ -5047,10 +5985,15 @@ async function saveSubscriptionSelection() {
 function renderUserPreferences() {
     document.querySelectorAll("[data-setting]").forEach(function (control) {
         const key = control.dataset.setting;
-        if (Object.hasOwn(userPreferences, key) && control.type === "checkbox") {
-            control.checked = Boolean(userPreferences[key]);
+        if (Object.hasOwn(userPreferences, key)) {
+            if (control.type === "checkbox") {
+                control.checked = Boolean(userPreferences[key]);
+            } else {
+                control.value = userPreferences[key];
+            }
         }
     });
+    renderResponseStyleSelect();
     applyInterfaceSizing();
     renderThinkUi();
     renderDeepResearchUi();
@@ -5085,7 +6028,7 @@ function renderThinkUi() {
 function toggleThink() {
     if (!thinkToggle || savingSettings.has("think_enabled")) return;
     saveUserPreference("think_enabled", !userPreferences.think_enabled, thinkToggle);
-    closeSkillsPanel();
+    closeResponseModePopover();
 }
 
 function renderDeepResearchUi() {
@@ -5104,7 +6047,7 @@ function toggleDeepResearch() {
         !userPreferences.deep_research_enabled,
         deepResearchToggle,
     );
-    closeSkillsPanel();
+    closeResponseModePopover();
 }
 
 async function loadUserPreferences() {
@@ -5250,15 +6193,37 @@ async function saveUserPreference(key, value, control) {
 function closeSettingsPanel() {
     if (!settingsPanel) return;
     settingsPanel.hidden = true;
+    delete settingsPanel.dataset.activeSection;
     settingsBtn?.setAttribute("aria-expanded", "false");
+    appearanceBtn?.setAttribute("aria-expanded", "false");
     scheduleBreakReminderPresentation();
+}
+
+function selectSettingsSection(section, { focusTab = false } = {}) {
+    if (!settingsPanel) return;
+    const nextSection = ["general", "appearance", "account", "privacy"].includes(section)
+        ? section
+        : "general";
+    settingsPanel.dataset.activeSection = nextSection;
+    document.querySelectorAll("[data-settings-section]").forEach(function (tab) {
+        const active = tab.dataset.settingsSection === nextSection;
+        tab.classList.toggle("is-active", active);
+        tab.setAttribute("aria-selected", String(active));
+        if (active && focusTab) tab.focus();
+    });
+    document.querySelectorAll("[data-settings-panel]").forEach(function (panel) {
+        panel.hidden = panel.dataset.settingsPanel !== nextSection;
+    });
+    appearanceBtn?.setAttribute("aria-expanded", String(nextSection === "appearance"));
+    settingsPanel.scrollTop = 0;
 }
 
 async function openSettingsPanel(initialSection = null) {
     if (!settingsPanel) return;
-    closeAppearancePanel();
+    closeAppearancePanel({ restoreFocus: false });
     settingsPanel.hidden = false;
     settingsBtn?.setAttribute("aria-expanded", "true");
+    selectSettingsSection(initialSection === "limits" ? "account" : initialSection || "general");
     await Promise.all([loadUserPreferences(), loadUserProfile()]);
     window.requestAnimationFrame(function () { settingsClose?.focus(); });
     if (initialSection === "account" && settingsAccountSection) {
@@ -5274,6 +6239,13 @@ async function openSettingsPanel(initialSection = null) {
         });
     }
 }
+
+document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && appearancePanel && !appearancePanel.hidden) {
+        event.preventDefault();
+        closeAppearancePanel();
+    }
+});
 
 function detachComposerAttachmentsForRequest() {
     const attachments = composerAttachments.slice();
@@ -5604,8 +6576,6 @@ async function sendMessage(options = {}) {
     attachments = snapshot.attachments;
 
     clearGeneratedPromptUndo({ hideHint: true });
-    input.value = "";
-    input.style.height = "28px";
     resetAttachmentInputs();
     showAttachmentError("");
     clearEditResendMode();
@@ -5636,6 +6606,11 @@ async function sendMessage(options = {}) {
             selectedContext: snapshot.selectedContext,
         });
     requestState.element = userMessageElement;
+
+    // The optimistic user row means this send has been accepted into the
+    // request path. Clear once here, after every snapshot/validation step.
+    resetComposerAfterAcceptedSend();
+    consumeDeepResearchForAcceptedSend(snapshot);
 
     // The DOM and request payload both use the immutable snapshot above. Once
     // the user message is queued with that durable copy, detach live composer
@@ -5804,18 +6779,21 @@ async function sendMessage(options = {}) {
             return;
         }
 
-        if (userMessageElement && Number.isInteger(Number(data.user_message_id))) {
-            userMessageElement.dataset.messageId = String(data.user_message_id);
-        }
-        if (Number.isInteger(Number(data.conversation_id))) {
+        if (isPersistedDatabaseId(data.conversation_id)) {
             activeConversationId = Number(data.conversation_id);
-            if (userMessageElement) {
-                userMessageElement.dataset.conversationId = String(activeConversationId);
-            }
         }
+        if (userMessageElement) {
+            setPersistedMessageIdentity(userMessageElement, {
+                messageId: data.user_message_id,
+                conversationId: activeConversationId,
+            });
+        }
+        hydrateOptimisticUserAttachments(userMessageElement, data.attachments || []);
         addMessage("AI", data.reply, "ai", {
             messageId: data.assistant_message_id,
-            conversationId: data.conversation_id || activeConversationId,
+            conversationId: isPersistedDatabaseId(data.conversation_id)
+                ? data.conversation_id
+                : activeConversationId,
             generatedFiles: data.generated_files || [],
             deliveryIntents: data.delivery_intents || ["normal"],
         });
@@ -5984,10 +6962,30 @@ function showChatActionMenu(chatItem, chatButton, includeDelete = false) {
 // LOAD CONVERSATIONS
 // ======================================================
 
+function renderRecentChatsState(message, retryable = false) {
+    if (!recentChats) return;
+    recentChats.replaceChildren();
+    const state = document.createElement("div");
+    state.className = "recent-chats-state";
+    const text = document.createElement("p");
+    text.textContent = message;
+    state.appendChild(text);
+    if (retryable) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "recent-chats-retry";
+        retry.textContent = "Try again";
+        retry.addEventListener("click", loadConversations);
+        state.appendChild(retry);
+    }
+    recentChats.appendChild(state);
+}
+
 async function loadConversations() {
     closeMessageActionMenu();
 
     if (!recentChats) return;
+    recentChats.setAttribute("aria-busy", "true");
 
     try {
 
@@ -6004,7 +7002,16 @@ async function loadConversations() {
 
         const chats = await res.json();
 
-        recentChats.innerHTML = "";
+        if (!res.ok || !Array.isArray(chats)) {
+            throw new Error("conversations_load_failed");
+        }
+
+        recentChats.replaceChildren();
+
+        if (!chats.length) {
+            renderRecentChatsState("No chats yet.");
+            return;
+        }
 
         chats.forEach(chatItem => {
 
@@ -6214,6 +7221,11 @@ async function loadConversations() {
     catch (err) {
 
         console.error(err);
+        renderRecentChatsState("Could not load recent chats.", true);
+
+    } finally {
+
+        recentChats.removeAttribute("aria-busy");
 
     }
 
@@ -6233,8 +7245,6 @@ async function loadConversation(id) {
 
     try {
 
-        activeConversationId = Number(id);
-
         const res = await fetch(
 
             "/conversation/" + id
@@ -6247,10 +7257,22 @@ async function loadConversation(id) {
 
         if (res.status === 403) {
             showForbiddenError();
-            return;
+            return false;
         }
 
         const messages = await res.json();
+
+        if (res.status === 404) {
+            showAttachmentError("This chat is no longer available.");
+            await loadConversations();
+            return false;
+        }
+
+        if (!res.ok || !Array.isArray(messages)) {
+            throw new Error("conversation_load_failed");
+        }
+
+        activeConversationId = Number(id);
 
         chat.innerHTML = "";
         chatWasNearLatest = true;
@@ -6283,12 +7305,15 @@ async function loadConversation(id) {
         });
 
         scheduleJumpToLatestStateUpdate();
+        return true;
 
     }
 
     catch (err) {
 
         console.error(err);
+        showAttachmentError("Could not load this chat. Please try again.");
+        return false;
 
     }
 
@@ -7003,13 +8028,13 @@ function highlightChat(button) {
 
 async function openConversation(id, button) {
 
-    highlightChat(button);
-
     if (isMobileSidebarLayout()) {
         closeMobileSidebar();
     }
 
-    await loadConversation(id);
+    if (await loadConversation(id)) {
+        highlightChat(button);
+    }
 
 }
 
@@ -7127,6 +8152,17 @@ function renderMediaComposerMode() {
 function resetComposerMediaMode() {
     composerMode = "chat";
     renderMediaComposerMode();
+}
+
+function resetComposerAfterAcceptedMediaSend() {
+    // The payload has already captured the prompt and the job is now durable.
+    // Keep this separate from validation failures, which deliberately retain
+    // the draft so the user can correct it.
+    resetComposerAfterAcceptedSend();
+    resetComposerMediaMode();
+    setMediaGenerationStatus("");
+    showAttachmentError("");
+    clearSelectedContext();
 }
 
 function enterMediaComposerMode(mode) {
@@ -7479,13 +8515,15 @@ async function submitComposerMediaGeneration() {
             return;
         }
         addMessage("You", payload.prompt, "user", { mediaMode: submittedMode });
-        const card = addMediaGenerationCard(data.generation, submittedMode);
+        const card = addMediaGenerationCard(
+            data.generation,
+            submittedMode,
+            data.generation.error_code === "media_provider_not_configured",
+        );
         if (data.generation.job_id && !mediaJobIsTerminal(data.generation.status)) {
             pollMediaGeneration(data.generation.job_id, card);
         }
-        input.value = "";
-        input.style.height = "28px";
-        resetComposerMediaMode();
+        resetComposerAfterAcceptedMediaSend();
         loadConversations();
     } catch (error) {
         showAttachmentError("Media generation is not available yet. Please try again.");
@@ -7537,11 +8575,28 @@ let mobileClosedViewportHeight = 0;
 let mobileViewportSyncFrame = null;
 let mobileViewportPostRenderFrame = null;
 let mobileViewportRenderVersion = 0;
+let mobileViewportGeneration = 0;
+let mobileViewportSampleSequence = 0;
+let lastAppliedMobileViewportSampleSequence = 0;
+let pendingMobileViewportSample = null;
+let mobileComposerMeasurementVersion = 0;
+let lastMeasuredMobileComposerVersion = -1;
+let lastAcceptedMobileViewportGeometry = null;
+let mobileViewportTransitionBaseline = null;
+let pendingSuspiciousMobileViewportSample = null;
+let mobileViewportStateStability = null;
+let mobileViewportTransitionActive = false;
+let pendingNonessentialChatScroll = false;
 let mobileKeyboardOpenAnchor = null;
-let lastAppliedMobileViewportGeometry = null;
+let lastAppliedMobileVisibleFrame = null;
+let lastMeasuredMobileViewportWidth = null;
+let pendingMobileVisibleFrameHeightChanged = false;
 let lastAppliedComposerHeight = null;
 let pendingTouchSendCompatibilityClick = false;
 const MOBILE_VIEWPORT_GEOMETRY_TOLERANCE = 0.5;
+const MOBILE_VIEWPORT_CLOSED_HEIGHT_TOLERANCE = 8;
+const MOBILE_VIEWPORT_STATE_STABILITY_TOLERANCE = 4;
+const MOBILE_VIEWPORT_STATE_STABLE_SAMPLE_COUNT = 2;
 const mobileViewportDebugCounters = {
     events: 0,
     renders: 0,
@@ -7556,10 +8611,21 @@ const MOBILE_KEYBOARD_STATE = Object.freeze({
 });
 let mobileKeyboardState = MOBILE_KEYBOARD_STATE.CLOSED;
 let pendingMobileKeyboardControl = null;
-const VIEWPORT_DEBUG_EVENT_LIMIT = 15;
+const VIEWPORT_DEBUG_EVENT_LIMIT = 100;
 let viewportDebugPanel = null;
 let viewportDebugEvents = [];
 let viewportDebugStartedAt = performance.now();
+const VIEWPORT_TRACE_VERSION = 1;
+const VIEWPORT_TRACE_CAPACITY = 320;
+let viewportTraceActive = false;
+let viewportTraceEvents = null;
+let viewportTraceWriteIndex = 0;
+let viewportTraceEventCount = 0;
+let viewportTraceAnchorReconciled = false;
+let viewportTraceExportInFlight = false;
+let viewportTraceBrandTapTimes = [];
+let viewportTraceSessionId = null;
+let viewportTraceSessionStartedAt = null;
 const MOBILE_KEYBOARD_DISMISS_CONTROL_SELECTOR = [
     "#responseModeButton", "#attachBtn", "#pluginBtn",
     "#attachImage", "#attachDocument", "#attachCamera",
@@ -7580,9 +8646,242 @@ function setMobileKeyboardState(nextState) {
         return false;
     }
     mobileKeyboardState = nextState;
+    if (stateChanged) {
+        mobileViewportGeneration += 1;
+        mobileViewportStateStability = null;
+    }
+    mobileViewportTransitionActive = nextState === MOBILE_KEYBOARD_STATE.OPENING
+        || nextState === MOBILE_KEYBOARD_STATE.DISMISSING;
     document.documentElement.dataset.mobileKeyboardState = nextState;
+    if (stateChanged && viewportTraceActive) {
+        recordViewportTrace("STATE_CHANGE", null, { nextState });
+    }
     if (stateChanged) recordViewportDebugEvent(nextState.toUpperCase());
     return stateChanged;
+}
+
+function viewportTraceNumber(value) {
+    return Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) / 100 : null;
+}
+
+function viewportTraceRect(selector) {
+    const element = document.querySelector(selector);
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    const viewportOffsetTop = Number(window.visualViewport?.offsetTop) || 0;
+    return {
+        top: viewportTraceNumber(rect.top),
+        bottom: viewportTraceNumber(rect.bottom),
+        height: viewportTraceNumber(rect.height),
+        // `top` is relative to the visual viewport. These layout coordinates
+        // make a VisualViewport pan distinguishable from an app-root move.
+        layoutTop: viewportTraceNumber(rect.top + viewportOffsetTop),
+        layoutBottom: viewportTraceNumber(rect.bottom + viewportOffsetTop),
+    };
+}
+
+function viewportTraceEntries() {
+    const start = (viewportTraceWriteIndex - viewportTraceEventCount + VIEWPORT_TRACE_CAPACITY)
+        % VIEWPORT_TRACE_CAPACITY;
+    return Array.from({ length: viewportTraceEventCount }, function (_, offset) {
+        return viewportTraceEvents[(start + offset) % VIEWPORT_TRACE_CAPACITY];
+    });
+}
+
+function createViewportTraceSessionId() {
+    if (window.crypto?.randomUUID) {
+        return `viewport-${window.crypto.randomUUID()}`;
+    }
+    return `viewport-${Date.now().toString(36)}-${Math.round(performance.now() * 1000).toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function discardViewportTraceSession() {
+    viewportTraceActive = false;
+    viewportTraceEvents = null;
+    viewportTraceWriteIndex = 0;
+    viewportTraceEventCount = 0;
+    viewportTraceAnchorReconciled = false;
+    viewportTraceSessionId = null;
+    viewportTraceSessionStartedAt = null;
+    viewportTraceBrandTapTimes = [];
+}
+
+function startViewportTraceSession() {
+    if (!VIEWPORT_DIAGNOSTICS_ENABLED) return false;
+    // A session never retains a serialized payload: every export is built
+    // from this new ring buffer after TRACE_STOP has been recorded.
+    discardViewportTraceSession();
+    viewportTraceEvents = new Array(VIEWPORT_TRACE_CAPACITY);
+    viewportTraceSessionId = createViewportTraceSessionId();
+    viewportTraceSessionStartedAt = new Date().toISOString();
+    viewportTraceActive = true;
+    recordViewportTrace("TRACE_START");
+    return true;
+}
+
+function stopViewportTraceSession() {
+    if (!viewportTraceActive) return false;
+    recordViewportTrace("TRACE_STOP");
+    viewportTraceActive = false;
+    viewportTraceBrandTapTimes = [];
+    return true;
+}
+
+function recordViewportTrace(source, sample = null, details = null, includeLayout = false) {
+    if (!viewportTraceActive) return;
+    const viewport = window.visualViewport;
+    const geometry = sample?.geometry || getMobileVisibleViewportGeometry(viewport);
+    const baseline = mobileViewportTransitionBaseline;
+    const acceptedGeometry = lastAcceptedMobileViewportGeometry;
+    const root = document.documentElement;
+    const entry = {
+        t: viewportTraceNumber(performance.now()),
+        source,
+        state: mobileKeyboardState,
+        generation: mobileViewportGeneration,
+        sequence: sample?.sequence ?? null,
+        sampleSource: sample?.eventName || null,
+        vv: {
+            offsetTop: viewportTraceNumber(viewport?.offsetTop),
+            height: viewportTraceNumber(viewport?.height),
+            width: viewportTraceNumber(viewport?.width),
+            pageTop: viewportTraceNumber(viewport?.pageTop),
+            scale: viewportTraceNumber(viewport?.scale),
+        },
+        window: {
+            innerHeight: viewportTraceNumber(window.innerHeight),
+            clientHeight: viewportTraceNumber(root.clientHeight),
+        },
+        inset: viewportTraceNumber(sample?.inset ?? (geometry ? getKeyboardInset(geometry) : null)),
+        decision: details?.accepted === undefined ? null : Boolean(details.accepted),
+        reason: details?.reason || null,
+        baseline: baseline ? { top: viewportTraceNumber(baseline.top), height: viewportTraceNumber(baseline.height) } : null,
+        lastAccepted: acceptedGeometry ? {
+            top: viewportTraceNumber(acceptedGeometry.top),
+            height: viewportTraceNumber(acceptedGeometry.height),
+        } : null,
+        frame: {
+            top: root.style.getPropertyValue("--veyro-vv-top") || null,
+            left: root.style.getPropertyValue("--veyro-vv-left") || null,
+            height: root.style.getPropertyValue("--veyro-vv-height") || null,
+            width: root.style.getPropertyValue("--veyro-vv-width") || null,
+            bottom: root.style.getPropertyValue("--veyro-vv-bottom") || null,
+        },
+    };
+    if (details?.nextState) entry.nextState = details.nextState;
+    if (details?.applied !== undefined) entry.appliedSample = Boolean(details.applied);
+    if (includeLayout || viewportTraceActive) {
+        entry.rects = {
+            app: viewportTraceRect(".app"),
+            topbar: viewportTraceRect(".topbar"),
+            composer: viewportTraceRect(".composer-region"),
+            chat: viewportTraceRect("#chat"),
+        };
+        entry.chat = {
+            scrollTop: viewportTraceNumber(chat?.scrollTop),
+            scrollHeight: viewportTraceNumber(chat?.scrollHeight),
+            clientHeight: viewportTraceNumber(chat?.clientHeight),
+            anchorReconciled: viewportTraceAnchorReconciled,
+        };
+    }
+    viewportTraceEvents[viewportTraceWriteIndex] = entry;
+    viewportTraceWriteIndex = (viewportTraceWriteIndex + 1) % VIEWPORT_TRACE_CAPACITY;
+    viewportTraceEventCount = Math.min(viewportTraceEventCount + 1, VIEWPORT_TRACE_CAPACITY);
+}
+
+function viewportTracePayload() {
+    const exportedAt = new Date().toISOString();
+    const events = viewportTraceEntries();
+    return JSON.stringify({
+        version: VIEWPORT_TRACE_VERSION,
+        traceSessionId: viewportTraceSessionId,
+        sessionStartedAt: viewportTraceSessionStartedAt,
+        capturedAt: exportedAt,
+        exportedAt,
+        eventCount: events.length,
+        userAgent: navigator.userAgent,
+        url: window.location.href,
+        events,
+    });
+}
+
+async function copyViewportTracePayload(payload) {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+        try {
+            await navigator.clipboard.writeText(payload);
+            return true;
+        } catch (error) {
+            // The post-capture fallback below remains user initiated.
+        }
+    }
+    const fallback = document.createElement("textarea");
+    fallback.value = payload;
+    fallback.setAttribute("readonly", "");
+    fallback.setAttribute("aria-hidden", "true");
+    fallback.style.cssText = "position:fixed;opacity:0;pointer-events:none;";
+    document.body.appendChild(fallback);
+    fallback.select();
+    let copied = false;
+    try {
+        copied = document.execCommand("copy");
+    } catch (error) {
+        copied = false;
+    }
+    fallback.remove();
+    return copied;
+}
+
+function exportViewportTrace() {
+    if (
+        !VIEWPORT_DIAGNOSTICS_ENABLED
+        ||
+        viewportTraceActive
+        || viewportTraceExportInFlight
+        || !viewportTraceEvents
+        || !viewportTraceSessionId
+        || !viewportTraceSessionStartedAt
+    ) return;
+    viewportTraceExportInFlight = true;
+    const payload = viewportTracePayload();
+    copyViewportTracePayload(payload).then(function (copied) {
+        if (copied) {
+            showSkillsPanelNotice(document.getElementById("topbarBrand"), "Viewport trace copied.");
+            discardViewportTraceSession();
+        } else {
+            window.prompt("Copy viewport trace JSON:", payload);
+        }
+    }).finally(function () {
+        viewportTraceExportInFlight = false;
+    });
+}
+
+function initialiseViewportTraceExport() {
+    if (!VIEWPORT_DIAGNOSTICS_ENABLED) return;
+    const brand = document.getElementById("topbarBrand");
+    if (!brand) return;
+    // This non-interactive diagnostic target may receive rapid taps on iOS.
+    // Limit only its gesture recognition so the trace trigger cannot invoke
+    // Safari's double-tap zoom; pinch zoom and the rest of the page remain untouched.
+    brand.style.touchAction = "manipulation";
+
+    const handleViewportTraceTap = function () {
+        const now = performance.now();
+        viewportTraceBrandTapTimes = viewportTraceBrandTapTimes.filter(function (time) {
+            return now - time <= 1600;
+        });
+        viewportTraceBrandTapTimes.push(now);
+        if (viewportTraceBrandTapTimes.length < 5) return;
+        viewportTraceBrandTapTimes = [];
+        if (viewportTraceExportInFlight) return;
+        if (viewportTraceActive) {
+            if (stopViewportTraceSession()) exportViewportTrace();
+            return;
+        }
+        startViewportTraceSession();
+        showSkillsPanelNotice(brand, "Viewport trace started.");
+    };
+
+    brand.addEventListener(window.PointerEvent ? "pointerup" : "touchend", handleViewportTraceTap);
 }
 
 function readViewportDebugRect(selector) {
@@ -7616,10 +8915,10 @@ function readViewportDebugGeometry() {
         vvScale: viewport ? Number(viewport.scale || 1).toFixed(2) : null,
         keyboardOffset: rootStyle.getPropertyValue("--keyboard-offset").trim() || "0px",
         composerHeight: rootStyle.getPropertyValue("--composer-height").trim() || "unset",
-        visibleTop: rootStyle.getPropertyValue("--veyro-visible-top").trim() || "0px",
-        visibleHeight: rootStyle.getPropertyValue("--veyro-visible-height").trim() || "fallback",
-        visibleWidth: rootStyle.getPropertyValue("--veyro-visible-width").trim() || "fallback",
-        visibleViewportShell: document.documentElement.classList.contains("veyro-visual-viewport"),
+        visibleTop: rootStyle.getPropertyValue("--veyro-vv-top").trim() || "0px",
+        visibleHeight: rootStyle.getPropertyValue("--veyro-vv-height").trim() || "fallback",
+        visibleWidth: rootStyle.getPropertyValue("--veyro-vv-width").trim() || "fallback",
+        visibleViewportShell: document.documentElement.classList.contains("veyro-visible-frame"),
         chatScrollTop: Math.round(chat?.scrollTop || 0),
         chatScrollHeight: Math.round(chat?.scrollHeight || 0),
         chatClientHeight: Math.round(chat?.clientHeight || 0),
@@ -7647,6 +8946,34 @@ function recordViewportDebugEvent(name) {
         vvHeight: geometry.vvHeight,
         composerTop: geometry.composer?.top ?? null,
         headerTop: geometry.header?.top ?? null,
+        generation: mobileViewportGeneration,
+        sampleSequence: mobileViewportSampleSequence,
+        historyOpen: Boolean(historyPanel && !historyPanel.hidden),
+        sidebarOpen: Boolean(sidebar?.classList.contains("mobile-open")),
+    });
+    if (viewportDebugEvents.length > VIEWPORT_DEBUG_EVENT_LIMIT) {
+        viewportDebugEvents = viewportDebugEvents.slice(-VIEWPORT_DEBUG_EVENT_LIMIT);
+    }
+}
+
+function recordViewportSampleDecision(sample, accepted, rejectReason = null) {
+    if (!VIEWPORT_DEBUG_ENABLED || !sample) return;
+    viewportDebugEvents.push({
+        name: sample.eventName,
+        delta: Math.round(performance.now() - viewportDebugStartedAt),
+        generation: sample.generation,
+        sampleSequence: sample.sequence,
+        keyboardState: sample.keyboardState,
+        vvHeight: Math.round(sample.geometry?.height || 0),
+        vvOffsetTop: Math.round(sample.geometry?.top || 0),
+        effectiveBottom: Math.round(sample.effectiveBottom || 0),
+        innerHeight: Math.round(sample.innerHeight || 0),
+        accepted,
+        rejectReason,
+        frameHeight: document.documentElement.style.getPropertyValue("--veyro-vv-height") || null,
+        activeElementType: document.activeElement?.tagName || "none",
+        historyOpen: Boolean(historyPanel && !historyPanel.hidden),
+        sidebarOpen: Boolean(sidebar?.classList.contains("mobile-open")),
     });
     if (viewportDebugEvents.length > VIEWPORT_DEBUG_EVENT_LIMIT) {
         viewportDebugEvents = viewportDebugEvents.slice(-VIEWPORT_DEBUG_EVENT_LIMIT);
@@ -7660,13 +8987,13 @@ function renderViewportDebugPanel() {
         return `${label}: ${rect ? `${rect.top}/${rect.bottom}/${rect.height}` : "n/a"}`;
     };
     const events = viewportDebugEvents.map(function (entry) {
-        return `${entry.delta}ms ${entry.name} y=${entry.windowScrollY} vv=${entry.vvOffsetTop}/${entry.vvPageTop}/${entry.vvHeight} comp=${entry.composerTop} head=${entry.headerTop}`;
+        return `${entry.delta}ms ${entry.name} g=${entry.generation} s=${entry.sampleSequence} y=${entry.windowScrollY} vv=${entry.vvOffsetTop}/${entry.vvPageTop}/${entry.vvHeight} comp=${entry.composerTop} head=${entry.headerTop}`;
     });
     viewportDebugPanel.textContent = [
         `state: ${mobileKeyboardState} active: ${geometry.activeElement}`,
         `window: h=${geometry.innerHeight} y=${geometry.windowScrollY} root=${geometry.rootScrollTop} body=${geometry.bodyScrollTop}`,
         `vv: h=${geometry.vvHeight} w=${geometry.vvWidth} off=${geometry.vvOffsetTop}/${geometry.vvOffsetLeft} page=${geometry.vvPageTop}/${geometry.vvPageLeft} scale=${geometry.vvScale}`,
-        `css: shell=${geometry.visibleViewportShell} top=${geometry.visibleTop} h=${geometry.visibleHeight} w=${geometry.visibleWidth} keyboard=${geometry.keyboardOffset} composer=${geometry.composerHeight} app=${geometry.appCssHeight} main=${geometry.mainCssHeight} orientation=${geometry.orientation}`,
+        `css: frame=${geometry.visibleViewportShell} top=${geometry.visibleTop} h=${geometry.visibleHeight} w=${geometry.visibleWidth} keyboard=${geometry.keyboardOffset} composer=${geometry.composerHeight} app=${geometry.appCssHeight} main=${geometry.mainCssHeight} orientation=${geometry.orientation}`,
         `chat: top=${geometry.chatScrollTop} height=${geometry.chatScrollHeight}/${geometry.chatClientHeight} anchor=${geometry.keyboardAnchorActive}/${geometry.keyboardAnchorBottomDistance}`,
         `perf: events=${mobileViewportDebugCounters.events} raf=${mobileViewportDebugCounters.renders} writes=${mobileViewportDebugCounters.geometryWrites} skips=${mobileViewportDebugCounters.geometrySkips}`,
         rectText("app", geometry.app),
@@ -7688,6 +9015,10 @@ function initialiseViewportDebugPanel() {
     renderViewportDebugPanel();
 }
 
+window.__veyroViewportDebugDump = function () {
+    return viewportDebugEvents.map(function (entry) { return { ...entry }; });
+};
+
 function resetMobileViewportHeight() {
 
     lastKeyboardInset = 0;
@@ -7701,66 +9032,103 @@ function resetMobileViewportHeight() {
 
 }
 
-function resetMobileVisibleViewportShell() {
+function resetMobileVisibleFrame() {
     const root = document.documentElement;
-    if (root.classList.contains("veyro-visual-viewport")) {
-        root.classList.remove("veyro-visual-viewport");
+    if (root.classList.contains("veyro-visible-frame")) {
+        root.classList.remove("veyro-visible-frame");
     }
     [
-        "--veyro-visible-top",
-        "--veyro-visible-left",
-        "--veyro-visible-height",
-        "--veyro-visible-width",
+        "--veyro-vv-top",
+        "--veyro-vv-left",
+        "--veyro-vv-height",
+        "--veyro-vv-width",
+        "--veyro-vv-bottom",
     ].forEach(function (property) {
         if (root.style.getPropertyValue(property)) root.style.removeProperty(property);
     });
-    lastAppliedMobileViewportGeometry = null;
+    lastAppliedMobileVisibleFrame = null;
+    lastMeasuredMobileViewportWidth = null;
+    pendingMobileVisibleFrameHeightChanged = false;
     lastAppliedComposerHeight = null;
+    lastMeasuredMobileComposerVersion = -1;
+    lastAcceptedMobileViewportGeometry = null;
+    mobileViewportTransitionBaseline = null;
+    pendingSuspiciousMobileViewportSample = null;
+    mobileViewportStateStability = null;
 }
 
 function formatMobileViewportCssPx(value) {
     return `${Math.round(value * 100) / 100}px`;
 }
 
+function getMobileVisualViewportScale(viewport) {
+    const scale = Number(viewport?.scale);
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+function getNormalizedMobileVisualViewportHeight(viewport) {
+    const height = Number(viewport?.height);
+    if (!Number.isFinite(height) || height <= 0) return 0;
+    return height * getMobileVisualViewportScale(viewport);
+}
+
+function getMobileKeyboardLayoutHeight() {
+    return Math.max(
+        window.innerHeight || 0,
+        document.documentElement.clientHeight || 0,
+        mobileClosedViewportHeight || 0,
+    );
+}
+
 function getMobileVisibleViewportGeometry(viewport) {
     if (!viewport || !Number.isFinite(viewport.height) || viewport.height <= 0) {
         return null;
     }
+    const scale = getMobileVisualViewportScale(viewport);
+    const offsetTop = Number(viewport.offsetTop);
+    const offsetLeft = Number(viewport.offsetLeft);
     return {
-        top: Math.max(0, Number(viewport.offsetTop || 0)),
-        left: Math.max(0, Number(viewport.offsetLeft || 0)),
+        // This is intentionally the raw, current VisualViewport rectangle.
+        // Keyboard state validation never gates frame geometry.
+        top: Number.isFinite(offsetTop) ? offsetTop : 0,
+        left: Number.isFinite(offsetLeft) ? offsetLeft : 0,
         height: Number(viewport.height),
         width: Number(viewport.width || window.innerWidth),
+        scale,
+        normalizedHeight: Number(viewport.height) * scale,
     };
 }
 
-function mobileViewportGeometryChanged(nextGeometry) {
-    if (!lastAppliedMobileViewportGeometry) return true;
-    return ["top", "left", "height", "width"].some(function (key) {
-        return Math.abs(nextGeometry[key] - lastAppliedMobileViewportGeometry[key]) >= MOBILE_VIEWPORT_GEOMETRY_TOLERANCE;
+function syncMobileVisibleFrame(viewport = window.visualViewport, geometry = getMobileVisibleViewportGeometry(viewport)) {
+    if (!isMobileKeyboardLayout() || !geometry) {
+        resetMobileVisibleFrame();
+        return { changed: false, heightChanged: false, widthChanged: false };
+    }
+
+    const previous = lastAppliedMobileVisibleFrame;
+    const changed = !previous || ["top", "left", "height", "width"].some(function (key) {
+        return Math.abs(geometry[key] - previous[key]) >= MOBILE_VIEWPORT_GEOMETRY_TOLERANCE;
     });
-}
-
-function syncMobileVisibleViewportShell(viewport, geometry = getMobileVisibleViewportGeometry(viewport)) {
-    if (!geometry) {
-        resetMobileVisibleViewportShell();
-        return false;
-    }
-
-    const root = document.documentElement;
-    if (!root.classList.contains("veyro-visual-viewport")) {
-        root.classList.add("veyro-visual-viewport");
-    }
-    if (!mobileViewportGeometryChanged(geometry)) {
+    const heightChanged = !previous
+        || Math.abs(geometry.height - previous.height) >= MOBILE_VIEWPORT_GEOMETRY_TOLERANCE;
+    const widthChanged = !previous
+        || Math.abs(geometry.width - previous.width) >= MOBILE_VIEWPORT_GEOMETRY_TOLERANCE;
+    if (!changed) {
         if (VIEWPORT_DEBUG_ENABLED) mobileViewportDebugCounters.geometrySkips += 1;
-        return false;
+        return { changed: false, heightChanged: false, widthChanged: false };
     }
 
+    // The application root remains in the layout viewport. Only this nested
+    // frame tracks the raw VisualViewport rectangle, immediately and without
+    // keyboard-state validation, so a pure Safari pan cannot resize chat.
+    const root = document.documentElement;
+    root.classList.add("veyro-visible-frame");
     const properties = {
-        "--veyro-visible-top": geometry.top,
-        "--veyro-visible-left": geometry.left,
-        "--veyro-visible-height": geometry.height,
-        "--veyro-visible-width": geometry.width,
+        "--veyro-vv-top": geometry.top,
+        "--veyro-vv-left": geometry.left,
+        "--veyro-vv-height": geometry.height,
+        "--veyro-vv-width": geometry.width,
+        "--veyro-vv-bottom": geometry.top + geometry.height,
     };
     Object.entries(properties).forEach(function ([property, value]) {
         const cssValue = formatMobileViewportCssPx(value);
@@ -7768,9 +9136,9 @@ function syncMobileVisibleViewportShell(viewport, geometry = getMobileVisibleVie
             root.style.setProperty(property, cssValue);
         }
     });
-    lastAppliedMobileViewportGeometry = geometry;
+    lastAppliedMobileVisibleFrame = geometry;
     if (VIEWPORT_DEBUG_ENABLED) mobileViewportDebugCounters.geometryWrites += 1;
-    return true;
+    return { changed: true, heightChanged, widthChanged };
 }
 
 function captureMobileKeyboardOpenAnchor() {
@@ -7802,6 +9170,7 @@ function reconcileMobileKeyboardOpenAnchor() {
         return false;
     }
     chat.scrollTop = targetScrollTop;
+    if (viewportTraceActive) viewportTraceAnchorReconciled = true;
     chatWasNearLatest = true;
     return true;
 }
@@ -7810,6 +9179,8 @@ function beginMobileKeyboardDismissal({ blurComposer = true } = {}) {
     if (!isMobileKeyboardLayout()) return;
     mobileKeyboardOpenAnchor = null;
     setMobileKeyboardState(MOBILE_KEYBOARD_STATE.DISMISSING);
+    mobileViewportTransitionBaseline = getMobileVisibleViewportGeometry(window.visualViewport);
+    pendingSuspiciousMobileViewportSample = null;
     cancelScheduledMobileViewportSync();
     cancelMobileViewportPostRender();
     resetMobileViewportHeight();
@@ -7819,9 +9190,12 @@ function beginMobileKeyboardDismissal({ blurComposer = true } = {}) {
 }
 
 function cancelScheduledMobileViewportSync() {
-    if (mobileViewportSyncFrame === null) return;
-    window.cancelAnimationFrame(mobileViewportSyncFrame);
-    mobileViewportSyncFrame = null;
+    if (mobileViewportSyncFrame !== null) {
+        window.cancelAnimationFrame(mobileViewportSyncFrame);
+        mobileViewportSyncFrame = null;
+    }
+    pendingMobileViewportSample = null;
+    pendingMobileVisibleFrameHeightChanged = false;
 }
 
 function cancelMobileViewportPostRender() {
@@ -7844,19 +9218,65 @@ function scheduleMobileViewportPostRender() {
             scheduleMobileViewportPostRender();
             return;
         }
+        if (mobileViewportTransitionActive) return;
+        if (pendingNonessentialChatScroll) {
+            pendingNonessentialChatScroll = false;
+            scrollChatToLatest();
+        }
         scheduleJumpToLatestStateUpdate();
     });
 }
 
 function scheduleMobileViewportSync(eventName = "SYNC") {
     if (VIEWPORT_DEBUG_ENABLED) mobileViewportDebugCounters.events += 1;
+    pendingMobileViewportSample = captureMobileViewportSample(eventName);
+    const frameUpdate = syncMobileVisibleFrame(
+        window.visualViewport,
+        pendingMobileViewportSample.geometry,
+    );
+    if (frameUpdate.heightChanged) pendingMobileVisibleFrameHeightChanged = true;
+    if (viewportTraceActive) recordViewportTrace(eventName, pendingMobileViewportSample);
     recordViewportDebugEvent(eventName);
     if (mobileViewportSyncFrame !== null) return;
     mobileViewportSyncFrame = window.requestAnimationFrame(function () {
         mobileViewportSyncFrame = null;
+        const sample = pendingMobileViewportSample;
+        pendingMobileViewportSample = null;
+        sample.visibleFrameHeightChanged = pendingMobileVisibleFrameHeightChanged;
+        pendingMobileVisibleFrameHeightChanged = false;
+        const decision = mobileViewportSampleDecision(sample);
+        if (viewportTraceActive) {
+            recordViewportTrace("RAF_DECISION", sample, decision);
+        }
+        recordViewportSampleDecision(sample, decision.accepted, decision.reason);
+        if (!decision.accepted) {
+            // The raw frame was already applied. Carry a real height change
+            // forward to the confirmed state sample so anchoring still runs;
+            // a following pure pan must never manufacture this flag.
+            if (sample.visibleFrameHeightChanged) {
+                pendingMobileVisibleFrameHeightChanged = true;
+            }
+            recordViewportDebugEvent("STALE_VIEWPORT_SAMPLE");
+            if (decision.reason === "opposite_direction_unconfirmed") {
+                scheduleMobileViewportSync("STABILITY_CONFIRMATION");
+            }
+            return;
+        }
         mobileViewportRenderVersion += 1;
         if (VIEWPORT_DEBUG_ENABLED) mobileViewportDebugCounters.renders += 1;
-        syncMobileViewportHeight();
+        if (viewportTraceActive) {
+            viewportTraceAnchorReconciled = false;
+            recordViewportTrace("RAF_APPLY_PRE", sample, decision, true);
+        }
+        const applied = syncMobileViewportHeight(sample);
+        if (viewportTraceActive) {
+            recordViewportTrace("RAF_APPLY_POST", sample, { ...decision, applied }, true);
+        }
+        if (applied && sample.sequence > lastAppliedMobileViewportSampleSequence) {
+            lastAppliedMobileViewportSampleSequence = sample.sequence;
+            lastAcceptedMobileViewportGeometry = sample.geometry;
+            pendingSuspiciousMobileViewportSample = null;
+        }
         renderViewportDebugPanel();
     });
 }
@@ -8015,6 +9435,11 @@ function setMobileComposerHeight(composerHeight) {
     return true;
 }
 
+function markMobileComposerLayoutDirty(eventName) {
+    mobileComposerMeasurementVersion += 1;
+    scheduleMobileViewportSync(eventName);
+}
+
 function isChatNearLatest() {
 
     if (!chat) {
@@ -8025,26 +9450,13 @@ function isChatNearLatest() {
 
 }
 
-function getKeyboardInset(viewport) {
-
-    // The shell itself follows VisualViewport, so this value only identifies
-    // keyboard state/safe-area treatment. The last closed visual height keeps
-    // Android's resize behavior and Safari's focus-pan behavior distinguishable
-    // without reading or moving the chat scroll position.
-    const layoutHeight = Math.max(
-        window.innerHeight || 0,
-        document.documentElement.clientHeight || 0,
-        mobileClosedViewportHeight || 0,
-    );
-    const reducedVisualHeight = Math.max(0, layoutHeight - viewport.height);
-    const uncoveredLayoutHeight = Math.max(
-        0,
-        layoutHeight - viewport.height - viewport.offsetTop
-    );
-
-    let inset = Math.max(reducedVisualHeight, uncoveredLayoutHeight);
-
-    inset = Math.round(inset);
+function getKeyboardInset(viewport, layoutHeightOverride = null) {
+    // Safari may pan the VisualViewport by the same distance that the
+    // keyboard shrinks it. OffsetTop therefore belongs only to visible-frame
+    // compensation; keyboard occlusion is the normalized height reduction.
+    const layoutHeight = layoutHeightOverride ?? getMobileKeyboardLayoutHeight();
+    const normalizedVisualHeight = getNormalizedMobileVisualViewportHeight(viewport);
+    const inset = Math.round(Math.max(0, layoutHeight - normalizedVisualHeight));
 
     if (inset < 40) {
         return 0;
@@ -8054,85 +9466,244 @@ function getKeyboardInset(viewport) {
 
 }
 
-function syncMobileViewportHeight() {
+function mobileViewportSampleMatchesClosedHeight(sample) {
+    return Boolean(
+        sample
+        && sample.layoutHeight > 0
+        && Math.abs(sample.normalizedHeight - sample.layoutHeight) <= MOBILE_VIEWPORT_CLOSED_HEIGHT_TOLERANCE
+    );
+}
+
+function mobileViewportSampleHasStableSize(sample) {
+    if (!sample?.geometry) return false;
+    const previous = mobileViewportStateStability;
+    const compatible = Boolean(
+        previous
+        && previous.generation === sample.generation
+        && previous.keyboardState === sample.keyboardState
+        && Math.abs(previous.normalizedHeight - sample.normalizedHeight) < MOBILE_VIEWPORT_STATE_STABILITY_TOLERANCE
+        && Math.abs(previous.width - sample.geometry.width) < MOBILE_VIEWPORT_STATE_STABILITY_TOLERANCE
+        && Math.abs(previous.scale - sample.geometry.scale) < 0.02
+    );
+    mobileViewportStateStability = {
+        generation: sample.generation,
+        keyboardState: sample.keyboardState,
+        normalizedHeight: sample.normalizedHeight,
+        width: sample.geometry.width,
+        scale: sample.geometry.scale,
+        count: compatible ? previous.count + 1 : 1,
+    };
+    return mobileViewportStateStability.count >= MOBILE_VIEWPORT_STATE_STABLE_SAMPLE_COUNT;
+}
+
+function updateMobileClosedViewportHeight(sample, stable) {
+    if (
+        !stable
+        || document.activeElement === input
+        || mobileKeyboardState !== MOBILE_KEYBOARD_STATE.CLOSED
+        || !mobileViewportSampleMatchesClosedHeight(sample)
+    ) {
+        return false;
+    }
+    const nextHeight = Math.round(sample.normalizedHeight);
+    if (mobileClosedViewportHeight === nextHeight) return false;
+    mobileClosedViewportHeight = nextHeight;
+    return true;
+}
+
+function captureMobileViewportSample(eventName) {
+    const viewport = window.visualViewport;
+    const geometry = getMobileVisibleViewportGeometry(viewport);
+    const layoutHeight = getMobileKeyboardLayoutHeight();
+    return {
+        eventName,
+        generation: mobileViewportGeneration,
+        sequence: ++mobileViewportSampleSequence,
+        keyboardState: mobileKeyboardState,
+        geometry,
+        innerHeight: window.innerHeight,
+        effectiveBottom: geometry ? geometry.top + geometry.height : 0,
+        normalizedHeight: geometry?.normalizedHeight || 0,
+        layoutHeight,
+        inset: geometry ? getKeyboardInset(geometry, layoutHeight) : 0,
+    };
+}
+
+function mobileViewportSampleDecision(sample) {
+    if (!mobileViewportSampleStillCurrent(sample)) {
+        return { accepted: false, reason: "stale_epoch_or_sequence" };
+    }
+    if (!sample.geometry) {
+        return { accepted: false, reason: "missing_geometry" };
+    }
+    const baseline = lastAcceptedMobileViewportGeometry || mobileViewportTransitionBaseline;
+    if (!baseline) return { accepted: true };
+    const previousNormalizedHeight = baseline.normalizedHeight || (baseline.height * (baseline.scale || 1));
+    const delta = sample.normalizedHeight - previousNormalizedHeight;
+    const oppositeDirection = (
+        (sample.keyboardState === MOBILE_KEYBOARD_STATE.OPENING && delta > 8)
+        || (sample.keyboardState === MOBILE_KEYBOARD_STATE.DISMISSING && delta < -8)
+    );
+    if (!oppositeDirection) return { accepted: true };
+
+    // A full-height sample can arrive midway through Safari's current
+    // transition. It needs one matching fresh frame before it may move the
+    // keyboard state in the opposite direction.
+    const pending = pendingSuspiciousMobileViewportSample;
+    pendingSuspiciousMobileViewportSample = sample;
+    const confirmed = Boolean(
+        pending
+        && pending.generation === sample.generation
+        && pending.keyboardState === sample.keyboardState
+        && Math.abs(pending.normalizedHeight - sample.normalizedHeight) < MOBILE_VIEWPORT_STATE_STABILITY_TOLERANCE
+        && Math.abs(pending.geometry.width - sample.geometry.width) < MOBILE_VIEWPORT_STATE_STABILITY_TOLERANCE
+        && Math.abs(pending.geometry.scale - sample.geometry.scale) < 0.02
+    );
+    return confirmed
+        ? { accepted: true }
+        : { accepted: false, reason: "opposite_direction_unconfirmed" };
+}
+
+function scheduleMobileViewportStateStability() {
+    if (mobileViewportSyncFrame === null) {
+        scheduleMobileViewportSync("STATE_STABILITY_CONFIRMATION");
+    }
+}
+
+function syncMobileKeyboardStateFromViewport(sample, inset, stableSize) {
+    const matchesClosedHeight = mobileViewportSampleMatchesClosedHeight(sample);
+
+    if (mobileKeyboardState === MOBILE_KEYBOARD_STATE.OPENING) {
+        if (inset < 80) return false;
+        if (!stableSize) {
+            scheduleMobileViewportStateStability();
+            return false;
+        }
+        return setMobileKeyboardState(MOBILE_KEYBOARD_STATE.OPEN);
+    }
+
+    if (mobileKeyboardState === MOBILE_KEYBOARD_STATE.DISMISSING) {
+        // A panned-open Safari viewport can have top + height equal to the
+        // closed layout height. Only a stable normalized closed height ends
+        // dismissal, never a zero-looking effective bottom.
+        if (!matchesClosedHeight) return false;
+        if (!stableSize) {
+            scheduleMobileViewportStateStability();
+            return false;
+        }
+        const stateChanged = setMobileKeyboardState(MOBILE_KEYBOARD_STATE.CLOSED);
+        updateMobileClosedViewportHeight(sample, true);
+        return stateChanged;
+    }
+
+    if (mobileKeyboardState === MOBILE_KEYBOARD_STATE.CLOSED) {
+        if (!matchesClosedHeight) return false;
+        if (!stableSize) {
+            scheduleMobileViewportStateStability();
+            return false;
+        }
+        return updateMobileClosedViewportHeight(sample, true);
+    }
+
+    // A blur normally enters DISMISSING first. Keep an open state from
+    // collapsing on a transient small inset while its input is still active.
+    if (mobileKeyboardState === MOBILE_KEYBOARD_STATE.OPEN && inset < 80 && document.activeElement !== input) {
+        setMobileKeyboardState(MOBILE_KEYBOARD_STATE.DISMISSING);
+        scheduleMobileViewportStateStability();
+        return true;
+    }
+    return false;
+}
+
+function beginMobileKeyboardOpening() {
+    if (!isMobileKeyboardLayout()) return;
+    setMobileKeyboardState(MOBILE_KEYBOARD_STATE.OPENING);
+    mobileViewportTransitionBaseline = getMobileVisibleViewportGeometry(window.visualViewport);
+    pendingSuspiciousMobileViewportSample = null;
+    cancelScheduledMobileViewportSync();
+}
+
+function mobileViewportSampleStillCurrent(sample) {
+    return Boolean(
+        sample
+        && sample.generation === mobileViewportGeneration
+        && sample.keyboardState === mobileKeyboardState
+        && sample.sequence > lastAppliedMobileViewportSampleSequence
+    );
+}
+
+function syncMobileViewportHeight(sample = null) {
 
     if (window.innerWidth > 768) {
 
         resetMobileViewportHeight();
         mobileClosedViewportHeight = 0;
-        resetMobileVisibleViewportShell();
-        return;
+        resetMobileVisibleFrame();
+        return false;
 
     }
 
     const viewport = window.visualViewport;
 
     if (!viewport) {
-        resetMobileVisibleViewportShell();
-        return;
+        resetMobileVisibleFrame();
+        return false;
     }
 
-    // Read every browser/layout value before writing any shell styles. Width
+    // Read every browser/layout value before state work. Width
     // is the only viewport dimension that can change the composer footprint.
-    const geometry = getMobileVisibleViewportGeometry(viewport);
-    const shouldMeasureComposer = !lastAppliedMobileViewportGeometry
+    const geometry = sample?.geometry || getMobileVisibleViewportGeometry(viewport);
+    const currentSample = sample || {
+        generation: mobileViewportGeneration,
+        keyboardState: mobileKeyboardState,
+        geometry,
+        normalizedHeight: geometry?.normalizedHeight || 0,
+        layoutHeight: getMobileKeyboardLayoutHeight(),
+        inset: geometry ? getKeyboardInset(geometry) : 0,
+    };
+    const shouldMeasureComposer = lastMeasuredMobileViewportWidth === null
         || !geometry
-        || Math.abs(geometry.width - lastAppliedMobileViewportGeometry.width) >= MOBILE_VIEWPORT_GEOMETRY_TOLERANCE;
+        || Math.abs(geometry.width - lastMeasuredMobileViewportWidth) >= MOBILE_VIEWPORT_GEOMETRY_TOLERANCE
+        || mobileComposerMeasurementVersion !== lastMeasuredMobileComposerVersion;
     const composerHeight = shouldMeasureComposer ? measureComposerHeight() : null;
-    const wasOpening = mobileKeyboardState === MOBILE_KEYBOARD_STATE.OPENING;
-    const inset = getKeyboardInset(viewport);
-    if (inset === 0 && document.activeElement !== input) {
-        mobileClosedViewportHeight = Math.round(viewport.height);
+    if (shouldMeasureComposer) {
+        lastMeasuredMobileComposerVersion = mobileComposerMeasurementVersion;
+        lastMeasuredMobileViewportWidth = geometry?.width ?? null;
     }
-    const shellGeometryChanged = syncMobileVisibleViewportShell(viewport, geometry);
+    const inset = currentSample.inset;
+
+    if (
+        mobileKeyboardState === MOBILE_KEYBOARD_STATE.OPENING
+        && document.activeElement === input
+        && inset < 80
+    ) {
+        // A rapid blur → focus reversal can deliver the prior close geometry
+        // in the new generation. Keep the current frame until Safari reports
+        // a real keyboard inset for this opening transition. The visible
+        // frame was already updated from the raw VisualViewport rectangle.
+        recordViewportDebugEvent("STALE_OPENING_CLOSE_SAMPLE");
+        return false;
+    }
+
+    const stableSize = mobileViewportSampleHasStableSize(currentSample);
+    const keyboardStateChanged = syncMobileKeyboardStateFromViewport(currentSample, inset, stableSize);
+    // A listener has already applied raw frame geometry before this RAF. The
+    // state machine remains secondary and cannot reject that visual update.
+    const visibleFrameHeightChanged = Boolean(currentSample.visibleFrameHeightChanged);
     const composerHeightChanged = setMobileComposerHeight(composerHeight);
     // This is essential layout anchoring, unlike the deferred jump-button UI.
-    // It must run even for a small inset sample that the state machine treats
-    // as jitter, because the visible chat height may still have changed.
-   const anchorReconciled = (shellGeometryChanged || composerHeightChanged)
-    && reconcileMobileKeyboardOpenAnchor();
-
-    let keyboardStateChanged = false;
-    if (mobileKeyboardState === MOBILE_KEYBOARD_STATE.DISMISSING) {
-        if (inset >= 80) {
-            // Ignore Safari's old keyboard-open geometry until it reports the
-            // actual closed viewport. Otherwise a late resize/scroll can put
-            // the composer back at its stale keyboard-open position.
-            if (shellGeometryChanged || composerHeightChanged || anchorReconciled) scheduleMobileViewportPostRender();
-            return;
-        }
-        keyboardStateChanged = setMobileKeyboardState(MOBILE_KEYBOARD_STATE.CLOSED);
-    }
-
-    const crossedZero = (inset === 0) !== (lastKeyboardInset === 0);
-    const jitter = Math.abs(inset - lastKeyboardInset) < 8;
-
-    if (jitter && !crossedZero) {
-        if (shellGeometryChanged || composerHeightChanged || anchorReconciled) scheduleMobileViewportPostRender();
-        return;
-    }
-
+    // It runs only when frame HEIGHT or composer layout changed; a pure Safari
+    // pan moves only the visible frame and must not move chat scroll.
+    const anchorReconciled = (visibleFrameHeightChanged || composerHeightChanged)
+        && reconcileMobileKeyboardOpenAnchor();
     lastKeyboardInset = inset;
 
-    // The visual-viewport shell is the modern geometry source of truth. It
-    // already ends at the keyboard, so translating the composer by this
-    // inset would apply the keyboard movement twice.
-    if (document.documentElement.style.getPropertyValue("--keyboard-offset") !== "0px") {
-        document.documentElement.style.setProperty("--keyboard-offset", "0px");
-    }
-
-    const keyboardOpen = inset >= 80;
-    if (document.documentElement.classList.contains("keyboard-open") !== keyboardOpen) {
-        document.documentElement.classList.toggle("keyboard-open", keyboardOpen);
-    }
-    if (inset >= 80) {
-        keyboardStateChanged = setMobileKeyboardState(MOBILE_KEYBOARD_STATE.OPEN) || keyboardStateChanged;
-    } else if (!wasOpening) {
-        keyboardStateChanged = setMobileKeyboardState(MOBILE_KEYBOARD_STATE.CLOSED) || keyboardStateChanged;
-    }
-    if (shellGeometryChanged || composerHeightChanged || keyboardStateChanged || anchorReconciled) {
+    // The frame height is the only keyboard geometry. Do not pair it with a
+    // composer translation, bottom inset, or keyboard-open padding change.
+    if (visibleFrameHeightChanged || composerHeightChanged || keyboardStateChanged || anchorReconciled) {
         scheduleMobileViewportPostRender();
     }
+    return true;
 
 }
 
@@ -8140,15 +9711,19 @@ if (window.visualViewport) {
 
     window.visualViewport.addEventListener(
         "resize",
-        function () { scheduleMobileViewportSync("VV_RESIZE"); }
+        function () {
+            scheduleMobileViewportSync("VV_RESIZE");
+        }
     );
 
     window.visualViewport.addEventListener(
         "scroll",
-        function () { scheduleMobileViewportSync("VV_SCROLL"); }
+        function () {
+            scheduleMobileViewportSync("VV_SCROLL");
+        }
     );
 
-    syncMobileViewportHeight();
+    scheduleMobileViewportSync("INITIAL_VIEWPORT");
 
 }
 
@@ -8170,10 +9745,11 @@ if (input) {
         pendingMobileKeyboardControl = null;
         // Capture before VisualViewport shrink changes chat.clientHeight.
         captureMobileKeyboardOpenAnchor();
-        setMobileKeyboardState(MOBILE_KEYBOARD_STATE.OPENING);
+        beginMobileKeyboardOpening();
         scheduleMobileViewportSync("FOCUS");
     });
     input.addEventListener("blur", function () {
+        if (viewportTraceActive) recordViewportTrace("BLUR");
         recordViewportDebugEvent("BLUR");
         if (
             mobileKeyboardState !== MOBILE_KEYBOARD_STATE.DISMISSING
@@ -8188,6 +9764,7 @@ if (input) {
 }
 
 initialiseViewportDebugPanel();
+initialiseViewportTraceExport();
 
 // ======================================================
 // SKILLS + COMPLETE CHAT HISTORY
@@ -8222,6 +9799,25 @@ function renderHistorySelectionState() {
 function closeHistoryRowMenu() {
     activeHistoryRowMenuClose?.();
     activeHistoryRowMenuClose = null;
+}
+
+function acquirePageScrollLock(owner) {
+    pageScrollLockOwners.add(owner);
+    document.documentElement.classList.add("veyro-page-scroll-locked");
+}
+
+function releasePageScrollLock(owner) {
+    pageScrollLockOwners.delete(owner);
+    if (!pageScrollLockOwners.size) {
+        document.documentElement.classList.remove("veyro-page-scroll-locked");
+    }
+}
+
+function shouldRestorePreviousFocus(control) {
+    return Boolean(
+        control?.isConnected
+        && !(isMobileKeyboardLayout() && control === input)
+    );
 }
 
 function restoreHistoryActionFocus(control) {
@@ -8358,16 +9954,25 @@ async function loadHistoryPage(reset = false) {
 function openHistoryPanel() {
     if (!historyPanel) return;
     closeMessageActionMenu();
+    setSidebarSearchOpen(false);
     closeAppearancePanel();
     closeSettingsPanel();
     closeMobileSidebar();
-    historyPreviousFocus = document.activeElement;
+    const composerWasFocused = isMobileKeyboardLayout() && document.activeElement === input;
+    if (composerWasFocused) {
+        // History is a non-composer workspace. Start one explicit dismissal
+        // before it claims focus, and never restore the type bar on close.
+        beginMobileKeyboardDismissal();
+    }
+    historyPreviousFocus = composerWasFocused ? historyNav : document.activeElement;
     historyPanel.hidden = false;
+    acquirePageScrollLock("history");
     skillsNav?.classList.remove("active");
     historyNav?.classList.add("active");
     historyNav?.setAttribute("aria-expanded", "true");
     exitHistorySelectionMode();
     loadHistoryPage(true);
+    scheduleMobileViewportSync("HISTORY_OPEN");
     requestAnimationFrame(function () { historyClose?.focus(); });
 }
 
@@ -8379,8 +9984,12 @@ function closeHistoryPanel() {
     skillsNav?.classList.add("active");
     historyNav?.setAttribute("aria-expanded", "false");
     exitHistorySelectionMode();
-    if (historyPreviousFocus?.isConnected) historyPreviousFocus.focus();
+    releasePageScrollLock("history");
+    if (shouldRestorePreviousFocus(historyPreviousFocus)) {
+        historyPreviousFocus.focus({ preventScroll: true });
+    }
     historyPreviousFocus = null;
+    scheduleMobileViewportSync("HISTORY_CLOSE");
     scheduleBreakReminderPresentation();
 }
 
@@ -8446,14 +10055,48 @@ function scheduleSkillsPanelPosition() {
     });
 }
 
-function openSkillsPanel(trigger) {
+function setSkillsPanelMessage(message) {
+    if (skillsPanelMessage) {
+        skillsPanelMessage.textContent = message || "No additional skills are available yet.";
+    }
+}
+
+function clearSkillsPanelNoticeTimer() {
+    if (skillsPanelNoticeTimer !== null) {
+        window.clearTimeout(skillsPanelNoticeTimer);
+        skillsPanelNoticeTimer = null;
+    }
+}
+
+function scheduleSkillsPanelNoticeDismiss() {
+    clearSkillsPanelNoticeTimer();
+    skillsPanelNoticeTimer = window.setTimeout(function () {
+        skillsPanelNoticeTimer = null;
+        closeSkillsPanel({ restoreFocus: false });
+    }, 4000);
+}
+
+function showSkillsPanelNotice(trigger, message) {
+    openSkillsPanel(trigger, { message, autoDismiss: true });
+}
+
+function openSkillsPanel(trigger, { message = null, autoDismiss = false } = {}) {
     if (!skillsPanel || !trigger) return;
     if (!skillsPanel.hidden && skillsPanelTrigger === trigger) {
+        if (autoDismiss) {
+            setSkillsPanelMessage(message);
+            scheduleSkillsPanelNoticeDismiss();
+            scheduleSkillsPanelPosition();
+            return;
+        }
         closeSkillsPanel({ restoreFocus: false });
         return;
     }
+    clearSkillsPanelNoticeTimer();
+    setSkillsPanelMessage(message);
     closeAppearancePanel();
     closeSettingsPanel();
+    setSidebarSearchOpen(false);
     const triggerRect = trigger.getBoundingClientRect();
     skillsPanelAnchorRect = {
         left: triggerRect.left, right: triggerRect.right,
@@ -8464,18 +10107,21 @@ function openSkillsPanel(trigger) {
     skillsPanelTrigger = trigger;
     skillsPanel.hidden = false;
     historyNav?.classList.remove("active");
-    skillsNav?.classList.add("active");
+    if (trigger === skillsNav || trigger === pluginBtn) skillsNav?.classList.add("active");
+    else skillsNav?.classList.remove("active");
     [skillsNav, pluginBtn].forEach(function (control) {
         control?.setAttribute("aria-expanded", String(control === trigger));
     });
     requestAnimationFrame(function () {
         positionSkillsPanel();
-        thinkToggle?.focus();
+        skillsPanel.focus();
     });
+    if (autoDismiss) scheduleSkillsPanelNoticeDismiss();
 }
 
 function closeSkillsPanel({ restoreFocus = false } = {}) {
     if (!skillsPanel || skillsPanel.hidden) return;
+    clearSkillsPanelNoticeTimer();
     skillsPanel.hidden = true;
     skillsPanel.style.removeProperty("top");
     skillsPanel.style.removeProperty("left");
@@ -8486,7 +10132,10 @@ function closeSkillsPanel({ restoreFocus = false } = {}) {
     skillsPanelTrigger = null;
     skillsPanelAnchorRect = null;
     skillsPanelPreviousFocus = null;
-    if (restoreFocus && previousFocus?.isConnected) previousFocus.focus();
+    setSkillsPanelMessage(null);
+    if (restoreFocus && shouldRestorePreviousFocus(previousFocus)) {
+        previousFocus.focus({ preventScroll: true });
+    }
     scheduleBreakReminderPresentation();
 }
 
@@ -8523,8 +10172,10 @@ function showHistoryRowMenu(item, anchor) {
     menu.append(rename, remove);
     document.body.appendChild(menu);
     const rect = anchor.getBoundingClientRect();
-    menu.style.top = `${Math.min(window.innerHeight - menu.offsetHeight - 8, rect.bottom)}px`;
-    menu.style.left = `${Math.max(8, Math.min(rect.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8))}px`;
+    const viewport = getActionMenuViewport();
+    const inset = 8;
+    menu.style.top = `${Math.max(viewport.top + inset, Math.min(viewport.bottom - menu.offsetHeight - inset, rect.bottom))}px`;
+    menu.style.left = `${Math.max(viewport.left + inset, Math.min(rect.right - menu.offsetWidth, viewport.right - menu.offsetWidth - inset))}px`;
     const close = function (restoreFocus = true) {
         document.removeEventListener("pointerdown", onPointerDown, true);
         document.removeEventListener("keydown", onKeydown, true);

@@ -18,9 +18,12 @@
         .footer { border-top: 1px solid #333; margin-top: 45px; padding-top: 24px; color: #888; }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='scrollbars.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='legal.css') }}">
+    <script src="{{ url_for('static', filename='legal.js', v='legal-back-v3') }}" defer></script>
 </head>
-<body class="legal-body">
+<body class="legal-body" data-legal-source="{{ legal_source }}">
 <div class="legal-page">
+    <a class="legal-back" data-legal-back href="{{ legal_back_href }}">{{ legal_back_label }}</a>
     <div class="brand">Veyro</div>
     <h1>Acceptable Use Policy</h1>
     <div class="updated">Last updated: August 2026</div>
@@ -47,7 +50,7 @@
     <div class="footer">
         <a href="/privacy">Privacy Policy</a> &nbsp;•&nbsp;
         <a href="/terms">Terms</a> &nbsp;•&nbsp;
-        <a href="/login">Back to Veyro</a>
+        <a data-legal-back-secondary href="{{ legal_back_href }}">{{ legal_back_label }}</a>
     </div>
 </div>
 </body>

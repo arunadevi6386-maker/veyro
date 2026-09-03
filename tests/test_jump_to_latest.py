@@ -182,6 +182,16 @@ class JumpToLatestContractTests(unittest.TestCase):
         self.assertNotIn('margin-left: auto;', jump_css)
         self.assertNotIn('justify-content: space-between;', mobile_css)
 
+    def test_later_prompt_polish_does_not_override_the_above_composer_anchor(self):
+        jump_section = self.css[self.css.index('JUMP TO LATEST'):]
+        mobile_css = jump_section.split('@media (max-width: 768px) {', 1)[1]
+        action_row = mobile_css.split('.mobile-chat-actions {', 1)[1].split('}', 1)[0]
+        prompt_polish = self.css[self.css.index('ASK VEYRO + GENERATE PROMPT ALIGNMENT'):]
+
+        self.assertIn('bottom: calc(100% + 10px);', action_row)
+        self.assertNotIn('top: 8px !important;', prompt_polish)
+        self.assertNotIn('top: 2px !important;', prompt_polish)
+
     def test_mobile_ask_pill_keeps_its_label_readable_without_affecting_jump_center(self):
         mobile_start = self.css.index('@media (max-width: 768px) {', self.css.index('JUMP TO LATEST'))
         mobile_css = self.css[mobile_start:self.css.index('html[data-theme] #chat', mobile_start)]

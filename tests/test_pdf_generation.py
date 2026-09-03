@@ -16,6 +16,7 @@ from database import create_conversation, create_user, delete_user, save_message
 from services.pdf_generation import (
     MAX_PDF_SOURCE_CHARS,
     PDFGenerationError,
+    _document_title,
     create_pdf,
     detect_pdf_intent,
 )
@@ -189,3 +190,23 @@ class PDFGenerationTests(unittest.TestCase):
             create_pdf(self.storage_root, self.user_a, "x" * (MAX_PDF_SOURCE_CHARS + 1))
         self.assertEqual(raised.exception.code, "pdf_content_too_large")
         self.assertFalse(list(self.storage_root.rglob("*.pdf")))
+
+    def test_semantic_heading_beats_conversational_preamble_and_is_not_repeated(self):
+        source = (
+            "Haan, bilkul. Main is organizational structure ko clean format mein bana deta hoon.\n\n"
+            "# Organizational Structure Document\n\n"
+            "## Leadership\n\nChief Executive Officer"
+        )
+        self.assertEqual(_document_title(source), "Organizational Structure Document")
+
+        generated = create_pdf(self.storage_root, self.user_a, source)
+        self.assertEqual(generated["display_name"], "Organizational Structure Document.pdf")
+        stored = next(self.storage_root.rglob("*.pdf"))
+        reader = PdfReader(str(stored))
+        try:
+            extracted = "\n".join(page.extract_text() or "" for page in reader.pages)
+            self.assertEqual(reader.metadata.title, "Organizational Structure Document")
+        finally:
+            reader.close()
+        self.assertEqual(extracted.count("Organizational Structure Document"), 1)
+        self.assertNotIn("Haan, bilkul", extracted.split("\n", 1)[0])

@@ -318,6 +318,38 @@ textarea{
     border-radius:20px;
 }
 
+.recent-chats-state {
+    display: grid;
+    gap: 9px;
+    padding: 14px 10px;
+    color: var(--surface-muted, #9f9f9f);
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: center;
+}
+
+.recent-chats-state p {
+    margin: 0;
+}
+
+.recent-chats-retry {
+    justify-self: center;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--surface-divider, rgba(255, 255, 255, 0.16));
+    border-radius: 9px;
+    color: var(--surface-text, #ffffff);
+    background: var(--surface-control, rgba(255, 255, 255, 0.06));
+    font: inherit;
+    cursor: pointer;
+}
+
+.recent-chats-retry:hover,
+.recent-chats-retry:focus-visible {
+    border-color: var(--accent-color, #4f8cff);
+    outline: none;
+}
+
 .recent-chat{
 
     width:100%;
@@ -399,6 +431,147 @@ textarea{
     white-space: nowrap;
     text-overflow: ellipsis;
     display: block;
+}
+
+/* Compact list rows retain a 44px mobile-friendly target while reducing the
+   previous 72px-plus visual footprint. */
+.sidebar .recent-chat {
+    min-height: 44px;
+    gap: 8px;
+    padding: 6px 8px;
+    margin-bottom: 3px;
+}
+
+.sidebar .recent-chat-content {
+    min-height: 32px;
+    gap: 8px;
+}
+
+.sidebar .recent-chat-text { gap: 2px; }
+.sidebar .recent-chat-tag { padding: 2px 6px; }
+
+.sidebar-search-panel {
+    display: grid;
+    gap: 7px;
+    margin: 0 10px 8px;
+    min-width: 0;
+}
+
+.sidebar-search-panel[hidden] { display: none; }
+
+.sidebar-search-field {
+    display: flex;
+    min-width: 0;
+    min-height: 38px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 9px;
+    border: 1px solid var(--surface-divider, rgba(255, 255, 255, .16));
+    border-radius: 10px;
+    color: var(--surface-muted, #9f9f9f);
+    background: var(--surface-control, rgba(255, 255, 255, .06));
+}
+
+.sidebar-search-field:focus-within {
+    border-color: var(--accent-color);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 18%, transparent);
+}
+
+.sidebar-search-field input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    color: var(--surface-text, white);
+    background: transparent;
+    font: inherit;
+}
+
+.sidebar-search-field input::placeholder { color: var(--surface-muted, #9f9f9f); }
+
+/* The explicit close button is the only search close control. */
+.sidebar-search-field input::-webkit-search-cancel-button {
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+.sidebar-search-field button {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+}
+
+.sidebar-search-field button:hover,
+.sidebar-search-field button:focus-visible { background: var(--surface-control-hover, rgba(255, 255, 255, .1)); }
+
+.sidebar-search-status,
+.sidebar-search-state {
+    margin: 0;
+    color: var(--surface-muted, #9f9f9f);
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.sidebar-search-results {
+    display: grid;
+    max-height: min(260px, 32vh);
+    gap: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.sidebar-search-result {
+    display: grid;
+    width: 100%;
+    min-width: 0;
+    gap: 3px;
+    padding: 7px 8px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: var(--surface-text, white);
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sidebar-search-result:hover,
+.sidebar-search-result:focus-visible {
+    border-color: color-mix(in srgb, var(--accent-color) 46%, var(--surface-divider, transparent));
+    outline: none;
+    background: var(--surface-control-hover, rgba(255, 255, 255, .1));
+}
+
+.sidebar-search-result strong,
+.sidebar-search-result span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sidebar-search-result span {
+    color: var(--surface-muted, #9f9f9f);
+    font-size: 12px;
+}
+
+.sidebar-search-retry {
+    justify-self: start;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--surface-divider, rgba(255, 255, 255, .16));
+    border-radius: 8px;
+    color: var(--surface-text, #fff);
+    background: var(--surface-control, transparent);
+    font: inherit;
+    cursor: pointer;
 }
 
 .recent-chat-tag {
@@ -1661,6 +1834,18 @@ textarea{
 
 }
 
+.assistant-image-figure {
+    width: fit-content;
+    max-width: 100%;
+    margin: 10px 0;
+}
+
+.message.ai .assistant-chat-image {
+    max-width: min(100%, 520px);
+    max-height: 420px;
+    margin: 0;
+}
+
 @media (max-width:768px){
     #imagePreview.attachment-preview{
         align-self:stretch;
@@ -1694,28 +1879,273 @@ textarea{
 
 }
 
-.image-lightbox{
-    display:none;
-    position:fixed;
-    inset:0;
-    z-index:30000;
-    background:rgba(0,0,0,.82);
-    align-items:center;
-    justify-content:center;
-    padding:16px;
+/* =====================================================
+   FULL SCREEN IMAGE VIEWER
+===================================================== */
+
+.image-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 30000;
+
+    display: none;
+    flex-direction: column;
+
+    background: rgba(7, 10, 16, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+
+    overflow: hidden;
 }
 
-.image-lightbox.open{
-    display:flex;
+.image-lightbox.open {
+    display: flex;
 }
 
-.image-lightbox img{
-    max-width:min(96vw, 900px);
-    max-height:88vh;
-    width:auto;
-    height:auto;
-    object-fit:contain;
-    border-radius:12px;
+
+/* ---------- TOP TOOLBAR ---------- */
+
+.image-lightbox-toolbar {
+    position: relative;
+    z-index: 2;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    min-height: 60px;
+    padding:
+        max(10px, env(safe-area-inset-top))
+        max(14px, env(safe-area-inset-right))
+        10px
+        max(14px, env(safe-area-inset-left));
+
+    pointer-events: none;
+}
+
+.image-lightbox-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+
+/* ---------- TOOLBAR BUTTONS ---------- */
+
+.image-lightbox-action {
+    display: inline-grid;
+    place-items: center;
+
+    width: 40px;
+    height: 40px;
+    padding: 0;
+
+    border: 1px solid color-mix(
+        in srgb,
+        var(--accent-color) 26%,
+        rgba(255, 255, 255, 0.16)
+    );
+
+    border-radius: 11px;
+
+    color: #fff;
+
+    background: rgba(30, 34, 43, 0.78);
+
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+
+    cursor: pointer;
+    pointer-events: auto;
+    touch-action: manipulation;
+
+    transition:
+        background .16s ease,
+        border-color .16s ease,
+        transform .12s ease;
+}
+
+.image-lightbox-action:hover {
+    border-color: var(--accent-color);
+
+    background: color-mix(
+        in srgb,
+        var(--accent-color) 16%,
+        rgba(30, 34, 43, 0.88)
+    );
+}
+
+.image-lightbox-action:active {
+    transform: scale(.94);
+}
+
+.image-lightbox-action:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+}
+
+
+/* ---------- IMAGE STAGE ---------- */
+
+.image-lightbox-stage {
+    position: relative;
+
+    display: flex;
+    flex: 1 1 auto;
+
+    min-width: 0;
+    min-height: 0;
+
+    align-items: center;
+    justify-content: center;
+
+    padding:
+        12px
+        max(16px, env(safe-area-inset-right))
+        max(18px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+
+    overflow: hidden;
+
+    cursor: default;
+    touch-action: none;
+}
+
+.image-lightbox-stage img {
+    display: block;
+
+    max-width: 96%;
+    max-height: 96%;
+
+    width: auto;
+    height: auto;
+
+    object-fit: contain;
+
+    border-radius: 12px;
+
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
+
+    transform-origin: center center;
+    transition: transform .12s ease-out;
+    cursor: default;
+    touch-action: none;
+}
+
+.image-lightbox-stage.is-pannable,
+.image-lightbox-stage.is-pannable img {
+    cursor: grab;
+}
+
+.image-lightbox-stage.is-pannable img:active {
+    cursor: grabbing;
+}
+
+.image-lightbox-action:disabled {
+    cursor: default;
+    opacity: .46;
+}
+
+.image-lightbox-nav {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    display: inline-grid;
+    width: 44px;
+    height: 52px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, .2);
+    border-radius: 12px;
+    color: #fff;
+    background: rgba(20, 24, 32, .76);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+    cursor: pointer;
+    transform: translateY(-50%);
+    touch-action: manipulation;
+}
+
+.image-lightbox-nav:hover {
+    border-color: var(--accent-color);
+    background: rgba(35, 40, 51, .9);
+}
+
+.image-lightbox-nav:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+}
+
+.image-lightbox-nav-previous {
+    left: max(14px, env(safe-area-inset-left));
+}
+
+.image-lightbox-nav-next {
+    right: max(14px, env(safe-area-inset-right));
+}
+
+.image-lightbox-position {
+    position: absolute;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 50%;
+    z-index: 2;
+    margin: 0;
+    padding: 6px 10px;
+    border-radius: 999px;
+    color: #fff;
+    background: rgba(20, 24, 32, .76);
+    font-size: 12px;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+html.image-lightbox-open,
+body.image-lightbox-open {
+    overscroll-behavior: none;
+}
+
+
+/* ---------- PHONE ---------- */
+
+@media (max-width: 768px) {
+
+    .image-lightbox-toolbar {
+        min-height: 54px;
+        padding-bottom: 6px;
+    }
+
+    .image-lightbox-action {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+    }
+
+    .image-lightbox-toolbar-right {
+        gap: 6px;
+    }
+
+    .image-lightbox-stage {
+        padding-right: 8px;
+        padding-left: 8px;
+    }
+
+    .image-lightbox-stage img {
+        max-width: 100%;
+        max-height: 100%;
+    }
+
+    .image-lightbox-nav {
+        width: 40px;
+        height: 48px;
+    }
+
+    .image-lightbox-nav-previous {
+        left: max(8px, env(safe-area-inset-left));
+    }
+
+    .image-lightbox-nav-next {
+        right: max(8px, env(safe-area-inset-right));
+    }
 }
 /* =====================================================
    MOBILE UI - STEP 1
@@ -6014,9 +6444,45 @@ html[data-theme="glass"] .mobile-menu-btn:active {
 .message-action-menu button {
     min-height: 44px;
     padding: 10px 12px;
+    border: 1px solid transparent;
     border-radius: 8px;
     color: var(--surface-text, #f4f4f4);
     text-align: left;
+}
+
+/* The response-action portal is appended to body, so it must explicitly use
+   the active Veyro material rather than inheriting a local message surface. */
+html[data-theme="light"] .message-action-menu,
+html[data-theme="dark"] .message-action-menu,
+html[data-theme="glass"] .message-action-menu {
+    color: var(--surface-text, #f4f4f4);
+}
+
+html[data-theme="light"] .message-action-menu button,
+html[data-theme="dark"] .message-action-menu button,
+html[data-theme="glass"] .message-action-menu button {
+    color: inherit;
+}
+
+html[data-theme="light"] .message-action-menu button:hover,
+html[data-theme="light"] .message-action-menu button:active,
+html[data-theme="light"] .message-action-menu button:focus-visible,
+html[data-theme="dark"] .message-action-menu button:hover,
+html[data-theme="dark"] .message-action-menu button:active,
+html[data-theme="dark"] .message-action-menu button:focus-visible,
+html[data-theme="glass"] .message-action-menu button:hover,
+html[data-theme="glass"] .message-action-menu button:active,
+html[data-theme="glass"] .message-action-menu button:focus-visible {
+    background: var(--surface-control-hover, color-mix(in srgb, var(--accent-color) 13%, transparent));
+    color: inherit;
+}
+
+html[data-theme="glass"] .message-action-menu {
+    background: rgba(245, 249, 255, var(--glass-alpha));
+    border-color: var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 }
 
 .message.user .bubble:focus-visible {
@@ -9611,6 +10077,8 @@ html[data-theme="light"] .message-action-menu button:focus-visible {
 
 .sent-user-image-gallery {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: row;
     align-self: flex-end;
     width: min(380px, 100%);
     max-width: 100%;
@@ -9625,6 +10093,7 @@ html[data-theme="light"] .message-action-menu button:focus-visible {
 
 .sent-image-tile {
     position: relative;
+    width: 100%;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
@@ -9644,30 +10113,127 @@ html[data-theme="light"] .message-action-menu button:focus-visible {
     object-fit: contain;
 }
 
-.sent-user-image-gallery-1 {
-    width: min(320px, 100%);
+.sent-user-image-gallery-1,
+.sent-user-image-gallery-2,
+.sent-user-image-gallery-3 {
+    position: relative;
+    display: block;
+    margin: 4px;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    isolation: isolate;
 }
 
-.sent-user-image-gallery-1 .sent-image-tile {
-    aspect-ratio: 4 / 3;
-    max-height: 240px;
+.settings-response-style-field {
+    margin-top: 12px;
+}
+
+.settings-response-style-field select {
+    width: 100%;
+    min-height: 42px;
+    border: 1px solid var(--surface-divider, rgba(255, 255, 255, .16));
+    border-radius: 10px;
+    padding: 9px 11px;
+    color: var(--surface-text, #fff);
+    background: var(--surface-control, rgba(255, 255, 255, .07));
+    font: inherit;
+}
+
+.settings-response-style-field small {
+    color: var(--surface-muted, rgba(255, 255, 255, .64));
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+.sent-user-image-gallery-1 {
+    width: min(320px, 78vw);
+    height: clamp(190px, 52vw, 240px);
 }
 
 .sent-user-image-gallery-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.sent-user-image-gallery-2 .sent-image-tile {
-    aspect-ratio: 1 / 1;
+    width: min(340px, 78vw);
+    height: clamp(200px, 56vw, 238px);
 }
 
 .sent-user-image-gallery-3 {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    grid-template-rows: repeat(2, 104px);
+    /* Absolute cards cannot size the fit-content user shell. Every collage
+       count therefore uses a viewport-definite footprint. */
+    width: min(360px, 78vw);
+    height: clamp(210px, 62vw, 252px);
 }
 
-.sent-user-image-gallery-3 .sent-image-tile:first-child {
-    grid-row: 1 / span 2;
+.sent-user-image-gallery-1 .sent-image-tile,
+.sent-user-image-gallery-2 .sent-image-tile,
+.sent-user-image-gallery-3 .sent-image-tile {
+    position: absolute;
+    aspect-ratio: 4 / 3;
+    min-height: 0;
+    overflow: hidden;
+    box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--surface-divider) 82%, var(--glass-highlight));
+    border-radius: 11px;
+    background: var(--surface-control);
+    box-shadow: 0 7px 18px color-mix(in srgb, var(--surface-divider) 44%, transparent);
+    transform-origin: center center;
+}
+
+.sent-user-image-gallery-1 .sent-image-tile {
+    inset: 2px;
+    width: auto;
+    height: auto;
+    transform: rotate(-0.45deg);
+}
+
+.sent-user-image-gallery-2 .sent-image-tile {
+    width: 62%;
+}
+
+.sent-user-image-gallery-2 .sent-image-tile:nth-child(1) {
+    z-index: 1;
+    top: 14%;
+    left: 2%;
+    transform: rotate(-2.2deg);
+}
+
+.sent-user-image-gallery-2 .sent-image-tile:nth-child(2) {
+    z-index: 2;
+    right: 2%;
+    bottom: 8%;
+    transform: rotate(1.7deg);
+}
+
+.sent-user-image-gallery-3 .sent-image-tile {
+    width: 57%;
+}
+
+.sent-user-image-gallery-3 .sent-image-tile:nth-child(1) {
+    z-index: 1;
+    top: 25%;
+    left: 2%;
+    transform: rotate(-2.6deg);
+}
+
+.sent-user-image-gallery-3 .sent-image-tile:nth-child(2) {
+    z-index: 3;
+    top: 2%;
+    left: 21.5%;
+    transform: rotate(1.6deg);
+}
+
+.sent-user-image-gallery-3 .sent-image-tile:nth-child(3) {
+    z-index: 2;
+    right: 2%;
+    bottom: 3%;
+    transform: rotate(-1.3deg);
+}
+
+.sent-user-image-gallery-1 .chat-image,
+.sent-user-image-gallery-2 .chat-image,
+.sent-user-image-gallery-3 .chat-image {
+    object-fit: cover;
 }
 
 .sent-user-image-gallery-4 {
@@ -9716,17 +10282,62 @@ html[data-theme="light"] .message-action-menu button:focus-visible {
         width: min(78vw, 300px);
     }
 
-    .sent-user-image-gallery,
-    .sent-user-image-gallery-1 {
+    .sent-user-image-gallery {
         width: min(78vw, 310px);
     }
 
-    .sent-user-image-gallery-1 .sent-image-tile {
-        max-height: 232px;
+    .sent-user-image-gallery-1 {
+        width: min(78vw, 310px);
+        height: clamp(188px, 58vw, 232px);
+    }
+
+    .sent-user-image-gallery-2 {
+        width: min(78vw, 320px);
+        height: clamp(196px, 60vw, 234px);
+    }
+
+    .sent-user-image-gallery-2 .sent-image-tile {
+        width: 63%;
+    }
+
+    .sent-user-image-gallery-2 .sent-image-tile:nth-child(1) {
+        top: 15%;
+        left: 1%;
+        transform: rotate(-1.9deg);
+    }
+
+    .sent-user-image-gallery-2 .sent-image-tile:nth-child(2) {
+        right: 1%;
+        bottom: 8%;
+        transform: rotate(1.5deg);
     }
 
     .sent-user-image-gallery-3 {
-        grid-template-rows: repeat(2, 82px);
+        width: min(78vw, 310px);
+        height: clamp(198px, 64vw, 232px);
+        margin: 4px;
+    }
+
+    .sent-user-image-gallery-3 .sent-image-tile {
+        width: 59%;
+    }
+
+    .sent-user-image-gallery-3 .sent-image-tile:nth-child(1) {
+        top: 28%;
+        left: 1%;
+        transform: rotate(-2.2deg);
+    }
+
+    .sent-user-image-gallery-3 .sent-image-tile:nth-child(2) {
+        top: 2%;
+        left: 20%;
+        transform: rotate(1.4deg);
+    }
+
+    .sent-user-image-gallery-3 .sent-image-tile:nth-child(3) {
+        right: 1%;
+        bottom: 3%;
+        transform: rotate(-1.1deg);
     }
 
     .sent-user-image-gallery-4 {
@@ -10428,50 +11039,65 @@ html[data-theme] .topbar {
     border-bottom: 1px solid var(--surface-divider);
 }
 
-/* =====================================================
-   MOBILE VISUAL-VIEWPORT APP SHELL
+/* The desktop main remains a direct flex layout even though the mobile frame
+   is present in the markup. */
+.mobile-visible-frame {
+    display: contents;
+}
 
-   Modern mobile browsers expose the rectangle that is actually visible above
-   the software keyboard through VisualViewport. The shell follows that one
-   rectangle so the header, chat scrollport, and normal-flow composer share a
-   coordinate system. Legacy keyboard-inset translations remain the fallback
-   only when that API is unavailable.
+/* =====================================================
+   MOBILE VISUAL-VIEWPORT VISIBLE FRAME
+
+   The application root stays at the stable layout viewport. On iPhone Safari
+   only this nested frame follows the raw VisualViewport rectangle; topbar,
+   chat and composer are ordinary flex children inside that frame.
 ===================================================== */
 @media (max-width: 768px) {
-    html.veyro-visual-viewport .app {
-        position: fixed !important;
-        top: var(--veyro-visible-top, 0px) !important;
-        left: var(--veyro-visible-left, 0px) !important;
+    html.veyro-visible-frame .app {
+        /* This intentionally never consumes VisualViewport variables. */
+        position: relative !important;
+        top: auto !important;
         right: auto !important;
         bottom: auto !important;
-        width: var(--veyro-visible-width, 100vw) !important;
-        height: var(--veyro-visible-height, 100dvh) !important;
-        min-height: 0 !important;
+        left: auto !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        min-height: 100vh !important;
         max-height: none !important;
         overflow: hidden !important;
-        /* Native VisualViewport samples are already animated by the browser;
-           shell geometry must apply immediately, never chase stale CSS frames. */
         transition: none !important;
     }
 
-    html.veyro-visual-viewport .main {
+    html.veyro-visible-frame .main {
         width: 100% !important;
         height: 100% !important;
         min-height: 0 !important;
-        display: flex !important;
-        flex-direction: column !important;
+        display: block !important;
+        position: relative !important;
         overflow: hidden !important;
     }
 
-    /* The three visible chat-page regions are normal flex siblings of the
-       same shell. Do not give the composer a second keyboard coordinate. */
-    html.veyro-visual-viewport .topbar,
-    html.veyro-visual-viewport #chat,
-    html.veyro-visual-viewport .composer-region {
-        flex-shrink: 0;
+    html.veyro-visible-frame .mobile-visible-frame {
+        position: absolute !important;
+        top: var(--veyro-vv-top, 0px) !important;
+        left: var(--veyro-vv-left, 0px) !important;
+        width: var(--veyro-vv-width, 100vw) !important;
+        height: var(--veyro-vv-height, 100vh) !important;
+        display: flex !important;
+        flex-direction: column !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+        transition: none !important;
     }
 
-    html.veyro-visual-viewport #chat {
+    html.veyro-visible-frame .topbar,
+    html.veyro-visible-frame .site-announcement,
+    html.veyro-visible-frame .composer-region {
+        flex: 0 0 auto;
+    }
+
+    html.veyro-visible-frame #chat {
         flex: 1 1 auto !important;
         min-height: 0 !important;
         margin-bottom: 0 !important;
@@ -10481,18 +11107,39 @@ html[data-theme] .topbar {
         overflow-y: auto !important;
     }
 
-    html.veyro-visual-viewport .composer-region,
-    html.veyro-visual-viewport .bottom,
-    html.veyro-visual-viewport #typing,
-    html.veyro-visual-viewport .attach-menu,
-    html.veyro-visual-viewport .model-menu {
+    html.veyro-visible-frame .composer-region,
+    html.veyro-visible-frame .bottom,
+    html.veyro-visible-frame #typing,
+    html.veyro-visible-frame .attach-menu,
+    html.veyro-visible-frame .model-menu {
         transform: none !important;
+        margin-bottom: 0 !important;
     }
 
-    html.veyro-visual-viewport .composer-region {
+    html.veyro-visible-frame .composer-region {
         width: 100%;
         min-width: 0;
         flex: 0 0 auto;
+    }
+
+    /* Body-level workspace dialogs use the same nested-frame rectangle. */
+    html.veyro-visible-frame .workspace-panel {
+        top: var(--veyro-vv-top, 0px);
+        right: auto;
+        bottom: auto;
+        left: var(--veyro-vv-left, 0px);
+        width: var(--veyro-vv-width, 100vw);
+        height: var(--veyro-vv-height, 100dvh);
+        min-height: 0;
+        padding:
+            max(10px, env(safe-area-inset-top))
+            max(10px, env(safe-area-inset-right))
+            max(10px, env(safe-area-inset-bottom))
+            max(10px, env(safe-area-inset-left));
+    }
+
+    html.veyro-visible-frame .workspace-panel-card {
+        max-height: 100%;
     }
 }
 
@@ -10551,6 +11198,12 @@ html[data-theme] .sidebar #sidebarToggle:focus-visible {
         visibility: hidden !important;
         opacity: 0 !important;
         pointer-events: none !important;
+    }
+
+    /* The topbar owns opening; an open drawer is intentionally closed by its
+       backdrop or a left swipe, so it has no competing in-drawer toggle. */
+    html[data-theme] .sidebar.mobile-open #sidebarToggle {
+        display: none !important;
     }
 
     /* The mobile sidebar is a drawer: keep its left edge flush while clipping
@@ -10840,6 +11493,92 @@ html[data-icon-size="large"] :is(
 }
 
 .bottom .tool-btn:hover::before { background: var(--surface-control-hover, var(--workspace-control-hover)); }
+.bottom .tool-btn:disabled {
+    cursor: not-allowed;
+    opacity: .52;
+}
+
+.skills-empty {
+    margin: 0;
+    padding: 12px 10px;
+    color: var(--surface-muted);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.response-mode-capabilities {
+    display: grid;
+    gap: 4px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--surface-divider, var(--surface-border));
+}
+
+.response-mode-capability-toggle {
+    display: flex;
+    width: 100%;
+    min-height: 42px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 8px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: var(--surface-text);
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.response-mode-capability-toggle > span:first-child {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+}
+
+.response-mode-capability-toggle small {
+    overflow: hidden;
+    color: var(--surface-muted);
+    font-size: 11px;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.response-mode-capability-toggle:hover,
+.response-mode-capability-toggle:focus-visible {
+    border-color: color-mix(in srgb, var(--accent-color) 42%, var(--surface-border));
+    outline: none;
+    background: var(--surface-control-hover, var(--workspace-control-hover));
+}
+
+.response-mode-capability-toggle.is-active {
+    border-color: color-mix(in srgb, var(--accent-color) 52%, var(--surface-border));
+    background: color-mix(in srgb, var(--accent-color) 11%, transparent);
+}
+
+.response-mode-capability-state {
+    flex: 0 0 auto;
+    padding: 3px 7px;
+    border: 1px solid var(--surface-border, var(--workspace-border));
+    border-radius: 999px;
+    color: var(--surface-muted);
+    font-size: 11px;
+    font-weight: 750;
+}
+
+.response-mode-capability-toggle.is-active .response-mode-capability-state {
+    border-color: color-mix(in srgb, var(--accent-color) 48%, var(--surface-border));
+    color: var(--accent-color);
+}
+
+@media (max-width: 768px) {
+    .sidebar .recent-chat { min-height: 44px; }
+    .sidebar-search-panel { margin-inline: 10px; }
+    .sidebar-search-results { max-height: min(250px, 30vh); }
+}
+.bottom .tool-btn:disabled::before { background: var(--surface-control, var(--workspace-control-bg)); }
 .bottom .send-btn::before { background: var(--accent-color); }
 .bottom .send-btn:hover:not(:disabled):not(.is-sending)::before { background: var(--accent-hover); }
 .bottom .send-btn:disabled::before,
@@ -11028,6 +11767,8 @@ html[data-icon-size="large"] .skill-item-icon {
 
 .history-list {
     display: grid;
+    align-content: start;
+    grid-auto-rows: max-content;
     min-height: 0;
     flex: 1 1 auto;
     gap: 7px;
@@ -11158,6 +11899,41 @@ html[data-icon-size="large"] .skill-item-icon {
     .history-list { padding: 12px 14px; }
     .history-load-more { margin: 0 14px 14px; }
     .history-row-open { min-height: 52px; }
+}
+
+/* =====================================================
+   CANONICAL MOBILE VIEWPORT CONSUMERS
+
+   The controller owns a nested visible frame. These final mobile rules
+   neutralize the legacy keyboard-offset translation whenever it is active.
+===================================================== */
+@media (max-width: 768px) {
+    html.veyro-visible-frame .composer-region,
+    html.veyro-visible-frame .bottom,
+    html.veyro-visible-frame #typing,
+    html.veyro-visible-frame .attach-menu,
+    html.veyro-visible-frame .model-menu {
+        transform: none !important;
+        margin-bottom: 0 !important;
+    }
+
+    html.veyro-visible-frame #chat {
+        margin-bottom: 0 !important;
+        padding-bottom: 52px !important;
+        scroll-padding-bottom: 52px;
+    }
+
+    html.veyro-visible-frame .sidebar {
+        top: var(--veyro-vv-top, 0px);
+        height: var(--veyro-vv-height, 100dvh);
+        max-height: var(--veyro-vv-height, 100dvh);
+    }
+
+    html.veyro-page-scroll-locked,
+    html.veyro-page-scroll-locked body {
+        overflow: hidden !important;
+        overscroll-behavior: none;
+    }
 }
 
 /* =====================================================
@@ -11585,11 +12361,9 @@ html[data-theme] .input-box:focus-within {
 /* PHONE: Ask left corner + Generate Prompt right corner */
 @media (max-width: 768px) {
 
-    /* Move Ask down to the same row as Generate Prompt */
+    /* Keep Ask aligned to the safe-area-aware composer edge without changing
+       the action row's established position above the composer. */
     .mobile-chat-actions {
-        top: 8px !important;
-        bottom: auto !important;
-
         left: max(12px, env(safe-area-inset-left)) !important;
         right: max(12px, env(safe-area-inset-right)) !important;
 
@@ -11623,18 +12397,9 @@ html[data-theme] .input-box:focus-within {
         border-radius: 10px;
     }
 }
-/* Final Ask / Generate Prompt vertical tuning */
-
 /* PC + phone: Generate Prompt slightly higher */
 .prompt-generation-utility {
     transform: translateY(-6px);
-}
-
-/* Phone: Ask Veyro ko bhi exactly utna hi upar */
-@media (max-width: 768px) {
-    .mobile-chat-actions {
-        top: 2px !important;
-    }
 }
 /* =====================================================
    FINAL COMPOSER CORNER-TO-CORNER ACTION ALIGNMENT
@@ -11695,10 +12460,396 @@ html[data-theme] .appearance-panel {
     overscroll-behavior: contain;
     scrollbar-width: thin;
 }
+
+/* SETTINGS WORKSPACE: grouped navigation with one scroll surface. */
+.settings-panel {
+    width: min(760px, calc(100vw - 48px));
+    max-height: calc(100dvh - 96px);
+    padding: 0;
+    overflow-x: hidden;
+}
+
+.settings-panel-header {
+    padding: 20px 22px 16px;
+}
+
+.settings-layout {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    min-height: 332px;
+}
+
+.settings-nav {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    padding: 14px 12px;
+    border-right: 1px solid var(--surface-divider, rgba(255, 255, 255, .1));
+}
+
+.settings-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 9px 10px;
+    color: var(--surface-muted, rgba(255, 255, 255, .68));
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    text-align: left;
+    cursor: pointer;
+}
+
+.settings-nav-item i {
+    width: 15px;
+    text-align: center;
+}
+
+.settings-nav-item:hover {
+    color: var(--surface-text, white);
+    background: var(--surface-control-hover, rgba(255, 255, 255, .08));
+}
+
+.settings-nav-item.is-active {
+    border-color: color-mix(in srgb, var(--accent-color) 34%, transparent);
+    color: var(--accent-color);
+    background: var(--accent-soft, rgba(79, 140, 255, .16));
+}
+
+.settings-nav-item:focus-visible,
+.settings-profile-save:focus-visible {
+    outline: none;
+    border-color: var(--accent-color);
+    box-shadow: 0 0 0 3px var(--accent-soft, rgba(79, 140, 255, .2));
+}
+
+.settings-content {
+    min-width: 0;
+    padding: 0 22px max(22px, env(safe-area-inset-bottom));
+}
+
+.settings-tab-panel {
+    padding-top: 20px;
+}
+
+.settings-tab-panel + .settings-tab-panel[data-settings-panel="account"] {
+    margin-top: 0;
+    padding-top: 18px;
+}
+
+.settings-tab-panel + .settings-tab-panel[data-settings-panel="account"]::before {
+    display: block;
+    height: 1px;
+    margin-bottom: 18px;
+    background: var(--surface-divider, rgba(255, 255, 255, .1));
+    content: "";
+}
+
+.settings-section-intro {
+    margin: -3px 0 2px;
+    color: var(--surface-muted, rgba(255, 255, 255, .64));
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.settings-content .appearance-section {
+    padding-top: 18px;
+}
+
+.settings-content .appearance-section:first-of-type {
+    padding-top: 16px;
+}
+
+.settings-content .appearance-theme-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.settings-content .appearance-theme-option {
+    min-height: 58px;
+    justify-content: center;
+}
+
+.settings-content .appearance-reset {
+    min-height: 40px;
+}
+
+@media (max-width: 768px) {
+    .settings-panel {
+        top: max(62px, env(safe-area-inset-top));
+        right: 10px;
+        left: 10px;
+        width: auto;
+        max-height: calc(100dvh - max(76px, env(safe-area-inset-top)) - env(safe-area-inset-bottom));
+    }
+
+    .settings-panel-header {
+        padding: 16px 16px 13px;
+    }
+
+    .settings-layout {
+        display: block;
+        min-height: 0;
+    }
+
+    .settings-nav {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        padding: 10px 12px;
+        border-right: 0;
+        border-bottom: 1px solid var(--surface-divider, rgba(255, 255, 255, .1));
+    }
+
+    .settings-nav-item {
+        justify-content: center;
+        min-height: 44px;
+        padding: 8px;
+    }
+
+    .settings-content {
+        padding: 0 14px max(18px, env(safe-area-inset-bottom));
+    }
+
+    .settings-content .appearance-theme-options {
+        gap: 6px;
+    }
+
+    .settings-content .appearance-theme-option {
+        min-height: 54px;
+        padding: 8px 4px;
+        font-size: 12px;
+    }
+}
 #imageLightbox[hidden] {
     display: none !important;
 }
 
 #imageLightbox.open:not([hidden]) {
     display: flex !important;
+}
+
+/* FINAL DESKTOP UI POLISH: selected chats retain the familiar row geometry,
+   but use the theme's restrained accent treatment rather than a blue card. */
+html[data-theme] .sidebar .recent-chat.active {
+    background:
+        linear-gradient(90deg, color-mix(in srgb, var(--accent-color) 13%, transparent), transparent 68%),
+        var(--surface-control);
+    border-color: color-mix(in srgb, var(--accent-color) 32%, var(--surface-divider));
+    box-shadow: inset 3px 0 0 var(--accent-color), inset 0 1px 0 var(--glass-highlight);
+}
+
+html[data-theme] .sidebar .recent-chat.active:hover {
+    background:
+        linear-gradient(90deg, color-mix(in srgb, var(--accent-color) 18%, transparent), transparent 68%),
+        var(--surface-control-hover);
+    border-color: color-mix(in srgb, var(--accent-color) 42%, var(--surface-divider));
+}
+
+html[data-theme] .sidebar .recent-chat:not(.active):hover {
+    border-color: transparent;
+}
+
+html[data-theme] .sidebar .recent-chat:focus-visible {
+    outline: none;
+    border-color: var(--accent-color);
+    box-shadow: 0 0 0 3px var(--accent-soft), inset 2px 0 0 var(--accent-color);
+}
+
+html[data-theme] .sidebar .recent-chat.active :is(.recent-chat-title, .recent-chat-actions, .recent-chat-content > i) {
+    color: var(--surface-text);
+}
+
+html[data-theme="glass"] .sidebar .recent-chat.active {
+    background:
+        linear-gradient(90deg, color-mix(in srgb, var(--accent-color) 15%, transparent), transparent 70%),
+        rgba(245, 249, 255, var(--glass-alpha));
+}
+
+/* Custom response-style listbox: the browser-native option sheet cannot
+   reliably inherit Veyro's dark or frosted surfaces. */
+.veyro-select {
+    position: relative;
+}
+
+.veyro-select-trigger {
+    display: flex;
+    width: 100%;
+    min-height: 42px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border: 1px solid var(--surface-divider, rgba(255, 255, 255, .16));
+    border-radius: 10px;
+    padding: 9px 11px;
+    color: var(--surface-text, #fff);
+    background: var(--surface-control, rgba(255, 255, 255, .07));
+    font: inherit;
+    text-align: left;
+}
+
+.veyro-select-trigger i {
+    color: var(--surface-muted, rgba(255, 255, 255, .64));
+    font-size: 12px;
+    transition: transform .16s ease;
+}
+
+.veyro-select-trigger[aria-expanded="true"] i {
+    transform: rotate(180deg);
+}
+
+.veyro-select-trigger:hover,
+.veyro-select-trigger[aria-expanded="true"] {
+    border-color: color-mix(in srgb, var(--accent-color) 38%, var(--surface-divider));
+    background: var(--surface-control-hover, rgba(255, 255, 255, .11));
+}
+
+.veyro-select-trigger:focus-visible,
+.veyro-select-options button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--accent-soft, rgba(79, 140, 255, .2));
+}
+
+.veyro-select-options {
+    position: absolute;
+    z-index: 20;
+    right: 0;
+    left: 0;
+    display: grid;
+    gap: 3px;
+    margin-top: 6px;
+    padding: 6px;
+    border: 1px solid var(--surface-divider, rgba(255, 255, 255, .16));
+    border-radius: 12px;
+    background: var(--glass-bg, var(--surface-control, #20293b));
+    box-shadow: 0 16px 30px rgba(3, 8, 20, .22);
+    backdrop-filter: blur(18px) saturate(var(--glass-saturation, 1));
+    -webkit-backdrop-filter: blur(18px) saturate(var(--glass-saturation, 1));
+}
+
+.veyro-select-options[hidden] {
+    display: none;
+}
+
+.veyro-select-options button {
+    min-height: 38px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 9px;
+    color: var(--surface-text, #fff);
+    background: transparent;
+    font: inherit;
+    text-align: left;
+}
+
+.veyro-select-options button:hover,
+.veyro-select-options button[aria-selected="true"] {
+    background: color-mix(in srgb, var(--accent-color) 14%, var(--surface-control-hover));
+    border-color: color-mix(in srgb, var(--accent-color) 28%, transparent);
+}
+
+.appearance-panel-content {
+    padding: 0 22px max(22px, env(safe-area-inset-bottom));
+}
+
+.appearance-panel-content > #settingsAppearanceSection {
+    padding-top: 18px;
+}
+
+.appearance-panel-content > #settingsAppearanceSection > h3 {
+    display: none;
+}
+
+.appearance-panel-content .appearance-section {
+    padding-top: 18px;
+}
+
+.appearance-panel-content .appearance-section:first-of-type {
+    padding-top: 0;
+}
+
+.appearance-panel-content .appearance-theme-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.appearance-panel-content .appearance-theme-option {
+    min-height: 58px;
+    justify-content: center;
+}
+
+@media (max-width: 768px) {
+    .appearance-panel-content {
+        padding: 0 14px max(18px, env(safe-area-inset-bottom));
+    }
+
+    .appearance-panel-content .appearance-theme-options {
+        gap: 6px;
+    }
+
+    .appearance-panel-content .appearance-theme-option {
+        min-height: 54px;
+        padding: 8px 4px;
+        font-size: 12px;
+    }
+}
+/* iPhone Safari keyboard performance test:
+   avoid repainting the entire chat mask during VisualViewport resize. */
+@media (max-width: 768px) {
+    html.veyro-visible-frame #chat,
+    html.veyro-visible-frame #chat.top-scroll-fade-active {
+        -webkit-mask-image: none !important;
+        mask-image: none !important;
+    }
+}
+/* iPhone Safari keyboard compositor test */
+@media (max-width: 768px) {
+    html.veyro-visible-frame[data-mobile-keyboard-state="opening"] .topbar,
+    html.veyro-visible-frame[data-mobile-keyboard-state="opening"] .input-box,
+    html.veyro-visible-frame[data-mobile-keyboard-state="open"] .topbar,
+    html.veyro-visible-frame[data-mobile-keyboard-state="open"] .input-box {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    html.veyro-visible-frame[data-mobile-keyboard-state="opening"] .app::before,
+    html.veyro-visible-frame[data-mobile-keyboard-state="open"] .app::before {
+        display: none !important;
+    }
+}
+
+/* Vision is unavailable for now, but remains a reachable control on phones so
+   the same Coming Soon notice is available on every supported layout. */
+@media (max-width: 768px) {
+    #visionBtn {
+        display: inline-flex !important;
+    }
+}
+
+/* Reuse the auth mark in the existing welcome-logo tile. Surface tokens carry
+   dark, light, and Frosted Glass appearances; the accent only tints the tile. */
+html[data-theme] .welcome-logo,
+.welcome-logo {
+    display: grid;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 34%, var(--surface-divider));
+    background:
+        linear-gradient(145deg, color-mix(in srgb, var(--accent-color) 19%, var(--surface-control)), color-mix(in srgb, var(--accent-color) 7%, var(--surface-control))),
+        var(--glass-bg);
+    box-shadow: inset 1px 1px 0 var(--glass-highlight), 0 14px 32px color-mix(in srgb, var(--accent-color) 13%, transparent);
+    color: var(--surface-text);
+}
+
+.welcome-logo .veyro-logo-mark {
+    display: block;
+    font-family: "Segoe UI Symbol", "Segoe UI", sans-serif;
+    font-size: .98em;
+    line-height: 1;
+    text-shadow: 0 2px 12px color-mix(in srgb, var(--accent-color) 22%, transparent);
+}
+
+html[data-theme="glass"] .welcome-logo {
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 }

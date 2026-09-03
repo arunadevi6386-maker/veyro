@@ -1,4 +1,5 @@
 import io
+import tempfile
 import unittest
 import uuid
 from unittest.mock import patch
@@ -73,6 +74,9 @@ def pdf_bytes(text="PDF attachment text"):
 class MultiAttachmentRouteTests(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()
+        self._attachment_root = tempfile.TemporaryDirectory(prefix="veyro-message-attachments-")
+        self._original_attachment_root = app.config["MESSAGE_ATTACHMENTS_ROOT"]
+        app.config["MESSAGE_ATTACHMENTS_ROOT"] = self._attachment_root.name
         suffix = uuid.uuid4().hex[:10]
         self.email = f"attachments-{suffix}@example.com"
         create_user(f"attachments{suffix}", self.email, "test-pass-123")
@@ -84,7 +88,11 @@ class MultiAttachmentRouteTests(unittest.TestCase):
             session_data["conversation_id"] = self.conversation_id
 
     def tearDown(self):
-        delete_user(self.user["id"])
+        try:
+            delete_user(self.user["id"])
+        finally:
+            app.config["MESSAGE_ATTACHMENTS_ROOT"] = self._original_attachment_root
+            self._attachment_root.cleanup()
 
     def post(self, message="check these", attachments=(), **legacy):
         data = {"message": message}
@@ -340,6 +348,43 @@ class MultiAttachmentRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["reply"], "seen")
 
+    @patch("app.describe_images", return_value=[{
+        "positions": (0,), "display_name": "persisted.jpg", "text": "seen",
+    }])
+    def test_image_survives_send_completion_history_hydration_and_owner_checked_fetch(self, _mock_vision):
+        response = self.post("describe", [(jpeg_bytes(), "persisted.jpg")])
+        self.assertEqual(response.status_code, 200)
+        response_attachment = response.get_json()["attachments"][0]
+        self.assertEqual(response_attachment["kind"], "image")
+        self.assertRegex(response_attachment["url"], r"^/message-attachments/[a-f0-9]{32}$")
+
+        # This is the completed-send source used to replace the optimistic FileReader tile.
+        image_response = self.client.get(response_attachment["url"])
+        self.assertEqual(image_response.status_code, 200)
+        self.assertEqual(image_response.content_type, "image/jpeg")
+        self.assertTrue(image_response.data.startswith(b"\xff\xd8"))
+
+        # This is the later loadConversation()/page-refresh source; it must be
+        # reconstructable without the browser's original File object.
+        history = self.client.get(f"/conversation/{self.conversation_id}")
+        self.assertEqual(history.status_code, 200)
+        hydrated_attachment = next(
+            row for row in history.get_json() if row["role"] == "user"
+        )["attachments"][0]
+        self.assertEqual(hydrated_attachment["url"], response_attachment["url"])
+        self.assertEqual(self.client.get(hydrated_attachment["url"]).status_code, 200)
+
+        other_email = f"other-{uuid.uuid4().hex[:10]}@example.com"
+        create_user("other", other_email, "test-pass-123")
+        other = get_user_by_email(other_email)
+        try:
+            with self.client.session_transaction() as session_data:
+                session_data["user_id"] = other["id"]
+                session_data["role"] = "user"
+            self.assertEqual(self.client.get(response_attachment["url"]).status_code, 404)
+        finally:
+            delete_user(other["id"])
+
 
 class MultiAttachmentFrontendStaticTests(unittest.TestCase):
     def test_attachment_array_preview_and_repeated_multipart_contract(self):
@@ -362,6 +407,17 @@ class MultiAttachmentFrontendStaticTests(unittest.TestCase):
         self.assertIn("message-attachment-chip", css)
         self.assertIn("flex-wrap:wrap", css)
         self.assertIn("max-width:100%", css)
+
+    def test_successful_send_replaces_the_optimistic_tile_with_its_persisted_source(self):
+        root = __import__("pathlib").Path(__file__).resolve().parents[1]
+        script = (root / "static" / "script_v2.js").read_text(encoding="utf-8")
+        hydration_scope = script.split("function hydrateOptimisticUserAttachments", 1)[1]
+        hydration_scope = hydration_scope.split("function appendUserAttachments", 1)[0]
+        send_scope = script.split("async function sendMessage(options = {})", 1)[1]
+
+        self.assertIn('attachment.url.startsWith("/message-attachments/")', hydration_scope)
+        self.assertIn("tile.replaceWith(createSentImageTile(attachment, position))", hydration_scope)
+        self.assertIn("hydrateOptimisticUserAttachments(userMessageElement, data.attachments || []);", send_scope)
 
 
 if __name__ == "__main__":

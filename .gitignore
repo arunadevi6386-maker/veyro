@@ -17,6 +17,10 @@ venv/
 # Local Phase 1 database backup
 chat_history.db.backup-phase1
 generated_media/
+load_results/
+instance/
+.pytest_cache/
+.tmp_*
 
 # Cursor local project configuration
 .cursor/

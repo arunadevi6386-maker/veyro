@@ -22,6 +22,7 @@ from database import (
     get_assistant_message_sources,
 )
 from services.ai import ProviderRateLimitError
+from services.database_compat import CompatibilityRow
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -281,6 +282,118 @@ class MessageInteractionRouteTests(unittest.TestCase):
             get_assistant_message_sources(self.user_a, self.assistant_id),
             [],
         )
+
+    @patch("app.complete_text", return_value="PostgreSQL-compatible regeneration")
+    @patch("app.enforce_limit", return_value=None)
+    @patch(
+        "app.load_messages_before",
+        return_value=[CompatibilityRow({"role": "user", "message": "Original prompt"})],
+    )
+    def test_regeneration_reads_postgresql_compatibility_rows_by_column_name(
+        self, _rows, _limited, mock_complete
+    ):
+        self._login(self.user_a, self.conversation_a)
+        response = self.client.post(
+            "/regenerate_response",
+            json={
+                "conversation_id": self.conversation_a,
+                "assistant_message_id": self.assistant_id,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(mock_complete.call_args.args[0][-1], {
+            "role": "user",
+            "content": "Original prompt",
+        })
+
+    @patch(
+        "app.complete_text",
+        side_effect=["New reply", "First replacement", "Second replacement"],
+    )
+    @patch("app.enforce_limit", return_value=None)
+    def test_ask_contract_regenerates_new_reloaded_and_replacement_reply(
+        self, _limited, _complete
+    ):
+        self._login(self.user_a, self.conversation_a)
+        asked = self.client.post("/ask", data={"message": "Contract prompt"})
+        self.assertEqual(asked.status_code, 200)
+        ask_payload = asked.get_json()
+        assistant_id = ask_payload["assistant_message_id"]
+        self.assertIsInstance(assistant_id, int)
+        self.assertGreater(assistant_id, 0)
+        self.assertIsInstance(ask_payload["user_message_id"], int)
+
+        first_regeneration = self.client.post(
+            "/regenerate_response",
+            json={
+                "conversation_id": ask_payload["conversation_id"],
+                "assistant_message_id": assistant_id,
+            },
+        )
+        self.assertEqual(first_regeneration.status_code, 200)
+
+        reloaded = self.client.get(f"/conversation/{ask_payload['conversation_id']}")
+        self.assertEqual(reloaded.status_code, 200)
+        reloaded_assistant = next(
+            row for row in reloaded.get_json() if row["id"] == assistant_id
+        )
+        self.assertEqual(reloaded_assistant["role"], "assistant")
+        self.assertEqual(reloaded_assistant["content"], "First replacement")
+
+        second_regeneration = self.client.post(
+            "/regenerate_response",
+            json={
+                "conversation_id": ask_payload["conversation_id"],
+                "assistant_message_id": assistant_id,
+            },
+        )
+        self.assertEqual(second_regeneration.status_code, 200)
+        records = load_message_records(self.conversation_a, self.user_a)
+        self.assertEqual(len(records), 4)
+        self.assertEqual(records[-2]["id"], ask_payload["user_message_id"])
+        self.assertEqual(records[-2]["message"], "Contract prompt")
+        self.assertEqual(records[-1]["id"], assistant_id)
+        self.assertEqual(records[-1]["message"], "Second replacement")
+
+    @patch("app.complete_text", return_value="Earlier response regenerated")
+    @patch("app.enforce_limit", return_value=None)
+    def test_regeneration_can_replace_an_older_eligible_assistant_row(self, _limited, mock_complete):
+        follow_up_prompt = save_message(self.conversation_a, "user", "Follow-up prompt")
+        follow_up_answer = save_message(self.conversation_a, "assistant", "Follow-up answer")
+        self._login(self.user_a, self.conversation_a)
+
+        response = self.client.post(
+            "/regenerate_response",
+            json={
+                "conversation_id": self.conversation_a,
+                "assistant_message_id": self.assistant_id,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        records = load_message_records(self.conversation_a, self.user_a)
+        self.assertEqual(len(records), 4)
+        self.assertEqual(records[1]["id"], self.assistant_id)
+        self.assertEqual(records[1]["message"], "Earlier response regenerated")
+        self.assertEqual(records[2]["id"], follow_up_prompt)
+        self.assertEqual(records[3]["id"], follow_up_answer)
+        self.assertEqual(mock_complete.call_args.args[0][-1]["content"], "Original prompt")
+
+    @patch("app.enforce_limit", return_value=None)
+    def test_regeneration_rejects_invalid_or_foreign_assistant_ids(self, _limited):
+        foreign_assistant_id = save_message(self.conversation_b, "assistant", "Private answer")
+        self._login(self.user_a, self.conversation_a)
+        for assistant_message_id in (foreign_assistant_id, 999999999):
+            response = self.client.post(
+                "/regenerate_response",
+                json={
+                    "conversation_id": self.conversation_a,
+                    "assistant_message_id": assistant_message_id,
+                },
+            )
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.get_json()["error"], "This response cannot be regenerated.")
 
     @patch(
         "app.complete_text",
@@ -589,6 +702,34 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("assistant_message_id", script)
         self.assertIn("dataset.regenerate", add_scope)
 
+    def test_regeneration_resolves_only_the_active_persisted_assistant_row(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        resolver = script.split("function resolvePersistedAssistantRegenerationTarget", 1)[1]
+        resolver = resolver.split("async function regenerateAssistantMessage", 1)[0]
+        regeneration = script.split("async function regenerateAssistantMessage", 1)[1]
+        regeneration = regeneration.split("function isCoarsePointerDevice", 1)[0]
+        self.assertIn("messageConversationId !== currentConversationId", resolver)
+        self.assertIn("const target = resolvePersistedAssistantRegenerationTarget(message);", regeneration)
+        self.assertIn("Number(data.assistant_message_id) === assistantMessageId", regeneration)
+        self.assertIn("setPersistedMessageIdentity(message, {", regeneration)
+        self.assertIn("function setPersistedMessageIdentity", script)
+        self.assertIn("Number.isSafeInteger(id) && id > 0", script)
+
+    def test_accepted_send_resets_the_composer_after_snapshotting_and_consumes_only_research(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        send_scope = script.split("async function sendMessage(options = {})", 1)[1]
+        send_scope = send_scope.split("// CHAT ACTION MENU", 1)[0]
+        reset = script.split("function resetComposerAfterAcceptedSend()", 1)[1]
+        reset = reset.split("function consumeDeepResearchForAcceptedSend", 1)[0]
+        consume = script.split("function consumeDeepResearchForAcceptedSend", 1)[1]
+        consume = consume.split("function showSettingsError", 1)[0]
+        self.assertIn('input.dispatchEvent(new Event("input", { bubbles: true }));', reset)
+        self.assertLess(send_scope.index("createImmutableRequestSnapshot"), send_scope.index("resetComposerAfterAcceptedSend();"))
+        self.assertLess(send_scope.index('addMessage("You", message, "user"'), send_scope.index("resetComposerAfterAcceptedSend();"))
+        self.assertIn('"deep_research_enabled"', consume)
+        self.assertIn("snapshot?.deepResearchEnabled", consume)
+        self.assertNotIn('"think_enabled"', consume)
+
     def test_user_messages_keep_their_role_without_rendering_a_you_header(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
@@ -785,11 +926,11 @@ class MessageInteractionStaticTests(unittest.TestCase):
         template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
-        keyboard_scope = script.split("function syncMobileViewportHeight()", 1)[1]
+        keyboard_scope = script.split("function syncMobileViewportHeight(sample = null)", 1)[1]
         keyboard_scope = keyboard_scope.split("if (window.visualViewport)", 1)[0]
         keyboard_css = css
 
-        self.assertIn("function getKeyboardInset(viewport)", script)
+        self.assertIn("function getKeyboardInset(viewport, layoutHeightOverride = null)", script)
         self.assertIn("window.visualViewport.addEventListener", script)
         self.assertIn("function isChatNearLatest()", script)
         self.assertIn("captureMobileKeyboardOpenAnchor();", script)
@@ -798,7 +939,8 @@ class MessageInteractionStaticTests(unittest.TestCase):
         post_render_scope = script.split("function scheduleMobileViewportPostRender()", 1)[1]
         post_render_scope = post_render_scope.split("function scheduleMobileViewportSync", 1)[0]
         self.assertIn("window.requestAnimationFrame", post_render_scope)
-        self.assertIn('classList.contains("keyboard-open")', keyboard_scope)
+        self.assertIn("The frame height is the only keyboard geometry", keyboard_scope)
+        self.assertNotIn('classList.toggle("keyboard-open"', keyboard_scope)
         self.assertIn("margin-bottom: var(--keyboard-offset, 0px)", keyboard_css)
         self.assertEqual(keyboard_css.count("margin-bottom: var(--keyboard-offset, 0px)"), 1)
         self.assertIn("padding-bottom: 52px !important", keyboard_css)
@@ -1073,7 +1215,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         bubble_index = send_scope.index('addMessage("You", message, "user"')
         typing_index = send_scope.index("showTyping(requestState)")
         self.assertLess(detach_index, bubble_index)
-        self.assertLess(send_scope.index('input.value = ""'), bubble_index)
+        self.assertLess(bubble_index, send_scope.index("resetComposerAfterAcceptedSend();"))
         self.assertLess(send_scope.index("resetAttachmentInputs()", detach_index), bubble_index)
         self.assertLess(bubble_index, typing_index)
         self.assertIn("index === invalidIndex", validation_scope)
@@ -1133,7 +1275,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         )
         self.assertIn("setupMobileUserLongPress(message, bubble, rawText)", message_scope)
 
-    def test_sent_image_gallery_has_professional_count_layouts_and_phone_bound(self):
+    def test_sent_image_gallery_has_professional_count_layouts_and_three_image_card_composition(self):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         presentation_css = css.split("SENT USER ATTACHMENT PRESENTATION", 1)[1]
         presentation_css = presentation_css.split("COMPOSER FROSTED BACKDROP", 1)[0]
@@ -1141,17 +1283,93 @@ class MessageInteractionStaticTests(unittest.TestCase):
         for count in range(1, 5):
             self.assertIn(f".sent-user-image-gallery-{count}", presentation_css)
         self.assertIn("width: min(380px, 100%)", presentation_css)
-        self.assertIn("width: min(320px, 100%)", presentation_css)
-        self.assertIn("max-height: 240px", presentation_css)
+        self.assertIn("grid-template-columns: minmax(0, 1fr)", presentation_css)
+        self.assertIn("grid-auto-flow: row", presentation_css)
         self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr))", presentation_css)
-        self.assertIn("grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)", presentation_css)
-        self.assertIn("grid-row: 1 / span 2", presentation_css)
         self.assertIn("grid-template-rows: repeat(2, 128px)", presentation_css)
         self.assertIn("width: min(78vw, 310px)", presentation_css)
         self.assertIn("object-fit: contain", presentation_css)
         self.assertIn("background: transparent", presentation_css)
         self.assertIn("overflow: hidden", presentation_css)
         self.assertNotIn("backdrop-filter", presentation_css)
+        one_image_scope = presentation_css.split(".sent-user-image-gallery-1 .sent-image-tile {", 1)[1]
+        one_image_scope = one_image_scope.split(".sent-user-image-gallery-2", 1)[0]
+        self.assertIn("inset: 2px", one_image_scope)
+        self.assertIn("width: auto", one_image_scope)
+        self.assertIn("height: auto", one_image_scope)
+        self.assertIn("transform: rotate(-0.45deg)", one_image_scope)
+        two_image_scope = presentation_css.split(".sent-user-image-gallery-2 .sent-image-tile {", 1)[1]
+        two_image_scope = two_image_scope.split(".sent-user-image-gallery-3", 1)[0]
+        self.assertIn("width: 62%", two_image_scope)
+        self.assertIn("nth-child(1)", two_image_scope)
+        self.assertIn("nth-child(2)", two_image_scope)
+        self.assertIn("rotate(-2.2deg)", two_image_scope)
+        self.assertIn("rotate(1.7deg)", two_image_scope)
+        three_image_scope = presentation_css.split(".sent-user-image-gallery-3 {", 1)[1]
+        three_image_scope = three_image_scope.split(".sent-user-image-gallery-4", 1)[0]
+        self.assertIn("display: block", three_image_scope)
+        self.assertIn("width: min(360px, 78vw)", three_image_scope)
+        self.assertNotIn("calc(100% - 8px)", three_image_scope)
+        self.assertIn("height: clamp(210px, 62vw, 252px)", three_image_scope)
+        self.assertIn("position: absolute", three_image_scope)
+        self.assertIn("aspect-ratio: 4 / 3", three_image_scope)
+        self.assertIn("border: 1px solid color-mix", three_image_scope)
+        self.assertIn("var(--surface-divider)", three_image_scope)
+        self.assertIn("var(--surface-control)", three_image_scope)
+        self.assertIn("nth-child(1)", three_image_scope)
+        self.assertIn("nth-child(2)", three_image_scope)
+        self.assertIn("nth-child(3)", three_image_scope)
+        self.assertIn("object-fit: cover", three_image_scope)
+        self.assertNotIn("content:", three_image_scope)
+        mobile_scope = presentation_css.split("@media (max-width: 767px)", 1)[1]
+        self.assertIn(".sent-user-image-gallery-3", mobile_scope)
+        self.assertIn("height: clamp(198px, 64vw, 232px)", mobile_scope)
+
+    def test_three_image_collage_has_a_definite_footprint_when_cards_are_absolute(self):
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        presentation_css = css.split("SENT USER ATTACHMENT PRESENTATION", 1)[1]
+        presentation_css = presentation_css.split("COMPOSER FROSTED BACKDROP", 1)[0]
+        gallery_scope = presentation_css.split(".sent-user-image-gallery-3 {", 1)[1]
+        gallery_scope = gallery_scope.split(".sent-user-image-gallery-3 .sent-image-tile", 1)[0]
+        card_scope = presentation_css.split(".sent-user-image-gallery-3 .sent-image-tile", 1)[1]
+        card_scope = card_scope.split(".sent-user-image-gallery-4", 1)[0]
+
+        # Absolute cards do not take part in intrinsic sizing, so the gallery
+        # must not derive its width from the fit-content user-message shell.
+        self.assertIn("position: relative", gallery_scope)
+        self.assertIn("width: min(360px, 78vw)", gallery_scope)
+        self.assertIn("height: clamp(210px, 62vw, 252px)", gallery_scope)
+        self.assertNotIn("calc(100% - 8px)", gallery_scope)
+        self.assertIn("position: absolute", card_scope)
+        self.assertIn("width: 57%", card_scope)
+        self.assertIn("aspect-ratio: 4 / 3", card_scope)
+
+    def test_one_to_three_image_collages_share_definite_theme_safe_card_geometry(self):
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        presentation_css = css.split("SENT USER ATTACHMENT PRESENTATION", 1)[1]
+        presentation_css = presentation_css.split("COMPOSER FROSTED BACKDROP", 1)[0]
+        shared_cards = presentation_css.split(".sent-user-image-gallery-1 .sent-image-tile,", 1)[1]
+        shared_cards = shared_cards.split(".sent-user-image-gallery-1 .sent-image-tile {", 1)[0]
+        mobile_scope = presentation_css.split("@media (max-width: 767px)", 1)[1]
+
+        for width, height in (
+            ("width: min(320px, 78vw)", "height: clamp(190px, 52vw, 240px)"),
+            ("width: min(340px, 78vw)", "height: clamp(200px, 56vw, 238px)"),
+            ("width: min(360px, 78vw)", "height: clamp(210px, 62vw, 252px)"),
+        ):
+            self.assertIn(width, presentation_css)
+            self.assertIn(height, presentation_css)
+        self.assertIn("position: absolute", shared_cards)
+        self.assertIn("border: 1px solid color-mix", shared_cards)
+        self.assertIn("var(--surface-divider)", shared_cards)
+        self.assertIn("var(--surface-control)", shared_cards)
+        self.assertIn("box-sizing: border-box", shared_cards)
+        self.assertIn("object-fit: cover", presentation_css)
+        for count in range(1, 4):
+            self.assertIn(f".sent-user-image-gallery-{count}", mobile_scope)
+        self.assertIn("height: clamp(188px, 58vw, 232px)", mobile_scope)
+        self.assertIn("height: clamp(196px, 60vw, 234px)", mobile_scope)
+        self.assertIn("height: clamp(198px, 64vw, 232px)", mobile_scope)
 
     def test_sent_document_chips_are_compact_ellipsized_and_theme_driven(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
@@ -1171,12 +1389,14 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("color: var(--surface-text)", presentation_css)
         self.assertIn("color: var(--surface-muted)", presentation_css)
 
-    def test_history_image_metadata_keeps_gallery_shape_without_fake_urls(self):
+    def test_history_images_use_the_persisted_owner_scoped_source(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
         tile_scope = script.split("function createSentImageTile", 1)[1]
         tile_scope = tile_scope.split("function appendUserAttachments", 1)[0]
 
-        self.assertIn("if (attachment.file)", tile_scope)
+        self.assertIn('attachment.url.startsWith("/message-attachments/")', tile_scope)
+        self.assertIn("if (persistedUrl || attachment.file)", tile_scope)
+        self.assertIn("image.src = persistedUrl", tile_scope)
         self.assertIn("reader.readAsDataURL(attachment.file)", tile_scope)
         self.assertIn('tile.classList.add("sent-image-tile-unavailable")', tile_scope)
         self.assertIn("createUnavailableImageContent(attachment)", tile_scope)
@@ -1284,7 +1504,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
             'composerForm.addEventListener("submit", closeMessageActionMenu)',
             script,
         )
-        self.assertIn("[micBtn].forEach", script)
+        self.assertNotIn("micBtn", script)
         for handler in (
             "attachBtn.onclick",
             "attachImage.onclick",
@@ -1336,6 +1556,93 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("window.visualViewport", script)
         self.assertIn("window.addEventListener(\"orientationchange\", onViewportChange)", script)
         self.assertIn("width: min(230px, calc(100vw - 24px))", css)
+
+    def test_image_viewer_contract_covers_delegation_gestures_and_accessibility(self):
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+
+        for control in (
+            "imageLightboxStage",
+            "lightboxCloseBtn",
+            "lightboxZoomOutBtn",
+            "lightboxZoomInBtn",
+            "lightboxDownloadBtn",
+            "lightboxShareBtn",
+            "lightboxPreviousBtn",
+            "lightboxNextBtn",
+        ):
+            self.assertIn(f'id="{control}"', template)
+        self.assertIn('role="dialog"', template)
+        self.assertIn('aria-modal="true"', template)
+        self.assertGreater(
+            template.index('id="imageLightbox"'),
+            template.index('id="mediaGenerationPanel"'),
+        )
+        self.assertGreater(
+            template.index('script_v2.js'),
+            template.index('id="imageLightbox"'),
+        )
+        for helper in (
+            "function openImageLightbox",
+            "function closeImageLightbox",
+            "function setImageViewerZoom",
+            "function setImageViewerZoomAtPoint",
+            "function moveImageViewer",
+            "async function downloadLightboxImage",
+            "async function shareLightboxImage",
+            "function startImageViewerGesture",
+            "function moveImageViewerGesture",
+            "function endImageViewerGesture",
+            "function cancelImageViewerGesture",
+            "function clearImageViewerGestureState",
+            "function handleImageViewerTouch",
+        ):
+            self.assertIn(helper, script)
+        self.assertIn('chat.addEventListener("click"', script)
+        self.assertIn('imageLightboxStage.addEventListener("wheel"', script)
+        self.assertIn('imageLightboxStage.addEventListener("pointerdown"', script)
+        self.assertIn('imageLightboxStage.addEventListener("pointercancel"', script)
+        self.assertIn('imageLightboxStage.addEventListener("lostpointercapture"', script)
+        self.assertIn('imageLightboxStage.addEventListener("touchstart"', script)
+        self.assertIn('imageLightboxStage.addEventListener("touchmove"', script)
+        self.assertIn('imageLightboxStage.addEventListener("touchcancel"', script)
+        self.assertIn("window.PointerEvent", script)
+        self.assertIn("gesture.kind === \"drag\"", script)
+        self.assertIn("!imageViewerState.suppressSwipe", script)
+        self.assertIn("setImageViewerZoomAtPoint(", script)
+        self.assertIn('event.key === "Escape"', script)
+        self.assertIn('event.key === "ArrowLeft"', script)
+        self.assertIn('event.key === "ArrowRight"', script)
+        self.assertIn("navigator.share", script)
+        self.assertIn("URL.revokeObjectURL(objectUrl)", script)
+        self.assertIn("appendAssistantImageMarkdown", script)
+        self.assertIn("touch-action: none", css)
+        self.assertIn("-webkit-user-drag: none", css)
+        self.assertIn("env(safe-area-inset-top)", css)
+        self.assertIn(".image-lightbox-nav", css)
+
+    def test_recent_chats_and_missing_conversations_have_visible_recovery_states(self):
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+        load_scope = script.split("async function loadConversations()", 1)[1]
+        load_scope = load_scope.split("// LOAD SINGLE CONVERSATION", 1)[0]
+        conversation_scope = script.split("async function loadConversation(id)", 1)[1]
+        conversation_scope = conversation_scope.split("// NEW CHAT", 1)[0]
+        open_scope = script.split("async function openConversation(id, button)", 1)[1]
+        open_scope = open_scope.split("// RELOAD HISTORY", 1)[0]
+
+        self.assertIn("function renderRecentChatsState(message, retryable = false)", script)
+        self.assertIn('renderRecentChatsState("No chats yet.")', load_scope)
+        self.assertIn('renderRecentChatsState("Could not load recent chats.", true)', load_scope)
+        self.assertIn('recentChats.setAttribute("aria-busy", "true")', load_scope)
+        self.assertIn('recentChats.removeAttribute("aria-busy")', load_scope)
+        self.assertIn("res.status === 404", conversation_scope)
+        self.assertIn('showAttachmentError("This chat is no longer available.")', conversation_scope)
+        self.assertIn("await loadConversations();", conversation_scope)
+        self.assertIn("if (await loadConversation(id))", open_scope)
+        self.assertIn(".recent-chats-state", css)
+        self.assertIn(".recent-chats-retry", css)
 
 
 if __name__ == "__main__":

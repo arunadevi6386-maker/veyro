@@ -29,7 +29,10 @@ class GeminiFastFallbackTests(unittest.TestCase):
 
     def test_fast_uses_gemini_primary_and_records_metadata(self):
         with patch.object(ai, "_MODEL_ROUTER", self.router), patch(
-            "services.ai.gemini_text", return_value="gemini answer",
+            "services.ai.gemini_text",
+            return_value=ai.normalized_text_result(
+                "gemini", "gemini-flash-lite-latest", "gemini answer", TEXT_FAST,
+            ),
         ) as gemini:
             self.assertEqual(ai.complete_text([], request_class=TEXT_FAST), "gemini answer")
 
@@ -53,19 +56,22 @@ class GeminiFastFallbackTests(unittest.TestCase):
         ])
 
     @patch("services.ai.requests.post")
-    def test_gemini_output_uses_final_output_safety(self, post):
+    def test_gemini_output_normalizes_before_shared_final_output_safety(self, post):
         post.return_value = _gemini_response(
             "Analysis: private notes\n\nFinal answer: Safe answer"
         )
         self.assertEqual(
-            ai.gemini_text([], 0, 8, "gemini-flash-lite-latest", TEXT_FAST),
+            ai._final_user_facing_text(
+                ai.gemini_text([], 0, 8, "gemini-flash-lite-latest", TEXT_FAST).final_text,
+                "gemini", TEXT_FAST,
+            ),
             "Safe answer",
         )
 
     @patch("services.ai.requests.post")
     def test_gemini_malformed_response_is_not_fake_success(self, post):
         post.return_value = MagicMock(status_code=200, headers={}, json=lambda: {"candidates": []})
-        with self.assertRaises(ai.ProviderUnavailableError):
+        with self.assertRaises(ai.ProviderResponseFormatError):
             ai.gemini_text([], 0, 8, "gemini-flash-lite-latest", TEXT_FAST)
 
     def test_gemini_timeout_falls_back_to_openrouter(self):

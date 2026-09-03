@@ -11,6 +11,7 @@ activate_test_database()
 
 from app import app, build_chat_messages
 from database import create_conversation, create_user, delete_user, get_user_by_email
+from services.ai import MAX_TOKENS
 from services.model_router import TEXT_GENERAL, TEXT_REASONING
 from services.prompt_generation import build_prompt_generation_messages
 from services.prompts import THINK_MODE_BLOCK, compose_system_prompt
@@ -74,6 +75,7 @@ class ThinkModeRouteTests(unittest.TestCase):
             self.assertTrue(response.get_json()["think_enabled"])
             self.assertEqual(response.get_json()["response_mode"], "fast")
             self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_REASONING)
+            self.assertEqual(complete.call_args.kwargs["max_tokens"], MAX_TOKENS)
             self.assertIn("Think capability: Enabled", complete.call_args.args[0][0]["content"])
 
     def test_think_prompt_requests_a_summary_not_private_reasoning(self):
@@ -103,17 +105,15 @@ class ThinkModeFrontendTests(unittest.TestCase):
         cls.script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
         cls.css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
 
-    def test_think_is_the_first_functional_skill_with_accessible_state(self):
+    def test_think_is_a_response_control_not_a_skills_entry(self):
         panel = self.template.split('id="skillsPanel"', 1)[1].split('id="historyPanel"', 1)[0]
-        self.assertIn('id="thinkToggle"', panel)
-        self.assertIn('role="switch"', panel)
-        self.assertIn('aria-checked="false"', panel)
-        self.assertIn('class="skills-menu"', panel)
-        self.assertNotIn('class="workspace-panel skills-panel"', panel)
-        self.assertNotIn('id="skillsClose"', panel)
-        self.assertNotIn("Create Task", panel)
-        self.assertIn('id="deepResearchToggle"', panel)
-        self.assertLess(panel.index('id="thinkToggle"'), panel.index('id="deepResearchToggle"'))
+        response_controls = self.template.split('id="responseModePopover"', 1)[1].split('id="visionBtn"', 1)[0]
+        self.assertNotIn('id="thinkToggle"', panel)
+        self.assertNotIn('id="deepResearchToggle"', panel)
+        self.assertIn('class="skills-empty"', panel)
+        self.assertIn('id="thinkToggle"', response_controls)
+        self.assertIn('role="switch"', response_controls)
+        self.assertIn('aria-checked="false"', response_controls)
 
     def test_preference_snapshot_and_request_keep_think_independent_of_response_mode(self):
         self.assertIn("think_enabled: false", self.script)
@@ -124,12 +124,12 @@ class ThinkModeFrontendTests(unittest.TestCase):
         self.assertIn('saveUserPreference("think_enabled"', self.script)
         self.assertIn("return userPreferences.think_enabled || responseMode === \"smart\" ? \"think\" : \"chat\";", self.script)
 
-    def test_skills_control_is_theme_and_accent_token_based(self):
+    def test_response_controls_are_theme_and_accent_token_based(self):
         self.assertIn(".skills-menu", self.css)
-        self.assertIn("position: fixed;", self.css.split(".skills-menu", 1)[1].split(".skill-item", 1)[0])
-        self.assertIn(".skill-item.is-active", self.css)
+        self.assertIn("position: fixed;", self.css.split(".skills-menu", 1)[1].split(".skills-menu[hidden]", 1)[0])
+        self.assertIn(".response-mode-capability-toggle.is-active", self.css)
         self.assertIn("var(--accent-color)", self.css)
-        self.assertIn(".skill-item:focus-visible", self.css)
+        self.assertIn(".response-mode-capability-toggle:focus-visible", self.css)
         self.assertIn("width: min(292px, calc(100vw - 20px));", self.css)
         self.assertIn("var(--surface-text)", self.css.split(".skills-menu", 1)[1].split(".skill-item", 1)[0])
 
@@ -146,7 +146,7 @@ class ThinkModeFrontendTests(unittest.TestCase):
         self.assertIn('event.key === "Escape"', self.script)
         self.assertIn("!skillsPanel.contains(event.target)", self.script)
         self.assertIn("!skillsPanelTrigger?.contains(event.target)", self.script)
-        self.assertIn("closeSkillsPanel();", self.script.split("function toggleThink()", 1)[1].split("async function saveUserPreference", 1)[0])
+        self.assertIn("closeResponseModePopover();", self.script.split("function toggleThink()", 1)[1].split("async function saveUserPreference", 1)[0])
 
 
 if __name__ == "__main__":

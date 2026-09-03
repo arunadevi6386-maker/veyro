@@ -15,10 +15,14 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from services.ai import (
     MAX_TOKENS,
+    NORMAL_CHAT_MAX_TOKENS,
     ProviderOutputSafetyError,
+    ProviderInvalidRequestError,
     ProviderUnavailableError,
     ProviderRateLimitError,
+    ProviderResponseFormatError,
     TEXT_FAST,
+    TEXT_GENERAL,
     complete_text,
     describe_images,
     ensure_final_user_facing_text,
@@ -37,6 +41,7 @@ from services.research import (
     build_deep_research_context,
     normalise_search_sources,
 )
+from services.provider_errors import provider_http_semantics
 from services.attachment_context import build_attachment_context
 from services.delivery import (
     delivery_instruction,
@@ -53,6 +58,12 @@ from services.pdf_generation import (
     inline_pdf_content,
     pdf_request_uses_previous_answer,
     resolve_generated_pdf,
+)
+from services.message_attachment_storage import (
+    MessageAttachmentStorageError,
+    discard_stored_message_images,
+    resolve_message_image,
+    store_message_images,
 )
 from services.input_protection import (
     MAX_EMAIL_CHARS,
@@ -75,6 +86,14 @@ from services.prompt_generation import (
     PromptGenerationValidationError,
     build_prompt_generation_messages,
 )
+from services.utilities import (
+    UtilityError,
+    calculate,
+    current_datetime_payload,
+    execute_chat_utility,
+    parse_reminder_schedule,
+    validate_reminder_title,
+)
 
 import os
 import sqlite3
@@ -96,6 +115,7 @@ from database import (
     load_message_records,
     load_messages_before,
     get_all_conversations,
+    search_owned_conversations,
     update_conversation_title,
     get_conversation_title,
     rename_conversation,
@@ -135,8 +155,18 @@ from database import (
     get_user_subscription,
     set_user_subscription_plan,
     get_generated_file_for_user,
+    get_message_image_for_user,
     get_latest_assistant_message,
     save_assistant_generated_file,
+    create_reminder,
+    list_owned_reminders,
+    cancel_owned_reminder,
+    get_due_owned_reminders,
+    create_task,
+    list_owned_tasks,
+    get_owned_task,
+    update_owned_task,
+    delete_owned_task,
 )
 from services.subscription_catalog import (
     PLAN_CODES,
@@ -161,11 +191,21 @@ from services.admin_security import (
     install_request_security,
 )
 from services.admin_settings import get_setting, public_runtime_settings
+from services.operational_metrics import (
+    finish_ask_latency_trace,
+    latency_stage,
+    observe_application_failure,
+    observe_database_failure,
+    observe_http_response,
+    start_ask_latency_trace,
+    start_request_observation,
+)
 
 load_dotenv()
 
 app = Flask(__name__)
 app.config["GENERATED_FILES_ROOT"] = os.path.join(app.instance_path, "generated_files")
+app.config["MESSAGE_ATTACHMENTS_ROOT"] = os.path.join(app.instance_path, "message_attachments")
 # Multipart framing needs a little room above the enforced 20 MB attachment
 # payload cap.  Attachment validation still rejects anything above that cap.
 app.config["MAX_CONTENT_LENGTH"] = 21 * 1024 * 1024
@@ -205,16 +245,51 @@ def request_entity_too_large(_error):
     }), 413
 
 
-def _generic_json_error():
-    return jsonify({
+def _generic_json_error(error_class=None):
+    response = jsonify({
         "error": "Something went wrong. Please try again."
-    }), 500
+    })
+    # This fixed category helps load testing distinguish a database failure
+    # from an application failure without exposing a driver message, query,
+    # URL, credential, or attachment content.
+    if error_class == "database":
+        response.headers["X-Veyro-Error-Class"] = "database"
+    return response, 500
+
+
+_PROVIDER_FAILURES = (
+    ProviderRateLimitError,
+    ProviderOutputSafetyError,
+    ProviderResponseFormatError,
+    ProviderUnavailableError,
+    ProviderInvalidRequestError,
+)
+
+
+def provider_error_response(error):
+    """Return the sole safe HTTP mapping for provider failure classes."""
+    semantics = provider_http_semantics(error)
+    payload = {"error": semantics.error}
+    # Preserve the established compact rate-limit response while ensuring no
+    # non-rate-limit class can inherit 429 semantics.
+    if semantics.status_code != 429:
+        payload.update({"error_code": semantics.error_code, "retryable": semantics.retryable})
+    if semantics.include_retry_after and isinstance(error.retry_after, int):
+        payload["retry_after"] = error.retry_after
+    response = jsonify(payload)
+    if "retry_after" in payload:
+        response.headers["Retry-After"] = str(payload["retry_after"])
+    return response, semantics.status_code
 
 
 @app.errorhandler(Exception)
 def handle_unhandled_exception(error):
     if isinstance(error, HTTPException):
         return error
+    observe_application_failure()
+    is_database_error = isinstance(error, sqlite3.Error)
+    if is_database_error:
+        observe_database_failure()
     print("UNHANDLED ERROR:", type(error).__name__)
     if request.path == "/health":
         return jsonify({"status": "unhealthy"}), 503
@@ -234,7 +309,7 @@ def handle_unhandled_exception(error):
             "/admin/",
         ))
     ):
-        return _generic_json_error()
+        return _generic_json_error("database" if is_database_error else None)
     return "Something went wrong. Please try again.", 500
 
 
@@ -248,8 +323,20 @@ def health():
             conn.close()
         return jsonify({"status": "ok"}), 200
     except Exception:
+        observe_database_failure()
         print("HEALTH ERROR:", "database")
         return jsonify({"status": "unhealthy"}), 503
+
+
+@app.before_request
+def observe_request_start():
+    start_request_observation()
+
+
+@app.after_request
+def observe_request_end(response):
+    observe_http_response(response.status_code)
+    return response
 
 if _hosted_https_environment():
     # Railway terminates HTTPS before forwarding requests to Flask. Trust only
@@ -382,12 +469,13 @@ def require_conversation_access(conversation_id, user_id):
     return None
 
 
-def _system_prompt_for(response_mode=None, think_enabled=False, deep_research_enabled=False):
+def _system_prompt_for(response_mode=None, think_enabled=False, deep_research_enabled=False, response_style="default"):
     # Return the canonical system prompt dict for a response mode.
     if (
         normalize_response_mode(response_mode) == RESPONSE_MODE_NORMAL
         and not think_enabled
         and not deep_research_enabled
+        and response_style == "default"
     ):
         return SYSTEM_PROMPT
     return {
@@ -396,16 +484,18 @@ def _system_prompt_for(response_mode=None, think_enabled=False, deep_research_en
             response_mode,
             think_enabled=think_enabled,
             deep_research_enabled=deep_research_enabled,
+            response_style=response_style,
         ),
     }
 
 
-def build_chat_messages(conversation_id, response_mode=None, think_enabled=False, deep_research_enabled=False):
+def build_chat_messages(conversation_id, response_mode=None, think_enabled=False, deep_research_enabled=False, response_style="default"):
 
     system_prompt = _system_prompt_for(
         response_mode,
         think_enabled=think_enabled,
         deep_research_enabled=deep_research_enabled,
+        response_style=response_style,
     )
     messages = [system_prompt.copy()]
 
@@ -437,16 +527,26 @@ def build_chat_messages(conversation_id, response_mode=None, think_enabled=False
     )
 
 
-def build_chat_messages_before(conversation_id, before_message_id, response_mode=None, think_enabled=False, deep_research_enabled=False):
+def build_chat_messages_before(conversation_id, before_message_id, response_mode=None, think_enabled=False, deep_research_enabled=False, response_style="default"):
     """Build provider history before a response that is being regenerated."""
     system_prompt = _system_prompt_for(
         response_mode,
         think_enabled=think_enabled,
         deep_research_enabled=deep_research_enabled,
+        response_style=response_style,
     )
     messages = [system_prompt.copy()]
 
-    for role, text in load_messages_before(conversation_id, before_message_id):
+    for row in load_messages_before(conversation_id, before_message_id):
+        # SQLite rows can be unpacked as value tuples. PostgreSQL's
+        # compatibility rows are mappings, however, and unpacking one yields
+        # its column names ("role", "message") rather than the stored values.
+        # Read by column name whenever that stable interface is available.
+        if hasattr(row, "keys"):
+            role = row["role"]
+            text = row["message"]
+        else:
+            role, text = row
         messages.append({
             "role": role,
             "content": (text or "")[:MAX_MESSAGE_CHARS],
@@ -579,12 +679,22 @@ def generated_file_payload(generated_file):
     }
 
 
+def message_attachment_payload(attachment):
+    """Expose a saved image only through the authenticated application route."""
+    payload = dict(attachment)
+    attachment_id = payload.get("id")
+    if payload.get("kind") == "image" and attachment_id:
+        payload["url"] = f"/message-attachments/{attachment_id}"
+    return payload
+
+
 def build_search_context(prompt, message):
     """Keep optional web context additive and retain only real search sources."""
     if not message or not needs_internet(message):
         return prompt, []
 
-    search = internet_search(message)
+    with latency_stage("context"):
+        search = internet_search(message)
     if not isinstance(search, dict) or "error" in search:
         return prompt, []
 
@@ -1035,9 +1145,160 @@ SETTINGS_PREFERENCE_FIELDS = {
     "deep_research_enabled",
     "text_size",
     "icon_size",
+    "response_style",
 }
 
 SETTINGS_SIZE_VALUES = {"small", "default", "large"}
+SETTINGS_RESPONSE_STYLES = {"default", "concise", "professional", "friendly", "technical"}
+REMINDER_SCHEDULER_REQUIRED = True
+
+
+def reminder_api_payload(reminder):
+    return {
+        "reminder": reminder,
+        "scheduler_required": REMINDER_SCHEDULER_REQUIRED,
+        "delivery_status": "SCHEDULER_REQUIRED",
+    }
+
+
+@app.route("/api/utilities/current-datetime")
+def utility_current_datetime():
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    try:
+        timezone_name = request.args.get("timezone")
+        return jsonify({"current_datetime": current_datetime_payload(timezone_name)})
+    except UtilityError as error:
+        return jsonify({"error": error.message, "error_code": error.code}), 400
+
+
+@app.route("/api/utilities/calculate", methods=["POST"])
+def utility_calculate():
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or set(payload) != {"expression"}:
+        return jsonify({"error": "Provide only a calculator expression."}), 400
+    try:
+        result = calculate(payload["expression"])
+        return jsonify({"expression": payload["expression"], "result": result})
+    except UtilityError as error:
+        return jsonify({"error": error.message, "error_code": error.code}), 400
+
+
+@app.route("/api/reminders", methods=["GET", "POST"])
+def reminders():
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    if request.method == "GET":
+        include_cancelled = request.args.get("include_cancelled") == "true"
+        return jsonify({
+            "reminders": list_owned_reminders(user_id, include_cancelled),
+            "scheduler_required": REMINDER_SCHEDULER_REQUIRED,
+            "delivery_status": "SCHEDULER_REQUIRED",
+        })
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or set(payload) != {"title", "scheduled_for", "timezone"}:
+        return jsonify({"error": "Provide title, scheduled_for, and timezone."}), 400
+    try:
+        title = validate_reminder_title(payload["title"])
+        scheduled_utc, timezone_name = parse_reminder_schedule(
+            payload["scheduled_for"], payload["timezone"]
+        )
+        reminder = create_reminder(user_id, title, scheduled_utc, timezone_name)
+        return jsonify(reminder_api_payload(reminder)), 201
+    except UtilityError as error:
+        return jsonify({"error": error.message, "error_code": error.code}), 400
+
+
+@app.route("/api/reminders/<int:reminder_id>", methods=["DELETE"])
+def cancel_reminder(reminder_id):
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    reminder = cancel_owned_reminder(user_id, reminder_id)
+    if reminder is None:
+        return jsonify({"error": "Reminder not found."}), 404
+    return jsonify(reminder_api_payload(reminder))
+
+
+@app.route("/api/reminders/due")
+def due_reminders():
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    return jsonify({
+        "reminders": get_due_owned_reminders(user_id),
+        "scheduler_required": REMINDER_SCHEDULER_REQUIRED,
+        "delivery_status": "SCHEDULER_REQUIRED",
+    })
+
+
+def task_api_payload(task):
+    return {
+        "task": task,
+        "task_tracking": "WORKING",
+        "proactive_task_notification": "SCHEDULER_REQUIRED",
+    }
+
+
+@app.route("/api/tasks", methods=["GET", "POST"])
+def tasks():
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    if request.method == "GET":
+        return jsonify({
+            "tasks": list_owned_tasks(user_id, request.args.get("include_closed") == "true"),
+            "task_tracking": "WORKING",
+            "proactive_task_notification": "SCHEDULER_REQUIRED",
+        })
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or set(payload) - {"title", "due_at", "timezone"} or "title" not in payload:
+        return jsonify({"error": "Provide a task title and optional due_at/timezone."}), 400
+    try:
+        title = validate_reminder_title(payload["title"])
+        due_at = timezone_name = None
+        if payload.get("due_at") is not None or payload.get("timezone") is not None:
+            if not payload.get("due_at") or not payload.get("timezone"):
+                raise UtilityError("invalid_schedule", "Provide both due_at and timezone, or neither.")
+            due_datetime, timezone_name = parse_reminder_schedule(payload["due_at"], payload["timezone"])
+            due_at = due_datetime.isoformat().replace("+00:00", "Z")
+        return jsonify(task_api_payload(create_task(user_id, title, due_at, timezone_name))), 201
+    except UtilityError as error:
+        return jsonify({"error": error.message, "error_code": error.code}), 400
+
+
+@app.route("/api/tasks/<int:task_id>", methods=["GET", "PATCH", "DELETE"])
+def task_detail(task_id):
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    if request.method == "GET":
+        task = get_owned_task(user_id, task_id)
+        return (jsonify(task_api_payload(task)), 200) if task else (jsonify({"error": "Task not found."}), 404)
+    if request.method == "DELETE":
+        return (jsonify({"success": True}), 200) if delete_owned_task(user_id, task_id) else (jsonify({"error": "Task not found."}), 404)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not payload or set(payload) - {"title", "due_at", "timezone", "status"}:
+        return jsonify({"error": "Unsupported task update."}), 400
+    try:
+        updates = dict(payload)
+        if "title" in updates: updates["title"] = validate_reminder_title(updates["title"])
+        if "status" in updates and updates["status"] not in {"open", "completed", "cancelled"}:
+            raise UtilityError("invalid_task_status", "Task status must be open, completed, or cancelled.")
+        if "due_at" in updates or "timezone" in updates:
+            if not updates.get("due_at") or not updates.get("timezone"):
+                raise UtilityError("invalid_schedule", "Update due_at and timezone together.")
+            due_datetime, timezone_name = parse_reminder_schedule(updates["due_at"], updates["timezone"])
+            updates["due_at"] = due_datetime.isoformat().replace("+00:00", "Z"); updates["timezone"] = timezone_name
+        task = update_owned_task(user_id, task_id, updates)
+        return (jsonify(task_api_payload(task)), 200) if task else (jsonify({"error": "Task not found."}), 404)
+    except UtilityError as error:
+        return jsonify({"error": error.message, "error_code": error.code}), 400
 
 
 def subscription_api_payload(user_id):
@@ -1113,6 +1374,9 @@ def user_settings():
         if key in {"text_size", "icon_size"}:
             if not isinstance(value, str) or value not in SETTINGS_SIZE_VALUES:
                 return jsonify({"error": "Size settings must be Small, Default, or Large."}), 400
+        elif key == "response_style":
+            if not isinstance(value, str) or value not in SETTINGS_RESPONSE_STYLES:
+                return jsonify({"error": "Unsupported response style."}), 400
         elif type(value) is not bool:
             return jsonify({"error": "Settings values must be booleans."}), 400
 
@@ -1144,22 +1408,35 @@ def user_profile():
     return jsonify({"profile": profile})
 
 
+def legal_page_context():
+    """Return an explicit, safe legal-page return route from the request."""
+    source = request.args.get("from", "")
+    destinations = {
+        "login": ("/login", "Back to login"),
+        "register": ("/register", "Back to register"),
+        "settings": ("/", "Back to chat"),
+    }
+    destination, label = destinations.get(source, ("/login", "Back to login"))
+    return {
+        "legal_source": source if source in destinations else "direct",
+        "legal_back_href": destination,
+        "legal_back_label": label,
+    }
+
+
 @app.route("/privacy")
 def privacy_page():
-
-    return render_template("privacy.html")
+    return render_template("privacy.html", **legal_page_context())
 
 
 @app.route("/terms")
 def terms_page():
-
-    return render_template("terms.html")
+    return render_template("terms.html", **legal_page_context())
 
 
 @app.route("/acceptable-use")
 def acceptable_use_page():
-
-    return render_template("acceptable_use.html")
+    return render_template("acceptable_use.html", **legal_page_context())
 
 
 @app.route("/auth/google/consent", methods=["GET", "POST"])
@@ -1418,6 +1695,10 @@ def home():
         account_profile=account_profile,
         subscription_plan_name=subscription_plan["name"],
         subscription_top_action=get_subscription_action_state(subscription_plan["code"]),
+        # Temporary viewport diagnostics remain available for local device
+        # debugging, but a hosted Railway/HTTPS response never exposes their
+        # activation path to ordinary users.
+        viewport_diagnostics_enabled=not _hosted_https_environment(),
     )
 
 
@@ -1563,6 +1844,29 @@ def conversations():
         return _generic_json_error()
 
 
+@app.route("/api/conversations/search")
+def conversation_search():
+    """Return a small owner-scoped sidebar search result set."""
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    query = request.args.get("q", "")
+    if not isinstance(query, str):
+        return jsonify({"error": "Search query is invalid."}), 400
+    query = query.strip()
+    if len(query) < 2:
+        return jsonify({"error": "Enter at least 2 characters."}), 400
+    if len(query) > 80:
+        return jsonify({"error": "Search query is too long."}), 400
+    try:
+        return jsonify({"results": search_owned_conversations(user_id, query)})
+    except ValueError:
+        return jsonify({"error": "Search query is invalid."}), 400
+    except Exception:
+        print("CONVERSATION SEARCH ERROR:", "Exception")
+        return _generic_json_error()
+
+
 # ==========================================================
 # LOAD CONVERSATION
 # ==========================================================
@@ -1604,9 +1908,10 @@ def conversation(conversation_id):
                 "feedback": message.get("rating")
                 if message["role"] == "assistant"
                 else None,
-                "attachments": message.get("attachments", [])
-                if message["role"] == "user"
-                else [],
+                "attachments": [
+                    message_attachment_payload(attachment)
+                    for attachment in message.get("attachments", [])
+                ] if message["role"] == "user" else [],
                 "selected_context": message.get("selected_context")
                 if message["role"] == "user"
                 else None,
@@ -1642,6 +1947,30 @@ def generated_file_download(file_id):
         mimetype="application/pdf",
         as_attachment=request.args.get("download") == "1",
         download_name=generated_file["display_name"],
+        conditional=True,
+        max_age=0,
+    )
+
+
+@app.route("/message-attachments/<attachment_id>")
+def message_attachment_image(attachment_id):
+    """Serve one persisted chat image to its conversation owner only."""
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    attachment = get_message_image_for_user(attachment_id, user_id)
+    if attachment is None:
+        return jsonify({"error": "Attachment not found."}), 404
+    target = resolve_message_image(
+        app.config["MESSAGE_ATTACHMENTS_ROOT"], attachment["storage_key"],
+    )
+    if target is None:
+        return jsonify({"error": "Attachment not found."}), 404
+    return send_file(
+        target,
+        mimetype=attachment["mime_type"],
+        as_attachment=False,
+        download_name=attachment["display_name"],
         conditional=True,
         max_age=0,
     )
@@ -1847,7 +2176,7 @@ def regenerate_response():
         reply = complete_text(
             messages,
             temperature=0.3,
-            max_tokens=MAX_TOKENS,
+            max_tokens=NORMAL_CHAT_MAX_TOKENS,
             request_class=TEXT_FAST,
         )
         reply = ensure_final_user_facing_text(reply)
@@ -1870,16 +2199,8 @@ def regenerate_response():
             "reply": reply,
             "assistant_message_id": assistant_message_id,
         })
-    except (ProviderRateLimitError, ProviderOutputSafetyError) as provider_error:
-        payload = {
-            "error": "AI service is busy right now. Please try again shortly."
-        }
-        if isinstance(provider_error.retry_after, int):
-            payload["retry_after"] = provider_error.retry_after
-        response = jsonify(payload)
-        if "retry_after" in payload:
-            response.headers["Retry-After"] = str(payload["retry_after"])
-        return response, 429
+    except _PROVIDER_FAILURES as provider_error:
+        return provider_error_response(provider_error)
     except Exception as regenerate_error:
         log_ask_error(regenerate_error)
         return _generic_json_error()
@@ -1937,20 +2258,8 @@ def generate_prompt():
             "error_code": error.code,
             "retryable": False,
         }), 400
-    except (ProviderRateLimitError, ProviderOutputSafetyError) as provider_error:
-        payload = {"error": "AI service is busy right now. Please try again shortly."}
-        if isinstance(provider_error.retry_after, int):
-            payload["retry_after"] = provider_error.retry_after
-        response = jsonify(payload)
-        if "retry_after" in payload:
-            response.headers["Retry-After"] = str(payload["retry_after"])
-        return response, 429
-    except ProviderUnavailableError:
-        return jsonify({
-            "error": "AI service timed out or is unavailable. Please try again.",
-            "error_code": "ai_service_unavailable",
-            "retryable": True,
-        }), 503
+    except _PROVIDER_FAILURES as provider_error:
+        return provider_error_response(provider_error)
     except HTTPException:
         raise
     except Exception as error:
@@ -1959,8 +2268,10 @@ def generate_prompt():
 
 @app.route("/ask", methods=["POST"])
 def ask():
+    start_ask_latency_trace()
     try:
-        user_id, auth_error = require_login()
+        with latency_stage("auth"):
+            user_id, auth_error = require_login()
         if auth_error:
             limited = enforce_limit("ask_ip", client_ip())
             if limited:
@@ -1969,11 +2280,14 @@ def ask():
         limited = enforce_limit("ask_user", user_id)
         if limited:
             return limited
-        conversation_id = get_session_conversation_id(user_id)
-        message = request.form.get("message", "").strip()
-        response_mode = normalize_response_mode(request.form.get("response_mode"))
-        think_enabled = request.form.get("think_enabled", "").strip().lower() == "true"
-        deep_research_enabled = request.form.get("deep_research_enabled", "").strip().lower() == "true"
+        with latency_stage("conversation_db"):
+            conversation_id = get_session_conversation_id(user_id)
+        with latency_stage("parse"):
+            message = request.form.get("message", "").strip()
+            response_mode = normalize_response_mode(request.form.get("response_mode"))
+            think_enabled = request.form.get("think_enabled", "").strip().lower() == "true"
+            deep_research_enabled = request.form.get("deep_research_enabled", "").strip().lower() == "true"
+            response_style = get_user_preferences(user_id)["response_style"]
         if think_enabled:
             limited = enforce_limit("think_user", user_id)
             if limited:
@@ -1989,9 +2303,10 @@ def ask():
         )
 
         try:
-            attachments = request_attachments()
-            message = validate_message_length(message)
-            selected_context = request_selected_context(user_id, conversation_id)
+            with latency_stage("input"):
+                attachments = request_attachments()
+                message = validate_message_length(message)
+                selected_context = request_selected_context(user_id, conversation_id)
         except AttachmentInputError as input_error:
             record_attachment_rejection(input_error.error_code)
             return attachment_validation_response(input_error)
@@ -2009,6 +2324,49 @@ def ask():
         if not message and not attachments:
             return jsonify({"error": "Please enter a message or attach a file."}), 400
 
+        # Exact, deterministic utility intents stay local and never enter the
+        # provider/router path. Attachments and selected response context retain
+        # the established AI behavior instead of being reinterpreted here.
+        utility_result = (
+            execute_chat_utility(user_id, message)
+            if not attachments and not selected_context
+            else None
+        )
+        if utility_result is not None:
+            with latency_stage("persistence"):
+                conversation_id, user_message_id = persist_final_user_message_once(
+                    user_id,
+                    conversation_id,
+                    message,
+                    return_message_id=True,
+                )
+                if get_conversation_title(conversation_id) == "New Chat":
+                    update_conversation_title(conversation_id, message[:40], user_id)
+                conversation_id, assistant_message_id = persist_owned_message(
+                    user_id,
+                    conversation_id,
+                    "assistant",
+                    utility_result.reply,
+                    return_message_id=True,
+                )
+            return jsonify({
+                "reply": utility_result.reply,
+                "conversation_id": conversation_id,
+                "user_message_id": user_message_id,
+                "assistant_message_id": assistant_message_id,
+                "attachments": [],
+                "selected_context": None,
+                "response_mode": response_mode,
+                "think_enabled": think_enabled,
+                "deep_research_enabled": deep_research_enabled,
+                "delivery_intents": [],
+                "generated_files": [],
+                "utility": {
+                    "capability": utility_result.capability,
+                    **utility_result.data,
+                },
+            })
+
         delivery_intents = response_delivery_intents(message)
         pdf_requested = "pdf" in delivery_intents
         pdf_source = None
@@ -2023,26 +2381,36 @@ def ask():
                     }), 400
                 pdf_source = ensure_final_user_facing_text(previous_answer["message"])
 
-        conversation_id, user_message_id = persist_final_user_message_once(
-            user_id,
-            conversation_id,
-            message,
-            return_message_id=True,
-        )
-        if selected_context:
-            save_selected_message_context(
-                user_message_id,
-                selected_context["message_id"],
-                selected_context["text"],
-            )
-        save_message_attachments(user_message_id, attachments)
-
-        if get_conversation_title(conversation_id) == "New Chat":
-            update_conversation_title(
-                conversation_id,
-                message[:40] or "Attachments",
+        with latency_stage("persistence"):
+            conversation_id, user_message_id = persist_final_user_message_once(
                 user_id,
+                conversation_id,
+                message,
+                return_message_id=True,
             )
+            if selected_context:
+                save_selected_message_context(
+                    user_message_id,
+                    selected_context["message_id"],
+                    selected_context["text"],
+                )
+            stored_images = store_message_images(
+                app.config["MESSAGE_ATTACHMENTS_ROOT"], user_id, attachments
+            )
+            try:
+                save_message_attachments(user_message_id, attachments, stored_images)
+            except Exception:
+                discard_stored_message_images(
+                    app.config["MESSAGE_ATTACHMENTS_ROOT"], stored_images
+                )
+                raise
+
+            if get_conversation_title(conversation_id) == "New Chat":
+                update_conversation_title(
+                    conversation_id,
+                    message[:40] or "Attachments",
+                    user_id,
+                )
 
         images = [attachment for attachment in attachments if attachment.kind == "image"]
         image_descriptions = describe_images(message, images)
@@ -2075,21 +2443,28 @@ def ask():
                 prompt, response_sources = build_deep_research_context(prompt, message)
             else:
                 prompt, response_sources = build_search_context(prompt, message)
-            messages = build_chat_messages(
-                conversation_id,
-                response_mode=response_mode,
-                think_enabled=think_enabled,
-                deep_research_enabled=deep_research_enabled,
-            )
+            with latency_stage("context"):
+                messages = build_chat_messages(
+                    conversation_id,
+                    response_mode=response_mode,
+                    think_enabled=think_enabled,
+                    deep_research_enabled=deep_research_enabled,
+                    response_style=response_style,
+                )
             if messages and messages[-1]["role"] == "user":
                 messages[-1]["content"] = prompt
             reply = complete_text(
                 messages,
                 temperature=0.3,
-                max_tokens=MAX_TOKENS,
+                max_tokens=(
+                    NORMAL_CHAT_MAX_TOKENS
+                    if request_class in {TEXT_FAST, TEXT_GENERAL}
+                    else MAX_TOKENS
+                ),
                 request_class=request_class,
             )
-            reply = ensure_final_user_facing_text(reply)
+            with latency_stage("output_safety"):
+                reply = ensure_final_user_facing_text(reply)
             if deep_research_enabled:
                 reply = append_verified_source_links(reply, response_sources)
 
@@ -2103,53 +2478,50 @@ def ask():
                 pdf_source if pdf_source is not None else reply,
             )
 
-        conversation_id, assistant_message_id = persist_owned_message(
-            user_id,
-            conversation_id,
-            "assistant",
-            reply,
-            return_message_id=True,
-        )
-        replace_assistant_message_sources(assistant_message_id, response_sources)
-        if generated_pdf is not None:
-            save_assistant_generated_file(assistant_message_id, user_id, generated_pdf)
-        return jsonify({
-            "reply": reply,
-            "conversation_id": conversation_id,
-            "user_message_id": user_message_id,
-            "assistant_message_id": assistant_message_id,
-            "attachments": [attachment.metadata() for attachment in attachments],
-            "selected_context": selected_context,
-            "response_mode": response_mode,
-            "think_enabled": think_enabled,
-            "deep_research_enabled": deep_research_enabled,
-            "delivery_intents": list(delivery_intents),
-            "generated_files": (
-                [generated_file_payload(generated_pdf)] if generated_pdf is not None else []
-            ),
-        })
+        with latency_stage("persistence"):
+            conversation_id, assistant_message_id = persist_owned_message(
+                user_id,
+                conversation_id,
+                "assistant",
+                reply,
+                return_message_id=True,
+            )
+            replace_assistant_message_sources(assistant_message_id, response_sources)
+            if generated_pdf is not None:
+                save_assistant_generated_file(assistant_message_id, user_id, generated_pdf)
+        with latency_stage("serialization"):
+            response = jsonify({
+                "reply": reply,
+                "conversation_id": conversation_id,
+                "user_message_id": user_message_id,
+                "assistant_message_id": assistant_message_id,
+                "attachments": [
+                    message_attachment_payload({
+                        **attachment.metadata(),
+                        **({"id": stored_images[attachment.position]["id"]}
+                           if attachment.position in stored_images else {}),
+                    })
+                    for attachment in attachments
+                ],
+                "selected_context": selected_context,
+                "response_mode": response_mode,
+                "think_enabled": think_enabled,
+                "deep_research_enabled": deep_research_enabled,
+                "delivery_intents": list(delivery_intents),
+                "generated_files": (
+                    [generated_file_payload(generated_pdf)] if generated_pdf is not None else []
+                ),
+            })
+        return response
 
     except PDFGenerationError as pdf_error:
         return jsonify({"error": pdf_error.message, "error_code": pdf_error.code}), pdf_error.status
 
-    except (ProviderRateLimitError, ProviderOutputSafetyError) as provider_error:
-        payload = {
-            "error": "AI service is busy right now. Please try again shortly."
-        }
-        if isinstance(provider_error.retry_after, int):
-            payload["retry_after"] = provider_error.retry_after
+    except MessageAttachmentStorageError:
+        return jsonify({"error": "The attached image could not be saved. Please try again."}), 500
 
-        response = jsonify(payload)
-        if "retry_after" in payload:
-            response.headers["Retry-After"] = str(payload["retry_after"])
-        return response, 429
-
-    except ProviderUnavailableError:
-        return jsonify({
-            "error": "AI service timed out or is unavailable. Please try again.",
-            "error_code": "ai_service_unavailable",
-            "retryable": True,
-        }), 503
+    except _PROVIDER_FAILURES as provider_error:
+        return provider_error_response(provider_error)
 
     except DeepResearchUnavailableError as research_error:
         return jsonify({
@@ -2163,7 +2535,12 @@ def ask():
 
     except Exception as error:
         log_ask_error(error)
-        return _generic_json_error()
+        if isinstance(error, sqlite3.Error):
+            observe_database_failure()
+        observe_application_failure()
+        return _generic_json_error("database" if isinstance(error, sqlite3.Error) else None)
+    finally:
+        finish_ask_latency_trace()
 
 # ==========================================================
 # RENAME CHAT

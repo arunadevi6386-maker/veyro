@@ -38,7 +38,15 @@ class MediaGenerationFrontendTests(unittest.TestCase):
         for field in ("mediaNarrationText", "mediaNarrationLanguage", "mediaNarrationProfile", "useMyScript"):
             self.assertIn(f'id="{field}"', self.html)
         self.assertNotIn("Talk to Veyro", self.html)
-        self.assertNotIn("Voice chat", self.html)
+        panel = self.html.split('id="mediaGenerationPanel"', 1)[1].split('id="imageLightbox"', 1)[0]
+        self.assertNotIn("Voice chat", panel)
+
+    def test_unimplemented_voice_chat_control_is_explicitly_unavailable(self):
+        microphone = self.html.split('id="micBtn"', 1)[1].split("</button>", 1)[0]
+        self.assertIn("disabled", microphone)
+        self.assertIn('aria-disabled="true"', microphone)
+        self.assertIn("Voice chat is not available yet", microphone)
+        self.assertNotIn("voiceMode", self.script)
 
     def test_frontend_uses_only_neutral_media_endpoints_and_safe_rendering(self):
         for endpoint in (
@@ -80,6 +88,24 @@ class MediaGenerationFrontendTests(unittest.TestCase):
         self.assertIn("clearSelectedContext();", self.script)
         self.assertIn("resetComposerMediaMode();", self.script)
         self.assertIn('addMessage("You", payload.prompt, "user", { mediaMode: submittedMode })', self.script)
+
+    def test_accepted_media_request_resets_only_transient_composer_state(self):
+        submit_scope = self.script.split("async function submitComposerMediaGeneration()", 1)[1]
+        submit_scope = submit_scope.split("if (mediaGenerationForm)", 1)[0]
+        reset_scope = self.script.split("function resetComposerAfterAcceptedMediaSend()", 1)[1]
+        reset_scope = reset_scope.split("function enterMediaComposerMode", 1)[0]
+
+        self.assertIn("if (!payload)", submit_scope)
+        self.assertIn("Attachments cannot be included with media generation.", submit_scope)
+        self.assertIn("resetComposerAfterAcceptedMediaSend();", submit_scope)
+        self.assertLess(
+            submit_scope.index('addMessage("You", payload.prompt, "user", { mediaMode: submittedMode })'),
+            submit_scope.index("resetComposerAfterAcceptedMediaSend();"),
+        )
+        self.assertIn("resetComposerAfterAcceptedSend();", reset_scope)
+        self.assertIn("resetComposerMediaMode();", reset_scope)
+        self.assertIn('setMediaGenerationStatus("");', reset_scope)
+        self.assertIn('showAttachmentError("");', reset_scope)
 
     def test_mobile_drawer_rounds_only_its_exposed_right_edge(self):
         self.assertIn("html[data-theme] .sidebar.mobile-open", self.css)

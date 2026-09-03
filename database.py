@@ -1,28 +1,92 @@
 import os
 import sqlite3
+import threading
 import time
 import json
 import uuid
+from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 from werkzeug.security import generate_password_hash, check_password_hash
 from services.subscription_catalog import PLAN_CODES, get_plan, get_plan_limits, get_feature_limit, is_numeric_limit
+from services.database_backend import configured_database_url, detect_database_backend
+from services.database_compat import (
+    DatabaseCompatibilityError,
+    PostgreSQLConnectionPool,
+    is_integrity_error,
+    open_database_connection,
+)
+from services.postgresql_schema import initialize_postgresql_schema
 
+DATABASE_URL = configured_database_url()
+DATABASE_BACKEND = detect_database_backend(DATABASE_URL)
 DATABASE = os.getenv("DATABASE_PATH", "chat_history.db").strip() or "chat_history.db"
 # Bounded wait for volume + Gunicorn writers. Stays under the 30s worker timeout.
 SQLITE_BUSY_TIMEOUT_SECONDS = 15
 CURRENT_TERMS_VERSION = "2026-08-21"
+_POSTGRESQL_POOL = None
+_POSTGRESQL_POOL_LOCK = threading.Lock()
 
 print("=" * 50)
 print("DATABASE: ready")
 print("=" * 50)
 
 
+class PostgreSQLApplicationNotReady(DatabaseCompatibilityError):
+    """Raised before SQLite-specific schema/query code can run on PostgreSQL."""
+
+
 def connect_db():
-    """Shared SQLite connection: timeout for workers, FK enforcement."""
-    conn = sqlite3.connect(DATABASE, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA busy_timeout = %d" % (SQLITE_BUSY_TIMEOUT_SECONDS * 1000))
-    return conn
+    """Open the explicitly selected backend without falling back between them."""
+    pool_size = _postgresql_pool_size()
+    if DATABASE_BACKEND == "postgresql" and pool_size:
+        return _get_postgresql_pool(pool_size).acquire()
+    return open_database_connection(
+        DATABASE_BACKEND,
+        database_path=DATABASE,
+        database_url=DATABASE_URL,
+        sqlite_busy_timeout_seconds=SQLITE_BUSY_TIMEOUT_SECONDS,
+    )
+
+
+def _postgresql_pool_size():
+    """Enable the opt-in process-local PostgreSQL pool with a bounded size."""
+    raw = os.getenv("VEYRO_POSTGRESQL_POOL_SIZE", "").strip()
+    if not raw:
+        return 0
+    try:
+        return min(64, max(1, int(raw)))
+    except ValueError:
+        return 0
+
+
+def _get_postgresql_pool(pool_size):
+    global _POSTGRESQL_POOL
+    with _POSTGRESQL_POOL_LOCK:
+        if (
+            _POSTGRESQL_POOL is None
+            or _POSTGRESQL_POOL.database_url != DATABASE_URL
+            or _POSTGRESQL_POOL.max_size != pool_size
+        ):
+            _POSTGRESQL_POOL = PostgreSQLConnectionPool(
+                DATABASE_URL,
+                max_size=pool_size,
+                acquire_timeout_seconds=SQLITE_BUSY_TIMEOUT_SECONDS,
+            )
+        return _POSTGRESQL_POOL
+
+
+def database_backend_readiness():
+    """Return a non-secret readiness boundary for backend selection."""
+    return {
+        "backend": DATABASE_BACKEND,
+        "connection_layer_configured": True,
+        "application_ready": DATABASE_BACKEND in {"sqlite", "postgresql"},
+        "reason": (
+            None
+            if DATABASE_BACKEND == "sqlite"
+            else "PostgreSQL schema initialization is required before serving requests."
+        ),
+    }
 
 
 def ensure_database_directory():
@@ -170,7 +234,7 @@ def _migrate_assistant_message_feedback(cursor, conn):
 
 
 def _migrate_message_attachments(cursor, conn):
-    """Persist safe attachment metadata only; uploaded bytes and extracted text stay transient."""
+    """Persist metadata plus private keys for normalized user images."""
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS message_attachments (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -180,6 +244,8 @@ def _migrate_message_attachments(cursor, conn):
             display_name TEXT NOT NULL,
             mime_type TEXT NOT NULL,
             byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
+            attachment_id TEXT,
+            storage_key TEXT,
             UNIQUE(message_id, position),
             FOREIGN KEY (message_id) REFERENCES chats(id) ON DELETE CASCADE
         )
@@ -187,6 +253,15 @@ def _migrate_message_attachments(cursor, conn):
     cursor.execute("""
         CREATE INDEX IF NOT EXISTS idx_message_attachments_message_position
         ON message_attachments(message_id, position)
+    """)
+    if not _table_has_column(cursor, "message_attachments", "attachment_id"):
+        cursor.execute("ALTER TABLE message_attachments ADD COLUMN attachment_id TEXT")
+    if not _table_has_column(cursor, "message_attachments", "storage_key"):
+        cursor.execute("ALTER TABLE message_attachments ADD COLUMN storage_key TEXT")
+    cursor.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_message_attachments_attachment_id
+        ON message_attachments(attachment_id)
+        WHERE attachment_id IS NOT NULL
     """)
     conn.commit()
 
@@ -302,6 +377,8 @@ def _migrate_user_preferences(cursor, conn):
                 CHECK (text_size IN ('small', 'default', 'large')),
             icon_size TEXT NOT NULL DEFAULT 'default'
                 CHECK (icon_size IN ('small', 'default', 'large')),
+            response_style TEXT NOT NULL DEFAULT 'default'
+                CHECK (response_style IN ('default', 'concise', 'professional', 'friendly', 'technical')),
             updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )
@@ -321,6 +398,10 @@ def _migrate_user_preferences(cursor, conn):
     if not _table_has_column(cursor, "user_preferences", "icon_size"):
         cursor.execute(
             "ALTER TABLE user_preferences ADD COLUMN icon_size TEXT NOT NULL DEFAULT 'default'"
+        )
+    if not _table_has_column(cursor, "user_preferences", "response_style"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN response_style TEXT NOT NULL DEFAULT 'default'"
         )
     conn.commit()
 
@@ -404,7 +485,74 @@ def _migrate_media_generation(cursor, conn):
     conn.commit()
 
 
+def _migrate_reminders(cursor, conn):
+    """Create owner-scoped scheduled reminder records for the SQLite backend.
+
+    Delivery is deliberately not attempted here: a persistent scheduler is a
+    deployment concern and must claim due reminders atomically in a later
+    integration rather than run as a Flask background thread.
+    """
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS reminders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            title TEXT NOT NULL CHECK (length(title) >= 1 AND length(title) <= 160),
+            scheduled_for TEXT NOT NULL,
+            timezone TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+                CHECK (status IN ('scheduled', 'cancelled')),
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_reminders_user_status_scheduled
+        ON reminders(user_id, status, scheduled_for, id)
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_reminders_due
+        ON reminders(status, scheduled_for, id)
+    """)
+    conn.commit()
+
+
+def _migrate_tasks(cursor, conn):
+    """Create local owner-scoped task tracking; notifications remain external."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            title TEXT NOT NULL CHECK (length(title) >= 1 AND length(title) <= 160),
+            due_at TEXT,
+            timezone TEXT,
+            status TEXT NOT NULL DEFAULT 'open'
+                CHECK (status IN ('open', 'completed', 'cancelled')),
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_tasks_user_status_due
+        ON tasks(user_id, status, due_at, id)
+    """)
+    conn.commit()
+
+
 def init_db():
+    if DATABASE_BACKEND == "postgresql":
+        conn = connect_db()
+        try:
+            initialize_postgresql_schema(conn)
+        finally:
+            conn.close()
+        # PostgreSQL DDL is complete above; this seeds the same bounded admin
+        # roles/settings metadata as SQLite without running SQLite DDL.
+        from services.admin_repository import migrate_admin_schema
+        migrate_admin_schema()
+        return
+
     print("INIT DB CALLED")
     ensure_database_directory()
 
@@ -467,6 +615,8 @@ def init_db():
     _migrate_user_preferences(cursor, conn)
     _migrate_user_subscriptions(cursor, conn)
     _migrate_media_generation(cursor, conn)
+    _migrate_reminders(cursor, conn)
+    _migrate_tasks(cursor, conn)
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rate_limits (
@@ -484,6 +634,173 @@ def init_db():
     # single idempotent migration entry point used by tests and deployments.
     from services.admin_repository import migrate_admin_schema
     migrate_admin_schema()
+
+
+# ==========================================================
+# LOCAL REMINDERS (scheduler delivery intentionally external)
+# ==========================================================
+
+def _reminder_payload(row):
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "title": row["title"],
+        "scheduled_for": row["scheduled_for"],
+        "timezone": row["timezone"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def create_reminder(user_id, title, scheduled_for, timezone_name):
+    """Persist one already-validated reminder for its authenticated owner."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+    scheduled_utc = scheduled_for.astimezone(timezone.utc)
+    serialized_schedule = scheduled_utc.isoformat().replace("+00:00", "Z")
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        cursor = conn.execute(
+            """
+            INSERT INTO reminders (user_id, title, scheduled_for, timezone)
+            VALUES (?, ?, ?, ?)
+            """,
+            (int(user_id), title, serialized_schedule, timezone_name),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM reminders WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        return _reminder_payload(row)
+    finally:
+        conn.close()
+
+
+def list_owned_reminders(user_id, include_cancelled=False):
+    if user_id is None:
+        raise ValueError("user_id is required")
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        if include_cancelled:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE user_id = ? ORDER BY scheduled_for, id",
+                (int(user_id),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE user_id = ? AND status = 'scheduled' ORDER BY scheduled_for, id",
+                (int(user_id),),
+            ).fetchall()
+        return [_reminder_payload(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def cancel_owned_reminder(user_id, reminder_id):
+    if user_id is None:
+        raise ValueError("user_id is required")
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        cursor = conn.execute(
+            """
+            UPDATE reminders
+            SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ? AND status = 'scheduled'
+            """,
+            (int(reminder_id), int(user_id)),
+        )
+        conn.commit()
+        if cursor.rowcount != 1:
+            return None
+        row = conn.execute("SELECT * FROM reminders WHERE id = ? AND user_id = ?", (int(reminder_id), int(user_id))).fetchone()
+        return _reminder_payload(row)
+    finally:
+        conn.close()
+
+
+def get_due_owned_reminders(user_id, now_utc=None):
+    """Return due scheduled rows; does not claim, deliver, or mutate them."""
+    if user_id is None:
+        raise ValueError("user_id is required")
+    reference = now_utc or datetime.now(timezone.utc)
+    serialized_reference = reference.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT * FROM reminders
+            WHERE user_id = ? AND status = 'scheduled' AND scheduled_for <= ?
+            ORDER BY scheduled_for, id
+            """,
+            (int(user_id), serialized_reference),
+        ).fetchall()
+        return [_reminder_payload(row) for row in rows]
+    finally:
+        conn.close()
+
+
+# ==========================================================
+# LOCAL TASKS (tracking only; proactive notification external)
+# ==========================================================
+
+def _task_payload(row):
+    return None if row is None else {
+        "id": int(row["id"]), "title": row["title"], "due_at": row["due_at"],
+        "timezone": row["timezone"], "status": row["status"],
+        "created_at": row["created_at"], "updated_at": row["updated_at"],
+    }
+
+
+def create_task(user_id, title, due_at=None, timezone_name=None):
+    conn = connect_db(); conn.row_factory = sqlite3.Row
+    try:
+        cursor = conn.execute(
+            "INSERT INTO tasks (user_id, title, due_at, timezone) VALUES (?, ?, ?, ?)",
+            (int(user_id), title, due_at, timezone_name),
+        ); conn.commit()
+        return _task_payload(conn.execute("SELECT * FROM tasks WHERE id = ?", (cursor.lastrowid,)).fetchone())
+    finally: conn.close()
+
+
+def list_owned_tasks(user_id, include_closed=False):
+    conn = connect_db(); conn.row_factory = sqlite3.Row
+    try:
+        query = "SELECT * FROM tasks WHERE user_id = ?"
+        if not include_closed: query += " AND status = 'open'"
+        rows = conn.execute(query + " ORDER BY due_at IS NULL, due_at, id", (int(user_id),)).fetchall()
+        return [_task_payload(row) for row in rows]
+    finally: conn.close()
+
+
+def get_owned_task(user_id, task_id):
+    conn = connect_db(); conn.row_factory = sqlite3.Row
+    try: return _task_payload(conn.execute("SELECT * FROM tasks WHERE id = ? AND user_id = ?", (int(task_id), int(user_id))).fetchone())
+    finally: conn.close()
+
+
+def update_owned_task(user_id, task_id, updates):
+    allowed = {"title", "due_at", "timezone", "status"}
+    if not updates or set(updates) - allowed: raise ValueError("unsupported task update")
+    assignments = ", ".join(f"{key} = ?" for key in updates)
+    conn = connect_db(); conn.row_factory = sqlite3.Row
+    try:
+        cursor = conn.execute(f"UPDATE tasks SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?", (*updates.values(), int(task_id), int(user_id)))
+        conn.commit()
+        if cursor.rowcount != 1: return None
+        return get_owned_task(user_id, task_id)
+    finally: conn.close()
+
+
+def delete_owned_task(user_id, task_id):
+    conn = connect_db()
+    try:
+        cursor = conn.execute("DELETE FROM tasks WHERE id = ? AND user_id = ?", (int(task_id), int(user_id)))
+        conn.commit(); return cursor.rowcount == 1
+    finally: conn.close()
 
 
 # ==========================================================
@@ -741,8 +1058,8 @@ def save_selected_message_context(user_message_id, source_assistant_message_id, 
         conn.close()
 
 
-def save_message_attachments(message_id, attachments):
-    """Insert safe metadata idempotently for one already-owned user message."""
+def save_message_attachments(message_id, attachments, stored_images=None):
+    """Insert attachment metadata and private image storage references."""
     if not attachments:
         return
 
@@ -752,19 +1069,24 @@ def save_message_attachments(message_id, attachments):
         for attachment in attachments:
             if hasattr(attachment, "metadata"):
                 attachment = attachment.metadata()
+            else:
+                attachment = dict(attachment)
+            image_storage = (stored_images or {}).get(int(attachment["position"]))
             cursor.execute(
                 """
                 INSERT OR IGNORE INTO message_attachments
-                    (message_id, position, kind, display_name, mime_type, byte_size)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    (message_id, position, kind, display_name, mime_type, byte_size, attachment_id, storage_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     int(message_id),
                     int(attachment["position"]),
                     attachment["kind"],
                     attachment["display_name"],
-                    attachment["mime_type"],
+                    (image_storage or {}).get("mime_type", attachment["mime_type"]),
                     int(attachment["size"]),
+                    (image_storage or {}).get("id"),
+                    (image_storage or {}).get("storage_key"),
                 ),
             )
         conn.commit()
@@ -815,6 +1137,30 @@ def get_generated_file_for_user(file_id, user_id):
               AND conversations.user_id = ? AND chats.role = 'assistant'
             """,
             (str(file_id), int(user_id), int(user_id)),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def get_message_image_for_user(attachment_id, user_id):
+    """Return a user image only when its conversation belongs to that user."""
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            """
+            SELECT attachment.attachment_id, attachment.display_name,
+                   attachment.mime_type, attachment.storage_key
+            FROM message_attachments AS attachment
+            JOIN chats ON chats.id = attachment.message_id
+            JOIN conversations ON conversations.id = chats.conversation_id
+            WHERE attachment.attachment_id = ?
+              AND attachment.kind = 'image'
+              AND chats.role = 'user'
+              AND conversations.user_id = ?
+            """,
+            (str(attachment_id), int(user_id)),
         ).fetchone()
         return dict(row) if row else None
     finally:
@@ -1028,7 +1374,8 @@ def load_message_records(conversation_id, user_id=None):
         placeholders = ", ".join("?" for _ in message_ids)
         cursor.execute(
             f"""
-            SELECT message_id, position, kind, display_name, mime_type, byte_size
+            SELECT message_id, position, kind, display_name, mime_type, byte_size,
+                   attachment_id
             FROM message_attachments
             WHERE message_id IN ({placeholders})
             ORDER BY message_id, position
@@ -1036,14 +1383,21 @@ def load_message_records(conversation_id, user_id=None):
             message_ids,
         )
         for attachment in cursor.fetchall():
-            message_id, position, kind, display_name, mime_type, byte_size = attachment
-            attachments_by_message[message_id].append({
+            # PostgreSQL compatibility rows are mappings; iterating them yields
+            # column names. Indexed access works for both SQLite and PostgreSQL.
+            message_id, position, kind, display_name, mime_type, byte_size, attachment_id = (
+                attachment[index] for index in range(7)
+            )
+            attachment_record = {
                 "position": position,
                 "kind": kind,
                 "display_name": display_name,
                 "mime_type": mime_type,
                 "size": byte_size,
-            })
+            }
+            if attachment_id:
+                attachment_record["id"] = attachment_id
+            attachments_by_message[message_id].append(attachment_record)
         cursor.execute(
             f"""
             SELECT assistant_message_id, file_id, display_name, mime_type, byte_size
@@ -1054,7 +1408,9 @@ def load_message_records(conversation_id, user_id=None):
             message_ids,
         )
         for generated_file in cursor.fetchall():
-            message_id, file_id, display_name, mime_type, byte_size = generated_file
+            message_id, file_id, display_name, mime_type, byte_size = (
+                generated_file[index] for index in range(5)
+            )
             generated_files_by_message[message_id].append({
                 "id": file_id,
                 "display_name": display_name,
@@ -1199,9 +1555,11 @@ def acquire_assistant_regeneration_lock(user_id, assistant_message_id):
                 """,
                 (assistant_message_id, user_id),
             )
-        except sqlite3.IntegrityError:
+        except Exception as error:
             conn.rollback()
-            return False
+            if is_integrity_error(error):
+                return False
+            raise
         conn.commit()
         return True
     except Exception:
@@ -1436,6 +1794,54 @@ def get_all_conversations(user_id):
     return data
 
 
+CONVERSATION_SEARCH_RESULT_LIMIT_DEFAULT = 12
+CONVERSATION_SEARCH_RESULT_LIMIT_MAX = 20
+
+
+def search_owned_conversations(user_id, query, limit=CONVERSATION_SEARCH_RESULT_LIMIT_DEFAULT):
+    """Find a bounded, owner-scoped set of conversation titles.
+
+    This deliberately does not inspect messages.  ``LOWER`` and the
+    compatibility connection's parameter translation work on both supported
+    database backends, while the literal LIKE escaping keeps wildcard input
+    from widening the result set.
+    """
+    if user_id is None:
+        raise ValueError("user_id is required")
+    normalized_query = str(query or "").strip()
+    if not normalized_query:
+        return []
+    bounded_limit = max(1, min(int(limit), CONVERSATION_SEARCH_RESULT_LIMIT_MAX))
+    escaped_query = (
+        normalized_query.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+    pattern = f"%{escaped_query}%"
+
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, title
+            FROM conversations
+            WHERE user_id = ?
+              AND title != 'New Chat'
+              AND LOWER(title) LIKE LOWER(?) ESCAPE '\\'
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (int(user_id), pattern, bounded_limit),
+        ).fetchall()
+        return [
+            {"conversation_id": row[0], "title": row[1] or "New Chat"}
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
 def get_conversation_history(user_id, before_id=None, limit=HISTORY_PAGE_SIZE_DEFAULT):
     """Return a bounded, owner-scoped metadata page without loading messages."""
     if user_id is None:
@@ -1480,15 +1886,25 @@ def update_conversation_title(conversation_id, title, user_id):
     conn.close()
 
 
+SQLITE_CONVERSATION_TITLE_QUERY = "SELECT title FROM conversations WHERE id = ?"
+POSTGRESQL_CONVERSATION_TITLE_QUERY = "SELECT title FROM conversations WHERE id = %s"
+
+
+def _conversation_title_query(backend=None):
+    """Return the explicitly reviewed dialect for this Stage 3 read path only."""
+    return (
+        POSTGRESQL_CONVERSATION_TITLE_QUERY
+        if (DATABASE_BACKEND if backend is None else backend) == "postgresql"
+        else SQLITE_CONVERSATION_TITLE_QUERY
+    )
+
+
 def get_conversation_title(conversation_id):
 
     conn = connect_db()
     cursor = conn.cursor()
 
-    cursor.execute(
-        "SELECT title FROM conversations WHERE id = ?",
-        (conversation_id,)
-    )
+    cursor.execute(_conversation_title_query(), (conversation_id,))
 
     row = cursor.fetchone()
 
@@ -1835,9 +2251,11 @@ USER_PREFERENCE_DEFAULTS = {
     "deep_research_enabled": False,
     "text_size": "default",
     "icon_size": "default",
+    "response_style": "default",
 }
 
 USER_PREFERENCE_SIZE_VALUES = frozenset({"small", "default", "large"})
+USER_PREFERENCE_RESPONSE_STYLES = frozenset({"default", "concise", "professional", "friendly", "technical"})
 
 
 def get_user_preferences(user_id):
@@ -1855,7 +2273,7 @@ def get_user_preferences(user_id):
         row = conn.execute(
             """
             SELECT send_with_enter, confirm_chat_delete, auto_scroll_latest, think_enabled,
-                   deep_research_enabled, text_size, icon_size
+                   deep_research_enabled, text_size, icon_size, response_style
             FROM user_preferences
             WHERE user_id = ?
             """,
@@ -1871,6 +2289,7 @@ def get_user_preferences(user_id):
             "deep_research_enabled": bool(row["deep_research_enabled"]),
             "text_size": row["text_size"] if row["text_size"] in USER_PREFERENCE_SIZE_VALUES else "default",
             "icon_size": row["icon_size"] if row["icon_size"] in USER_PREFERENCE_SIZE_VALUES else "default",
+            "response_style": row["response_style"] if row["response_style"] in USER_PREFERENCE_RESPONSE_STYLES else "default",
         }
     finally:
         conn.close()

@@ -89,12 +89,16 @@
     </style>
 
     <link rel="stylesheet" href="{{ url_for('static', filename='scrollbars.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='legal.css') }}">
+    <script src="{{ url_for('static', filename='legal.js', v='legal-back-v3') }}" defer></script>
 
 </head>
 
-<body class="legal-body">
+<body class="legal-body" data-legal-source="{{ legal_source }}">
 
 <div class="legal-page">
+
+    <a class="legal-back" data-legal-back href="{{ legal_back_href }}">{{ legal_back_label }}</a>
 
     <div class="brand">Veyro</div>
 
@@ -412,7 +416,7 @@
         &nbsp;•&nbsp;
         <a href="/acceptable-use">Acceptable Use</a>
         &nbsp;•&nbsp;
-        <a href="/login">Back to Veyro</a>
+        <a data-legal-back-secondary href="{{ legal_back_href }}">{{ legal_back_label }}</a>
 
     </div>
 

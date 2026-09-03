@@ -9,6 +9,7 @@ activate_test_database()
 
 from app import app
 from database import create_conversation, create_user, delete_user, get_assistant_message_sources, get_user_by_email
+from services.ai import MAX_TOKENS
 from services.model_router import TEXT_REASONING
 from services.research import DeepResearchUnavailableError, append_verified_source_links, build_deep_research_context
 
@@ -49,6 +50,7 @@ class DeepResearchRouteTests(unittest.TestCase):
         self.assertTrue(payload["deep_research_enabled"])
         research.assert_called_once()
         self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_REASONING)
+        self.assertEqual(complete.call_args.kwargs["max_tokens"], MAX_TOKENS)
         self.assertIn("Deep Research capability: Enabled", complete.call_args.args[0][0]["content"])
         self.assertIn("Verified sources", payload["reply"])
         persisted = get_assistant_message_sources(self.user["id"], payload["assistant_message_id"])
@@ -89,16 +91,19 @@ class DeepResearchFrontendTests(unittest.TestCase):
 
     def test_popup_order_accessibility_and_state_contract(self):
         panel = self.template.split('id="skillsPanel"', 1)[1].split('id="historyPanel"', 1)[0]
-        self.assertLess(panel.index('id="thinkToggle"'), panel.index('id="deepResearchToggle"'))
-        self.assertIn('role="switch"', panel)
-        self.assertIn("fa-magnifying-glass-chart", panel)
+        response_controls = self.template.split('id="responseModePopover"', 1)[1].split('id="visionBtn"', 1)[0]
+        self.assertNotIn('id="thinkToggle"', panel)
+        self.assertNotIn('id="deepResearchToggle"', panel)
+        self.assertLess(response_controls.index('id="thinkToggle"'), response_controls.index('id="deepResearchToggle"'))
+        self.assertIn('role="switch"', response_controls)
+        self.assertIn("Deep Research", response_controls)
         self.assertIn("function toggleDeepResearch()", self.script)
         self.assertIn('formData.append("deep_research_enabled", String(snapshot.deepResearchEnabled));', self.script)
         self.assertIn("Searching", self.script)
         self.assertIn("Preparing answer", self.script)
 
     def test_popup_uses_shared_theme_and_accent_tokens_without_fixed_active_color(self):
-        scope = self.css.split(".skills-menu", 1)[1].split(".history-panel-card", 1)[0]
+        scope = self.css.split(".response-mode-capabilities", 1)[1].split(".message.sidebar-search-match-highlight", 1)[0]
         self.assertIn("var(--surface-text)", scope)
         self.assertIn("var(--surface-control", scope)
         self.assertIn("var(--accent-color)", scope)

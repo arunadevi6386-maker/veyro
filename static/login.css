@@ -735,6 +735,25 @@ html[data-theme] .login-page::before {
     background: linear-gradient(116deg, transparent 24%, rgba(255, 255, 255, 0.04) 44%, transparent 62%);
 }
 
+/* The orbital treatment belongs to the shared auth canvas, rather than being
+   clipped inside the branding column. Its centre sits below and left of the
+   viewport so the visible concentric arcs read as intentional background. */
+html[data-theme] .login-page::after {
+    position: fixed;
+    z-index: 0;
+    width: min(70vw, 960px);
+    aspect-ratio: 1;
+    bottom: clamp(-740px, -45vw, -430px);
+    left: clamp(-470px, -24vw, -180px);
+    border: 1px solid color-mix(in srgb, var(--auth-accent) 25%, transparent);
+    border-radius: 50%;
+    box-shadow:
+        0 0 0 54px color-mix(in srgb, var(--auth-accent) 5%, transparent),
+        0 0 0 132px color-mix(in srgb, var(--auth-accent) 2.5%, transparent);
+    content: "";
+    pointer-events: none;
+}
+
 html[data-theme] .login-page > * {
     position: relative;
     z-index: 1;
@@ -1091,5 +1110,359 @@ html[data-theme] .login-page .right-panel {
     html[data-theme] .login-page .login-card {
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
+    }
+}
+
+/* =====================================================
+   AUTH BRAND EXPERIENCE
+   A shared, contained visual system for Login and Register.
+===================================================== */
+html[data-theme] .login-page .auth-brand-panel {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    padding: clamp(42px, 7vw, 96px);
+    background:
+        radial-gradient(31rem 31rem at 4% 14%, color-mix(in srgb, var(--auth-accent) 24%, transparent), transparent 63%),
+        linear-gradient(145deg, color-mix(in srgb, var(--auth-accent) 11%, var(--auth-panel)), var(--auth-panel));
+}
+
+html[data-theme] .login-page .auth-brand-panel::after {
+    position: absolute;
+    z-index: -1;
+    content: "";
+    pointer-events: none;
+}
+
+html[data-theme] .login-page .auth-brand-panel::after {
+    inset: 0;
+    opacity: .3;
+    background-image: linear-gradient(color-mix(in srgb, var(--auth-border) 72%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--auth-border) 72%, transparent) 1px, transparent 1px);
+    background-size: 42px 42px;
+    mask-image: linear-gradient(135deg, #000, transparent 74%);
+}
+
+html[data-theme] .login-page .auth-brand {
+    width: min(100%, 430px);
+    max-width: 430px;
+    text-align: left;
+}
+
+html[data-theme] .login-page .auth-brand .logo {
+    margin: 0 0 28px;
+    color: #fff;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--auth-accent) 90%, #fff), var(--auth-accent));
+    box-shadow: 0 14px 38px color-mix(in srgb, var(--auth-accent) 28%, transparent);
+}
+
+html[data-theme] .login-page .auth-brand-kicker {
+    margin: 0 0 13px;
+    color: var(--auth-accent);
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .15em;
+}
+
+html[data-theme] .login-page .auth-brand h1 {
+    margin: 0;
+    font-size: clamp(38px, 4.2vw, 56px);
+    line-height: .98;
+}
+
+html[data-theme] .login-page .auth-brand h2 {
+    max-width: 390px;
+    margin: 22px 0 0;
+    color: var(--auth-text);
+    font-size: clamp(23px, 2.5vw, 32px);
+    font-weight: 620;
+    letter-spacing: -.035em;
+    line-height: 1.13;
+}
+
+html[data-theme] .login-page .auth-brand-copy {
+    max-width: 360px;
+    margin: 15px 0 0;
+    color: var(--auth-muted);
+    font-size: 15px;
+    line-height: 1.65;
+}
+
+html[data-theme] .login-page .auth-signal-card {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    max-width: 398px;
+    margin-top: 38px;
+    padding: 14px 15px;
+    border: 1px solid var(--auth-border);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--auth-surface) 86%, transparent);
+    box-shadow: inset 1px 1px 0 var(--auth-highlight);
+}
+
+.auth-signal-orb {
+    position: relative;
+    display: block;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 34% 30%, #fff 0 5%, color-mix(in srgb, var(--auth-accent) 84%, #c6efff) 20%, var(--auth-accent) 62%, #233251 100%);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--auth-accent) 14%, transparent), 0 0 22px color-mix(in srgb, var(--auth-accent) 34%, transparent);
+}
+
+.auth-signal-orb::after {
+    position: absolute;
+    inset: -7px;
+    border: 1px solid color-mix(in srgb, var(--auth-accent) 55%, transparent);
+    border-radius: inherit;
+    content: "";
+    opacity: .5;
+    animation: auth-signal-pulse 4.8s ease-in-out infinite;
+}
+
+.auth-signal-card > div { min-width: 0; flex: 1; }
+.auth-signal-card strong, .auth-signal-card small { display: block; }
+.auth-signal-card strong { color: var(--auth-text); font-size: 13px; }
+.auth-signal-card small { margin-top: 2px; color: var(--auth-muted); font-size: 11px; }
+.auth-signal-status { display: inline-flex; align-items: center; gap: 5px; color: var(--auth-muted); font-size: 10px; white-space: nowrap; }
+.auth-signal-status i { width: 6px; height: 6px; border-radius: 50%; background: #5bd19d; box-shadow: 0 0 0 3px rgba(91, 209, 157, .12); }
+
+@keyframes auth-signal-pulse {
+    0%, 100% { transform: scale(.93); opacity: .28; }
+    50% { transform: scale(1.12); opacity: .62; }
+}
+
+@media (max-width: 767px) {
+    html[data-theme] .login-page .auth-brand-panel {
+        display: flex !important;
+        min-height: 174px;
+        padding: calc(22px + env(safe-area-inset-top)) 22px 20px;
+    }
+    html[data-theme] .login-page.register-page .auth-brand-panel { min-height: 174px; }
+    html[data-theme] .login-page::after { display: none; }
+    html[data-theme] .login-page .auth-brand-panel::after { background-size: 34px 34px; }
+    html[data-theme] .login-page .auth-brand .logo { display: none; }
+    html[data-theme] .login-page .auth-brand-kicker { margin-bottom: 8px; font-size: 10px; }
+    html[data-theme] .login-page .auth-brand h1 { font-size: 31px; }
+    html[data-theme] .login-page .auth-brand h2 { margin-top: 9px; font-size: 21px; }
+    html[data-theme] .login-page .auth-brand-copy { margin-top: 7px; font-size: 13px; line-height: 1.45; }
+    html[data-theme] .login-page .auth-signal-card { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-signal-orb::after { animation: none; }
+}
+
+/* A single navy surface carries the brand panel into the form side; the card
+   remains distinct through depth and borders instead of a disconnected gray. */
+html[data-theme="dark"] .login-page {
+    --auth-panel: rgba(15, 27, 48, .88);
+    --auth-surface: rgba(22, 37, 63, .9);
+    --auth-field: rgba(157, 185, 234, .085);
+    --auth-field-hover: rgba(157, 185, 234, .14);
+    --auth-border: rgba(158, 188, 239, .18);
+    --auth-highlight: rgba(168, 195, 242, .075);
+    --auth-shadow: 0 26px 68px rgba(3, 11, 29, .36);
+    background:
+        radial-gradient(54rem 42rem at 4% 10%, rgba(72, 116, 202, .23), transparent 64%),
+        radial-gradient(46rem 38rem at 94% 0%, rgba(91, 137, 231, .17), transparent 65%),
+        linear-gradient(135deg, #0d1729 0%, #152542 54%, #101c31 100%);
+}
+
+html[data-theme] .login-page .right-panel {
+    background:
+        linear-gradient(135deg, color-mix(in srgb, var(--auth-accent) 7%, transparent), transparent 48%),
+        var(--auth-panel);
+}
+
+html[data-theme] .login-page .login-card {
+    border-color: color-mix(in srgb, var(--auth-border) 72%, var(--auth-accent));
+    background:
+        linear-gradient(145deg, color-mix(in srgb, var(--auth-accent) 10%, transparent), transparent 45%),
+        var(--auth-surface);
+}
+
+html[data-theme] .login-page .input-box,
+html[data-theme] .login-page .google-btn {
+    border-color: color-mix(in srgb, var(--auth-border) 82%, var(--auth-accent));
+}
+
+html[data-theme] .login-page .google-btn {
+    background: color-mix(in srgb, var(--auth-field) 88%, var(--auth-surface));
+}
+
+html[data-theme] .login-page .login-btn {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--auth-accent) 90%, #fff), var(--auth-accent));
+    box-shadow: 0 10px 22px color-mix(in srgb, var(--auth-accent) 24%, transparent);
+}
+
+html[data-theme] .login-page .divider::before,
+html[data-theme] .login-page .divider::after {
+    background: color-mix(in srgb, var(--auth-border) 86%, var(--auth-accent));
+}
+
+/* The default is deliberately complete. Appearance JavaScript may switch to
+   light/glass, but a blocked storage read must never expose the old charcoal
+   auth screen before or instead of this navy design. */
+.login-page {
+    --auth-accent: #4f8cff;
+    --auth-text: #f7f9ff;
+    --auth-muted: #afbdd4;
+    --auth-border: rgba(158, 188, 239, .18);
+    --auth-highlight: rgba(168, 195, 242, .075);
+    --auth-panel: rgba(15, 27, 48, .88);
+    --auth-surface: rgba(22, 37, 63, .9);
+    --auth-field: rgba(157, 185, 234, .085);
+    --auth-field-hover: rgba(157, 185, 234, .14);
+    --auth-shadow: 0 26px 68px rgba(3, 11, 29, .36);
+    color: var(--auth-text);
+    background:
+        radial-gradient(54rem 42rem at 4% 10%, rgba(72, 116, 202, .23), transparent 64%),
+        radial-gradient(46rem 38rem at 94% 0%, rgba(91, 137, 231, .17), transparent 65%),
+        linear-gradient(135deg, #0d1729 0%, #152542 54%, #101c31 100%);
+}
+
+.login-page .right-panel {
+    border-color: var(--auth-border);
+    background:
+        linear-gradient(135deg, rgba(79, 140, 255, .07), transparent 48%),
+        var(--auth-panel);
+}
+
+.login-page .login-card {
+    border-color: color-mix(in srgb, var(--auth-border) 72%, var(--auth-accent));
+    background:
+        linear-gradient(145deg, rgba(79, 140, 255, .10), transparent 45%),
+        var(--auth-surface);
+    box-shadow: inset 1px 1px 0 var(--auth-highlight), var(--auth-shadow);
+}
+
+.login-page :is(.login-card h2, .input-group label) { color: var(--auth-text); }
+.login-page :is(.login-card > p, .register-link, .remember, .legal-links a, .register-consent-label) { color: var(--auth-muted); }
+
+.login-page .input-box,
+.login-page .google-btn {
+    border-color: color-mix(in srgb, var(--auth-border) 82%, var(--auth-accent));
+    background: color-mix(in srgb, var(--auth-field) 88%, var(--auth-surface));
+    color: var(--auth-text);
+}
+
+.login-page .input-box:focus-within {
+    border-color: var(--auth-accent);
+    background: var(--auth-field-hover);
+    box-shadow: 0 0 0 3px rgba(79, 140, 255, .20);
+}
+
+.login-page .input-box :is(input, input::placeholder),
+.login-page :is(.input-box i, .eye-btn) { color: var(--auth-muted); }
+.login-page .input-box input { color: var(--auth-text); }
+.login-page :is(.login-options a, .register-link a, .legal-links a:hover, .register-consent-label a) { color: var(--auth-accent); }
+
+.login-page .login-btn {
+    background: linear-gradient(135deg, #6d9fff, #4f8cff);
+    box-shadow: 0 10px 22px rgba(79, 140, 255, .24);
+}
+
+.login-page .divider { color: var(--auth-muted); }
+.login-page .divider::before,
+.login-page .divider::after { background: color-mix(in srgb, var(--auth-border) 86%, var(--auth-accent)); }
+
+/* The two columns are layout only: both sit directly on the page canvas.
+   These selectors intentionally override the legacy opaque panel treatments. */
+html[data-theme] .login-page .auth-brand-panel,
+.login-page .auth-brand-panel {
+    background: transparent;
+    border: 0;
+}
+
+html[data-theme] .login-page .right-panel:not(.privacy-panel),
+.login-page .right-panel:not(.privacy-panel) {
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+@media (max-width: 767px) {
+    html[data-theme] .login-page .auth-brand-panel,
+    .login-page .auth-brand-panel {
+        border-bottom: 0;
+    }
+}
+
+/* The form document may grow for Register, but background artwork is bound to
+   the visual viewport and never contributes to its scrollable overflow. */
+.login-page,
+html[data-theme] .login-page,
+html[data-theme] .login-page.register-page {
+    overflow-x: clip !important;
+}
+
+/* Keep any legitimate document overscroll inside the active auth palette. */
+html,
+body {
+    background: #0d1729;
+}
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+    background: #edf4fc;
+}
+
+html[data-theme="glass"],
+html[data-theme="glass"] body {
+    background: #d7e8fb;
+}
+
+/* Desktop auth is a fixed canvas. The form side owns its own scrollport while
+   the brand art remains a clipped sibling, so a longer Register form never
+   scrolls the page itself. Narrow layouts retain the document-scroll model. */
+@media (min-width: 901px) {
+    html,
+    body {
+        height: 100vh;
+        height: 100dvh;
+        min-height: 100dvh;
+        overflow: hidden;
+    }
+
+    body {
+        overflow-y: hidden;
+    }
+
+    .login-page,
+    html[data-theme] .login-page,
+    html[data-theme] .login-page.register-page {
+        height: 100vh;
+        height: 100dvh;
+        min-height: 100dvh;
+        max-height: 100dvh;
+        align-items: stretch;
+        overflow: clip !important;
+    }
+
+    html[data-theme] .login-page .auth-brand-panel {
+        flex: 1 1 0;
+        min-height: 0;
+        height: 100%;
+        max-height: 100%;
+        overflow: clip;
+    }
+
+    .login-page .right-panel,
+    html[data-theme] .login-page .right-panel {
+        flex: 1 1 0;
+        min-height: 0 !important;
+        height: 100%;
+        max-height: 100%;
+        align-items: flex-start;
+        overflow-x: clip;
+        overflow-y: auto !important;
+        overscroll-behavior: contain;
+    }
+
+    .login-page .right-panel .login-card {
+        margin-block: auto;
     }
 }

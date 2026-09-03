@@ -11,26 +11,39 @@ from __future__ import annotations
 
 import base64
 import io
-import math
 import os
 import re
 import time
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 
 import requests
 from dotenv import load_dotenv
-from openai import APIConnectionError, APITimeoutError, OpenAI, RateLimitError
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI, RateLimitError
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from services.provider_adapters import (
     CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE,
     build_cloudflare_text_payload,
     build_cloudflare_vision_payload,
+    build_nvidia_text_payload,
     build_nvidia_vision_payload,
     cloudflare_vision_final_text,
 )
-from services.operational_metrics import observed_provider_call
+from services.nvidia_models import nvidia_model_catalog
+from services.nvidia_provider import NvidiaChatProvider, NvidiaReasoningOptions
+from services.operational_metrics import observed_provider_call, latency_stage
+from services.provider_errors import (
+    MAX_SAFE_RETRY_AFTER_SECONDS,
+    ProviderInvalidRequestError,
+    ProviderOutputSafetyError,
+    ProviderRateLimitError,
+    ProviderResponseFormatError,
+    ProviderUnavailableError,
+    provider_failure_allows_fallback,
+    raise_normalized_provider_error,
+    retry_after_seconds,
+)
+from services.provider_results import ProviderTextResult, normalized_text_result
+from services import load_test_provider
 from services.model_router import (
     TEXT_FAST,
     TEXT_GENERAL,
@@ -102,17 +115,38 @@ CLOUDFLARE_VISION_MODEL = VISION_FALLBACK_MODEL
 CLOUDFLARE_TEXT_FALLBACK_MODEL = TEXT_FALLBACK_MODEL
 NVIDIA_VISION_MODEL = VISION_PRIMARY_MODEL
 MAX_TOKENS = int(os.getenv("OPENROUTER_MAX_TOKENS", "1024"))
+# Normal chat previously operated with a 512-token response ceiling.  Keep
+# that latency-oriented ceiling even when the shared provider maximum is
+# raised for Think, Deep Research, prompt generation, or other long-form
+# workflows.  A deployment configured below 512 continues to honor its lower
+# existing limit.
+NORMAL_CHAT_MAX_TOKENS = min(MAX_TOKENS, 512)
 # Procfile is `web: gunicorn app:app` with no --timeout, so Gunicorn
 # uses its default worker timeout of 30 seconds. Provider waits must
 # fit sequentially (NVIDIA then Cloudflare) with leftover margin for
 # image prep and response handling.
-GUNICORN_WORKER_TIMEOUT_SECONDS = 30
+def _safe_timeout_from_env(name, default, minimum=1):
+    """Match Gunicorn's safe integer fallback without importing its config."""
+    try:
+        return max(minimum, int(os.getenv(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+GUNICORN_WORKER_TIMEOUT_SECONDS = _safe_timeout_from_env("GUNICORN_TIMEOUT", 30, 2)
 # Each provider attempt is bounded below Gunicorn's default 30-second timeout.
-OPENROUTER_TIMEOUT_SECONDS = 15
-GEMINI_TIMEOUT_SECONDS = 12
-NVIDIA_TIMEOUT_SECONDS = 12
-CLOUDFLARE_TIMEOUT_SECONDS = 8
-MAX_SAFE_RETRY_AFTER_SECONDS = 60
+OPENROUTER_TIMEOUT_SECONDS = min(15, GUNICORN_WORKER_TIMEOUT_SECONDS - 1)
+GEMINI_TIMEOUT_SECONDS = min(12, GUNICORN_WORKER_TIMEOUT_SECONDS - 1)
+# Requests accepts a ``(connect, read)`` timeout tuple.  NVIDIA generation
+# requests need a little more read time than the previous single 12-second
+# scalar allowed, while connection establishment stays tightly bounded.
+NVIDIA_CONNECT_TIMEOUT_SECONDS = 5
+NVIDIA_READ_TIMEOUT_SECONDS = min(25, GUNICORN_WORKER_TIMEOUT_SECONDS - 1)
+NVIDIA_TIMEOUT_SECONDS = (
+    NVIDIA_CONNECT_TIMEOUT_SECONDS,
+    NVIDIA_READ_TIMEOUT_SECONDS,
+)
+CLOUDFLARE_TIMEOUT_SECONDS = min(8, GUNICORN_WORKER_TIMEOUT_SECONDS - 1)
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_VISION_DIM = 1280
@@ -135,50 +169,6 @@ class VisionImageError(Exception):
         self.user_message = user_message
 
 
-class ProviderRateLimitError(Exception):
-    """Safe, provider-neutral representation of an upstream HTTP 429."""
-
-    def __init__(self, provider, stage, status_code=429, retry_after=None):
-        super().__init__("Upstream AI provider rate limit")
-        self.provider = provider
-        self.stage = stage
-        self.status_code = status_code
-        self.retry_after = retry_after
-
-
-class ProviderOutputSafetyError(Exception):
-    """A provider returned text that is unsafe to show or persist."""
-
-    def __init__(self, provider, stage, status_code=200):
-        super().__init__("Unsafe upstream AI provider output")
-        self.provider = provider
-        self.stage = stage
-        self.status_code = status_code
-        self.retry_after = None
-
-
-class ProviderUnavailableError(RuntimeError):
-    """Safe provider-neutral transport/timeout failure for retryable JSON."""
-
-    def __init__(self, provider, stage, status_code=503):
-        super().__init__("Upstream AI provider is unavailable")
-        self.provider = provider
-        self.stage = stage
-        self.status_code = status_code
-        self.retry_after = None
-
-
-class ProviderInvalidRequestError(ValueError):
-    """An upstream rejected this request; trying another provider is misleading."""
-
-    def __init__(self, provider, stage, status_code=400):
-        super().__init__("Upstream AI provider rejected the request")
-        self.provider = provider
-        self.stage = stage
-        self.status_code = status_code
-        self.retry_after = None
-
-
 _FINAL_ANSWER_SECTION_RE = re.compile(
     r"(?ims)^\s*(?:#{1,6}\s*)?(?:\*\*)?final\s+answer(?:\*\*)?\s*:\s*(?P<answer>\S[\s\S]*)$"
 )
@@ -198,9 +188,11 @@ _LEAKED_REASONING_PREFIX_RE = re.compile(
 
 def _final_user_facing_text(text, provider, stage):
     """Accept a final answer only; never expose provider reasoning text."""
-    candidate = text.strip() if isinstance(text, str) else ""
+    if not isinstance(text, str):
+        raise ProviderResponseFormatError(provider, stage)
+    candidate = text.strip()
     if not candidate:
-        raise ValueError(f"{provider} returned an empty final response.")
+        raise ProviderResponseFormatError(provider, stage)
 
     # A clearly separated final answer is the only allowed recovery from a
     # response that also contains reasoning/scratchpad material.
@@ -307,7 +299,13 @@ def prepare_vision_image(image_bytes, declared_mime=None):
 
 openrouter_client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
-    api_key=OPENROUTER_API_KEY,
+    # The deterministic load provider bypasses all SDK calls.  Give the SDK an
+    # inert value solely so an isolated mock-only target can boot without a
+    # live provider credential; normal mode preserves the existing fail-fast
+    # credential requirement.
+    api_key=OPENROUTER_API_KEY or (
+        "load-test-no-network" if load_test_provider.enabled() else None
+    ),
     max_retries=0,
 )
 
@@ -380,7 +378,7 @@ def provider_capabilities():
         },
         "nvidia": {
             "configured": _configured(NVIDIA_API_KEY),
-            "supports": ["vision", "ocr"],
+            "supports": ["vision", "ocr", "text"],
         },
         "gemini": {
             "configured": _configured(GEMINI_API_KEY),
@@ -427,6 +425,7 @@ def get_active_ai_config():
         "bluesminds": "PRESENT" if caps["bluesminds"]["configured"] else "MISSING",
         "bytez": "PRESENT" if caps["bytez"]["configured"] else "MISSING",
         "model_routes": _MODEL_ROUTER.catalog(),
+        "nvidia_models": nvidia_model_catalog(),
     }
 
 
@@ -436,64 +435,43 @@ def _response_status_code(error):
 
 
 def _retry_after_seconds(error_or_response):
-    """Return a bounded retry-after value without exposing provider headers."""
-    response = error_or_response
-    headers = getattr(response, "headers", None)
-    if headers is None:
-        response = getattr(error_or_response, "response", None)
-        headers = getattr(response, "headers", None)
-    if not headers:
-        return None
-
-    try:
-        raw_value = headers.get("retry-after") or headers.get("Retry-After")
-    except (AttributeError, TypeError):
-        return None
-
-    if not raw_value:
-        return None
-
-    try:
-        seconds = math.ceil(float(raw_value))
-    except (TypeError, ValueError):
-        try:
-            retry_at = parsedate_to_datetime(str(raw_value))
-            if retry_at.tzinfo is None:
-                retry_at = retry_at.replace(tzinfo=timezone.utc)
-            seconds = math.ceil(
-                (retry_at - datetime.now(timezone.utc)).total_seconds()
-            )
-        except (TypeError, ValueError, IndexError, OverflowError):
-            return None
-
-    if seconds < 0 or seconds > MAX_SAFE_RETRY_AFTER_SECONDS:
-        return None
-
-    return seconds
+    """Compatibility wrapper for shared safe Retry-After parsing."""
+    return retry_after_seconds(error_or_response)
 
 
-def _log_provider_failure(provider, stage, status_code, error):
+def _log_provider_failure(
+    provider,
+    stage,
+    status_code,
+    error,
+    *,
+    model=None,
+    fallback_attempted=False,
+    fallback_provider=None,
+    normalized_response_present=False,
+    output_safety_result="not_checked",
+):
+    """Emit bounded diagnostics without raw provider or user content."""
     print(
         "AI PROVIDER FAILURE:",
         f"provider={provider}",
+        f"model={model or 'unknown'}",
         f"stage={stage}",
         f"status={status_code}",
+        f"provider_http_status={status_code}",
         f"error={type(error).__name__}",
+        f"internal_error_class={type(error).__name__}",
+        f"transport_error_category={getattr(error, 'transport_error_category', None) or 'none'}",
+        f"fallback_attempted={bool(fallback_attempted)}",
+        f"fallback_provider={fallback_provider or 'none'}",
+        f"normalized_response_present={bool(normalized_response_present)}",
+        f"output_safety_result={output_safety_result}",
     )
 
 
 def _raise_normalized_provider_error(provider, stage, response):
-    """Map only safe HTTP categories to provider-neutral exceptions."""
-    status_code = getattr(response, "status_code", 0) or 0
-    if status_code == 429:
-        raise ProviderRateLimitError(provider, stage, status_code, _retry_after_seconds(response))
-    if status_code in {400, 404, 422}:
-        raise ProviderInvalidRequestError(provider, stage, status_code)
-    # 401/403 are configured-provider failures (including a Workers AI model
-    # license that was not accepted). They are never shown verbatim to users.
-    if status_code in {401, 403} or status_code >= 500:
-        raise ProviderUnavailableError(provider, stage, status_code)
-    raise ProviderUnavailableError(provider, stage, status_code or 503)
+    """Compatibility wrapper for shared safe HTTP normalization."""
+    return raise_normalized_provider_error(provider, stage, response)
 
 
 def _openrouter_completion(stage, **request_kwargs):
@@ -508,6 +486,13 @@ def _openrouter_completion(stage, **request_kwargs):
         raise ProviderRateLimitError(
             "openrouter", stage, status_code=status_code, retry_after=retry_after,
         ) from None
+    except APIStatusError as error:
+        response = getattr(error, "response", None)
+        status_code = _response_status_code(error)
+        _log_provider_failure("openrouter", stage, status_code, error)
+        if response is not None:
+            raise_normalized_provider_error("openrouter", stage, response)
+        raise ProviderUnavailableError("openrouter", stage, status_code or 503) from None
     except (APITimeoutError, APIConnectionError) as error:
         _log_provider_failure("openrouter", stage, 0, error)
         raise ProviderUnavailableError("openrouter", stage) from None
@@ -587,13 +572,10 @@ def cloudflare_text(
 
     try:
         reply = _cloudflare_text_reply(response.json())
-        return _final_user_facing_text(reply, "cloudflare", stage)
-    except ProviderOutputSafetyError as error:
-        _log_provider_failure("cloudflare", stage, status_code, error)
-        raise
+        return normalized_text_result("cloudflare", model or TEXT_FALLBACK_MODEL, reply, stage)
     except (AttributeError, TypeError, ValueError) as error:
         _log_provider_failure("cloudflare", stage, status_code, error)
-        raise ProviderRateLimitError("cloudflare", stage, status_code=status_code) from None
+        raise ProviderResponseFormatError("cloudflare", stage, status_code=status_code) from None
 
 
 def _translate_to_hindi(vision_reply):
@@ -613,7 +595,7 @@ def _translate_to_hindi(vision_reply):
     )
 
 
-def _final_message_content(message, provider="openrouter", stage="text_primary"):
+def _final_message_content(message, provider="openrouter", model="", stage="text_primary"):
     """Return final text from message.content without reading auxiliary fields."""
     content = getattr(message, "content", None)
 
@@ -636,7 +618,7 @@ def _final_message_content(message, provider="openrouter", stage="text_primary")
     else:
         final_text = ""
 
-    return _final_user_facing_text(final_text, provider, stage)
+    return normalized_text_result(provider, model, final_text, stage)
 
 
 def _openrouter_text(messages, temperature, token_limit, model, stage):
@@ -658,6 +640,7 @@ def _openrouter_text(messages, temperature, token_limit, model, stage):
     return _final_message_content(
         response.choices[0].message,
         provider="openrouter",
+        model=model,
         stage=stage,
     )
 
@@ -747,15 +730,12 @@ def gemini_text(messages, temperature, max_tokens, model, stage):
         _log_provider_failure("gemini", stage, response.status_code, requests.HTTPError())
         _raise_normalized_provider_error("gemini", stage, response)
     try:
-        return _final_user_facing_text(
-            _gemini_final_text(response.json()), "gemini", stage,
+        return normalized_text_result(
+            "gemini", model, _gemini_final_text(response.json()), stage,
         )
-    except ProviderOutputSafetyError as error:
-        _log_provider_failure("gemini", stage, response.status_code, error)
-        raise
     except (AttributeError, TypeError, ValueError) as error:
         _log_provider_failure("gemini", stage, response.status_code, error)
-        raise ProviderUnavailableError("gemini", stage, response.status_code) from None
+        raise ProviderResponseFormatError("gemini", stage, response.status_code) from None
 
 
 def bluesminds_text(messages, temperature, max_tokens, model, stage):
@@ -788,12 +768,23 @@ def bluesminds_text(messages, temperature, max_tokens, model, stage):
         payload = response.json()
         choice = (payload.get("choices") or [])[0]
         content = (choice.get("message") or {}).get("content")
-        return _final_user_facing_text(content, "bluesminds", stage)
+        return normalized_text_result(
+            "bluesminds", model, content, stage,
+            finish_reason=choice.get("finish_reason"), usage=payload.get("usage"),
+        )
     except (AttributeError, IndexError, TypeError, ValueError) as error:
         _log_provider_failure("bluesminds", stage, response.status_code, error)
-        raise ProviderUnavailableError("bluesminds", stage, response.status_code) from None
+        raise ProviderResponseFormatError("bluesminds", stage, response.status_code) from None
 
 
+def nvidia_text(messages, temperature, max_tokens, model, stage):
+    """One NVIDIA OpenAI-compatible text attempt; routing owns failover."""
+    provider = NvidiaChatProvider(NVIDIA_API_KEY, NVIDIA_TIMEOUT_SECONDS)
+    return provider.complete(
+        build_nvidia_text_payload(model, messages, temperature, max_tokens),
+        stage,
+        reasoning=NvidiaReasoningOptions(enabled=stage == TEXT_REASONING),
+    )
 def _run_text_provider(provider, model, messages, temperature, token_limit, stage):
     """Dispatch only centrally configured supported text adapters."""
     def call_adapter():
@@ -813,9 +804,18 @@ def _run_text_provider(provider, model, messages, temperature, token_limit, stag
             )
         if provider == "bluesminds":
             return bluesminds_text(messages, temperature, token_limit, model, stage)
+        if provider == "nvidia":
+            return nvidia_text(messages, temperature, token_limit, model, stage)
         raise ProviderUnavailableError(provider or "configured", stage)
 
-    return observed_provider_call(provider, model, stage, call_adapter)
+    result = observed_provider_call(provider, model, stage, call_adapter)
+    with latency_stage("normalization"):
+        if not isinstance(result, ProviderTextResult):
+            raise ProviderResponseFormatError(provider, stage)
+    # Output safety sees only canonical provider-neutral final text. Raw
+    # choices/candidates/reasoning/transport responses cannot reach here.
+    with latency_stage("output_safety"):
+        return _final_user_facing_text(result.final_text, result.provider, stage)
 
 
 _LAST_RESULT_METADATA = None
@@ -852,31 +852,65 @@ def _complete_text_route(messages, temperature, token_limit, task):
                 "provider": candidate.provider, "model": candidate.model,
                 "latency_ms": round((time.monotonic() - started) * 1000),
                 "fallback_used": last_retryable is not None,
+                "routing_stage": task,
+                "normalized_response_present": True,
+                "output_safety_result": "passed",
             }
             return result
         except ProviderOutputSafetyError as error:
-            _log_provider_failure(candidate.provider, task, 200, error)
+            _log_provider_failure(
+                candidate.provider, task, error.status_code, error, model=candidate.model,
+                fallback_attempted=last_retryable is not None,
+                normalized_response_present=True, output_safety_result="blocked",
+            )
             raise
         except ProviderInvalidRequestError:
             raise
-        except (ProviderRateLimitError, ProviderUnavailableError) as error:
+        except (ProviderRateLimitError, ProviderUnavailableError, ProviderResponseFormatError) as error:
+            if not provider_failure_allows_fallback(error):
+                raise
             router.cooldown.record_transient_failure(candidate.provider, candidate.model)
             if isinstance(error, ProviderRateLimitError) and candidate.provider == "openrouter":
                 # A free-tier OpenRouter 429 can represent account-wide
                 # throttling, so do not spend this request on another alias.
                 blocked_providers.add("openrouter")
             last_retryable = error
-            _log_provider_failure(candidate.provider, task, error.status_code, error)
+            _log_provider_failure(
+                candidate.provider, task, error.status_code, error, model=candidate.model,
+                fallback_attempted=last_retryable is not None,
+                normalized_response_present=False,
+            )
     if last_retryable:
         if isinstance(last_retryable, ProviderRateLimitError):
             raise last_retryable
-        raise ProviderUnavailableError(last_retryable.provider, task, last_retryable.status_code)
+        if isinstance(last_retryable, ProviderResponseFormatError):
+            raise last_retryable
+        raise ProviderUnavailableError(
+            last_retryable.provider,
+            task,
+            last_retryable.status_code,
+            transport_error_category=getattr(last_retryable, "transport_error_category", None),
+        )
     raise ProviderUnavailableError("configured", task, 503 if not attempted else 502)
 
 
 def complete_text(messages, temperature=0.3, max_tokens=None, request_class=None):
     """Complete text through the centralized fast/general/reasoning routes."""
     token_limit = MAX_TOKENS if max_tokens is None else max_tokens
+    if load_test_provider.enabled():
+        stage = request_class or "text_primary"
+
+        def call_mock_provider():
+            return load_test_provider.complete(messages, stage)
+
+        result = observed_provider_call(
+            "load_test", "deterministic-v1", stage, call_mock_provider,
+        )
+        with latency_stage("normalization"):
+            if not isinstance(result, ProviderTextResult):
+                raise ProviderResponseFormatError("load_test", stage)
+        with latency_stage("output_safety"):
+            return _final_user_facing_text(result.final_text, result.provider, stage)
     if request_class in {TEXT_FAST, TEXT_GENERAL, TEXT_REASONING}:
         return _complete_text_route(messages, temperature, token_limit, request_class)
 
@@ -893,8 +927,8 @@ def complete_text(messages, temperature=0.3, max_tokens=None, request_class=None
     except ProviderOutputSafetyError as error:
         _log_provider_failure(TEXT_PRIMARY_PROVIDER, "text_primary", 200, error)
         raise
-    except ProviderRateLimitError as primary_error:
-        if TEXT_FALLBACK_PROVIDER == TEXT_PRIMARY_PROVIDER:
+    except (ProviderRateLimitError, ProviderUnavailableError, ProviderResponseFormatError) as primary_error:
+        if not provider_failure_allows_fallback(primary_error) or TEXT_FALLBACK_PROVIDER == TEXT_PRIMARY_PROVIDER:
             raise
 
         try:
@@ -906,16 +940,18 @@ def complete_text(messages, temperature=0.3, max_tokens=None, request_class=None
                 token_limit,
                 "text_fallback",
             )
-        except ProviderRateLimitError as fallback_error:
-            retry_after = fallback_error.retry_after
-            if retry_after is None:
-                retry_after = primary_error.retry_after
-            raise ProviderRateLimitError(
-                TEXT_FALLBACK_PROVIDER,
-                "text_fallback",
-                status_code=fallback_error.status_code,
-                retry_after=retry_after,
-            ) from None
+        except (ProviderRateLimitError, ProviderUnavailableError, ProviderResponseFormatError) as fallback_error:
+            if isinstance(fallback_error, ProviderRateLimitError):
+                retry_after = fallback_error.retry_after
+                if retry_after is None:
+                    retry_after = primary_error.retry_after
+                raise ProviderRateLimitError(
+                    TEXT_FALLBACK_PROVIDER,
+                    "text_fallback",
+                    status_code=fallback_error.status_code,
+                    retry_after=retry_after,
+                ) from None
+            raise fallback_error
 
 def _openrouter_vision_request(prompt, images, model):
     """Run OpenRouter multimodal vision using Veyro's existing vision payload."""
@@ -933,11 +969,13 @@ def _openrouter_vision_request(prompt, images, model):
         **payload,
     )
 
-    return _final_message_content(
+    result = _final_message_content(
         response.choices[0].message,
         provider="openrouter",
+        model=model,
         stage=VISION,
     )
+    return _final_user_facing_text(result.final_text, result.provider, VISION)
 
 
 def openrouter_vision_many(prompt, images, model):
@@ -952,21 +990,13 @@ def _vision_result_in_requested_language(prompt, vision_reply):
 
 def _nvidia_vision_request(prompt, images, model):
     """Run NVIDIA with a provider-adapter payload for ordered image inputs."""
-    response = requests.post(
-        "https://integrate.api.nvidia.com/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {NVIDIA_API_KEY}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        },
-        json=build_nvidia_vision_payload(model, prompt, images),
-        timeout=NVIDIA_TIMEOUT_SECONDS,
-    )
-    response.raise_for_status()
-    result = response.json()
+    provider = NvidiaChatProvider(NVIDIA_API_KEY, NVIDIA_TIMEOUT_SECONDS)
+    result = provider.complete(build_nvidia_vision_payload(model, prompt, images), "vision")
+    if not isinstance(result, ProviderTextResult):
+        raise ProviderResponseFormatError("nvidia", "vision")
     return _vision_result_in_requested_language(
         prompt,
-        result["choices"][0]["message"]["content"],
+        _final_user_facing_text(result.final_text, result.provider, "vision"),
     )
 
 
@@ -1162,6 +1192,16 @@ def describe_images(prompt, attachments):
     ]
     if not images:
         return []
+
+    if load_test_provider.enabled():
+        # Attachment persistence/read paths can be measured without invoking a
+        # vision provider.  The content is deliberately fixed and does not
+        # inspect or retain the uploaded image.
+        return [{
+            "positions": (image["position"],),
+            "display_name": image["display_name"],
+            "text": "Load-test image description.",
+        } for image in images]
 
     request_prompt = prompt or "Describe the attached image."
     if len(images) > 1 and vision_chain_supports("multi_image"):

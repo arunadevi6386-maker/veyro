@@ -16,15 +16,20 @@
     <link rel="stylesheet"
           href="{{ url_for('static', filename='scrollbars.css') }}">
 
+    <link rel="stylesheet" href="{{ url_for('static', filename='legal.css') }}">
+    <script src="{{ url_for('static', filename='legal.js', v='legal-back-v3') }}" defer></script>
+
 </head>
 
-<body class="legal-body">
+<body class="legal-body" data-legal-source="{{ legal_source }}">
 
 <div class="login-page privacy-page">
 
     <div class="right-panel privacy-panel">
 
         <div class="login-card privacy-card">
+
+            <a class="legal-back" data-legal-back href="{{ legal_back_href }}">{{ legal_back_label }}</a>
 
             <h2>Privacy and product notice</h2>
 
@@ -123,7 +128,7 @@
             </p>
 
             <div class="register-link">
-                <a href="/login">Back to login</a>
+                <a data-legal-back-secondary href="{{ legal_back_href }}">{{ legal_back_label }}</a>
                 &nbsp;&middot;&nbsp;
                 <a href="/terms">Terms</a>
                 &nbsp;&middot;&nbsp;

@@ -17,6 +17,7 @@ from services.ai import (
     CLOUDFLARE_FINAL_ANSWER_SYSTEM_MESSAGE,
     ProviderOutputSafetyError,
     ProviderRateLimitError,
+    ProviderResponseFormatError,
     ProviderUnavailableError,
     _cloudflare_text_reply,
     _openrouter_completion,
@@ -146,7 +147,7 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
     @patch("services.ai._cloudflare_text_configured", return_value=True)
     @patch("services.ai.requests.post")
     @patch("services.ai.openrouter_client.chat.completions.create")
-    def test_cloudflare_malformed_response_stays_a_safe_rate_limit(
+    def test_cloudflare_malformed_response_is_a_distinct_format_failure(
         self,
         mock_create,
         mock_post,
@@ -160,7 +161,7 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
         )
 
         with patch("services.ai.time.sleep"):
-            with self.assertRaises(ProviderRateLimitError):
+            with self.assertRaises(ProviderResponseFormatError):
                 complete_text([])
 
         mock_post.assert_called_once()
@@ -291,9 +292,11 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
                     with patch("builtins.print") as mock_print:
                         response = self.client.post("/ask", data={"message": "hi"})
 
-        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.status_code, 422)
         self.assertEqual(response.get_json(), {
-            "error": "AI service is busy right now. Please try again shortly."
+            "error": "The AI response could not be safely displayed.",
+            "error_code": "ai_output_blocked",
+            "retryable": False,
         })
         self.assertNotIn(leaked, response.get_data(as_text=True))
         self.assertEqual(load_messages(self.conversation), [("user", "hi")])

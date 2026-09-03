@@ -134,11 +134,58 @@ class ProviderRouterFoundationTests(unittest.TestCase):
 
         self.assertEqual([call.args[0] for call in completion.call_args_list], [TEXT_GENERAL, TEXT_REASONING])
 
+    @patch("services.model_readiness.model_is_user_eligible", return_value=True)
+    def test_local_nvidia_canary_prioritizes_only_verified_lightning(self, _eligible):
+        router = self._router(
+            NVIDIA_ROUTING_ENABLED="true",
+            NVIDIA_LIGHTNING_LOCAL_CANARY_PRIORITY="true",
+        )
+        for task in (TEXT_FAST, TEXT_GENERAL, TEXT_REASONING):
+            candidate = router.route(task)[0]
+            self.assertEqual(candidate.provider, "nvidia")
+            self.assertEqual(candidate.model, "nvidia/nemotron-3.5-lightning-30b-a3b")
+
+    def test_nvidia_canary_disabled_or_missing_key_keeps_existing_routes(self):
+        disabled = self._router(
+            NVIDIA_ROUTING_ENABLED="false",
+            NVIDIA_LIGHTNING_LOCAL_CANARY_PRIORITY="true",
+        )
+        no_key = self._router(
+            NVIDIA_API_KEY="",
+            NVIDIA_ROUTING_ENABLED="true",
+            NVIDIA_LIGHTNING_LOCAL_CANARY_PRIORITY="true",
+        )
+        for router in (disabled, no_key):
+            self.assertEqual(
+                [candidate.model for candidate in router.route(TEXT_GENERAL)],
+                ["openrouter/free"],
+            )
+
+    @patch("services.model_readiness.model_is_user_eligible", return_value=True)
+    def test_nvidia_canary_unavailability_falls_back_to_existing_provider(self, _eligible):
+        router = self._router(
+            NVIDIA_ROUTING_ENABLED="true",
+            NVIDIA_LIGHTNING_LOCAL_CANARY_PRIORITY="true",
+        )
+
+        def dispatch(provider, model, messages, temperature, token_limit, stage):
+            if provider == "nvidia":
+                raise ai.ProviderUnavailableError("nvidia", stage)
+            return "fallback answer"
+
+        with patch.object(ai, "_MODEL_ROUTER", router), patch(
+            "services.ai._run_text_provider", side_effect=dispatch
+        ) as call:
+            self.assertEqual(ai.complete_text([], request_class=TEXT_GENERAL), "fallback answer")
+
+        self.assertEqual([item.args[0] for item in call.call_args_list[:2]], ["nvidia", "openrouter"])
+        self.assertTrue(ai.last_result_metadata()["fallback_used"])
+
     def test_dynamic_openrouter_free_omits_incompatible_reasoning_extension(self):
         response = MagicMock(choices=[MagicMock(message=MagicMock(content="ok"))])
         with patch("services.ai._openrouter_completion", return_value=response) as completion:
             self.assertEqual(
-                ai._openrouter_text([], 0, 8, "openrouter/free", TEXT_FAST),
+                ai._openrouter_text([], 0, 8, "openrouter/free", TEXT_FAST).final_text,
                 "ok",
             )
 

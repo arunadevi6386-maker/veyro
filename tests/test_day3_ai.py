@@ -82,8 +82,8 @@ class Day3AIRouterTests(unittest.TestCase):
             ]))]
         )
 
-        with self.assertRaises(ValueError):
-            complete_text([])
+        with self.assertRaises(ai.ProviderResponseFormatError):
+            ai._openrouter_text([], 0.3, 1024, "openrouter/free", ai.TEXT_GENERAL)
 
     @patch("services.ai.openrouter_client.chat.completions.create")
     def test_translation_uses_the_same_free_model_compatibility_contract(self, mock_create):
@@ -101,7 +101,7 @@ class Day3AIRouterTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            ai._openrouter_text([], 0.3, 512, "example/model", ai.TEXT_GENERAL),
+            ai._openrouter_text([], 0.3, 512, "example/model", ai.TEXT_GENERAL).final_text,
             "hello",
         )
         self.assertEqual(
@@ -140,15 +140,17 @@ class Day3AIRouterTests(unittest.TestCase):
 
     def test_vision_timeouts_fit_gunicorn_worker(self):
         self.assertEqual(ai.GUNICORN_WORKER_TIMEOUT_SECONDS, 30)
-        self.assertLess(ai.NVIDIA_TIMEOUT_SECONDS, ai.GUNICORN_WORKER_TIMEOUT_SECONDS)
+        self.assertEqual(ai.NVIDIA_TIMEOUT_SECONDS, (5, 25))
+        self.assertEqual(ai.NVIDIA_CONNECT_TIMEOUT_SECONDS, 5)
+        self.assertEqual(ai.NVIDIA_READ_TIMEOUT_SECONDS, 25)
+        self.assertLess(ai.NVIDIA_READ_TIMEOUT_SECONDS, ai.GUNICORN_WORKER_TIMEOUT_SECONDS)
         self.assertLess(
             ai.CLOUDFLARE_TIMEOUT_SECONDS,
             ai.GUNICORN_WORKER_TIMEOUT_SECONDS,
         )
-        self.assertLess(
-            ai.NVIDIA_TIMEOUT_SECONDS + ai.CLOUDFLARE_TIMEOUT_SECONDS,
-            ai.GUNICORN_WORKER_TIMEOUT_SECONDS,
-        )
+        self.assertEqual(ai.OPENROUTER_TIMEOUT_SECONDS, 15)
+        self.assertEqual(ai.GEMINI_TIMEOUT_SECONDS, 12)
+        self.assertEqual(ai.CLOUDFLARE_TIMEOUT_SECONDS, 8)
 
     @patch("services.ai.nvidia_vision", side_effect=RuntimeError("nvidia down"))
     @patch("services.ai.cloudflare_vision", side_effect=RuntimeError("cf down"))

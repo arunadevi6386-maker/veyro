@@ -403,6 +403,7 @@ def legal_metrics():
 
 
 def system_health():
+    from services.operational_metrics import runtime_metrics_snapshot
     conn = connect_db()
     try:
         conn.execute("SELECT 1").fetchone()
@@ -420,9 +421,11 @@ def system_health():
             """
             SELECT
               (SELECT COUNT(*) FROM ai_request_events
-               WHERE created_at >= datetime('now', '-24 hours') AND status != 'success'),
+               WHERE created_at >= datetime('now', '-24 hours') AND status != 'success')
+                AS recent_error_count,
               (SELECT COUNT(*) FROM ai_request_events
                WHERE created_at >= datetime('now', '-24 hours') AND status = 'rate_limited')
+                AS recent_rate_limit_count
             """
         ).fetchone()
     finally:
@@ -437,6 +440,7 @@ def system_health():
     return {
         "database": {
             "connected": True,
+            "backend": database_module.DATABASE_BACKEND,
             "size_bytes": os.path.getsize(database_path) if os.path.exists(database_path) else 0,
             "schema": get_schema_version(),
         },
@@ -447,6 +451,7 @@ def system_health():
         "recent_provider_status": provider_status,
         "recent_errors": int(recent_errors[0] or 0),
         "recent_rate_limits": int(recent_errors[1] or 0),
+        "runtime_window": runtime_metrics_snapshot(),
         "maintenance_mode": bool(get_setting("maintenance_mode")),
         "registration_enabled": bool(get_setting("registration_enabled")),
     }

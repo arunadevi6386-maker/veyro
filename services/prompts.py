@@ -525,7 +525,16 @@ BASE_BLOCKS = (
 )
 
 
-def compose_system_prompt(response_mode=None, think_enabled=False, deep_research_enabled=False):
+PERSONALITY_BLOCKS = {
+    "default": "",
+    "concise": "User response preference: be concise while retaining essential accuracy and safety.",
+    "professional": "User response preference: use a polished, professional tone without becoming stiff.",
+    "friendly": "User response preference: be warm and approachable without excessive praise or familiarity.",
+    "technical": "User response preference: prioritize precise technical detail and clear implementation tradeoffs when relevant.",
+}
+
+
+def compose_system_prompt(response_mode=None, think_enabled=False, deep_research_enabled=False, response_style="default"):
     """Return the composed Veyro system prompt for a response mode.
 
     ``None`` and unknown values normalize to Normal, matching the existing
@@ -538,6 +547,9 @@ def compose_system_prompt(response_mode=None, think_enabled=False, deep_research
         parts.append(THINK_MODE_BLOCK.strip())
     if deep_research_enabled:
         parts.append(DEEP_RESEARCH_BLOCK.strip())
+    style_block = PERSONALITY_BLOCKS.get(response_style, "")
+    if style_block:
+        parts.append(style_block)
     return "\n\n".join(parts)
 
 def compose_vision_system_prompt(response_mode=None, think_enabled=False, deep_research_enabled=False):

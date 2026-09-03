@@ -13,7 +13,9 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 
+import database as database_module
 from database import CURRENT_TERMS_VERSION, connect_db
+from services.database_compat import inserted_id_from_returning
 
 
 ADMIN_SCHEMA_VERSION = 1
@@ -144,12 +146,13 @@ def migrate_admin_schema():
     conn = connect_db()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        _add_column(conn, "users", "status TEXT NOT NULL DEFAULT 'active'")
-        _add_column(conn, "users", "session_version INTEGER NOT NULL DEFAULT 1")
-        _add_column(conn, "users", "last_login_at TIMESTAMP")
-        _add_column(conn, "users", "deleted_at TIMESTAMP")
-        _add_column(conn, "chats", "created_at TIMESTAMP")
-        conn.execute(
+        if database_module.DATABASE_BACKEND == "sqlite":
+            _add_column(conn, "users", "status TEXT NOT NULL DEFAULT 'active'")
+            _add_column(conn, "users", "session_version INTEGER NOT NULL DEFAULT 1")
+            _add_column(conn, "users", "last_login_at TIMESTAMP")
+            _add_column(conn, "users", "deleted_at TIMESTAMP")
+            _add_column(conn, "chats", "created_at TIMESTAMP")
+            conn.execute(
             """
             UPDATE chats
             SET created_at = COALESCE(
@@ -161,9 +164,9 @@ def migrate_admin_schema():
             )
             WHERE created_at IS NULL
             """
-        )
+            )
 
-        conn.executescript(
+            conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS admin_schema_meta (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -268,6 +271,22 @@ def migrate_admin_schema():
                 approx_latency_ms INTEGER,
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_by INTEGER,
+                FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ai_model_capability_readiness (
+                model_key TEXT NOT NULL,
+                capability TEXT NOT NULL,
+                user_routing_enabled INTEGER NOT NULL DEFAULT 0 CHECK (user_routing_enabled IN (0, 1)),
+                live_verified INTEGER NOT NULL DEFAULT 0 CHECK (live_verified IN (0, 1)),
+                health_state TEXT,
+                last_checked_at TIMESTAMP,
+                last_success_at TIMESTAMP,
+                last_failure_at TIMESTAMP,
+                last_failure_class TEXT,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_by INTEGER,
+                PRIMARY KEY (model_key, capability),
                 FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
             );
 
@@ -586,24 +605,44 @@ def record_ai_event(
             ),
         )
         conn.commit()
-    except sqlite3.Error:
+    except Exception:
         # Operational metrics must never break the user-facing provider path.
         pass
     finally:
         conn.close()
 
 
+SQLITE_ATTACHMENT_REJECTION_INSERT = """
+    INSERT INTO attachment_validation_events
+    (result, category, attachment_count)
+    VALUES ('rejected', ?, ?)
+"""
+POSTGRESQL_ATTACHMENT_REJECTION_INSERT = """
+    INSERT INTO attachment_validation_events
+    (result, category, attachment_count)
+    VALUES ('rejected', %s, %s)
+    RETURNING id
+"""
+
+
+def _attachment_rejection_insert_query(backend=None):
+    """Return the reviewed dialect for the standalone Stage 4 event slice."""
+    return (
+        POSTGRESQL_ATTACHMENT_REJECTION_INSERT
+        if (database_module.DATABASE_BACKEND if backend is None else backend) == "postgresql"
+        else SQLITE_ATTACHMENT_REJECTION_INSERT
+    )
+
+
 def record_attachment_rejection(category, attachment_count=1):
     conn = connect_db()
     try:
-        conn.execute(
-            """
-            INSERT INTO attachment_validation_events
-            (result, category, attachment_count)
-            VALUES ('rejected', ?, ?)
-            """,
+        cursor = conn.execute(
+            _attachment_rejection_insert_query(),
             (str(category or "invalid_attachment")[:64], max(1, int(attachment_count))),
-        )
+            )
+        if database_module.DATABASE_BACKEND == "postgresql":
+            inserted_id_from_returning(cursor)
         conn.commit()
     finally:
         conn.close()
@@ -1291,10 +1330,76 @@ def get_ai_model_readiness(model_key):
         for key in ("user_routing_enabled", "live_verified"):
             result[key] = bool(result.get(key))
         return result
-    except sqlite3.OperationalError:
+    except Exception:
         # Model readiness is fail-closed if an older database has not completed
         # its idempotent admin migration yet.
         return None
+    finally:
+        conn.close()
+
+
+def get_ai_model_capability_readiness(model_key, capability):
+    """Return one capability's safe readiness metadata, never provider data."""
+    conn = connect_db()
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            "SELECT * FROM ai_model_capability_readiness WHERE model_key = ? AND capability = ?",
+            (str(model_key)[:100], str(capability)[:40]),
+        ).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        for key in ("user_routing_enabled", "live_verified"):
+            result[key] = bool(result.get(key))
+        return result
+    except Exception:
+        return None
+    finally:
+        conn.close()
+
+
+def update_ai_model_capability_readiness(
+    model_key, capability, *, user_routing_enabled=None, live_verified=None,
+    health_state=None, last_failure_class=None, checked=False, succeeded=False,
+    failed=False, updated_by=None,
+):
+    """Persist bounded readiness for exactly one model capability."""
+    key, cap = str(model_key)[:100], str(capability)[:40]
+    conn = connect_db()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "INSERT OR IGNORE INTO ai_model_capability_readiness (model_key, capability) VALUES (?, ?)",
+            (key, cap),
+        )
+        assignments, params = [], []
+        for column, value in (("user_routing_enabled", user_routing_enabled), ("live_verified", live_verified)):
+            if value is not None:
+                assignments.append(f"{column} = ?")
+                params.append(int(bool(value)))
+        if health_state is not None:
+            assignments.append("health_state = ?")
+            params.append(str(health_state)[:32])
+        if last_failure_class is not None:
+            assignments.append("last_failure_class = ?")
+            params.append(str(last_failure_class)[:64])
+        if checked:
+            assignments.append("last_checked_at = CURRENT_TIMESTAMP")
+        if succeeded:
+            assignments.extend(("last_success_at = CURRENT_TIMESTAMP", "last_failure_class = NULL"))
+        if failed:
+            assignments.append("last_failure_at = CURRENT_TIMESTAMP")
+        assignments.extend(("updated_at = CURRENT_TIMESTAMP", "updated_by = ?"))
+        params.extend((updated_by, key, cap))
+        conn.execute(
+            f"UPDATE ai_model_capability_readiness SET {', '.join(assignments)} WHERE model_key = ? AND capability = ?",
+            params,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 

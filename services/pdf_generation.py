@@ -22,6 +22,11 @@ MAX_PDF_SOURCE_CHARS = 30_000
 MAX_PDF_BYTES = 5 * 1024 * 1024
 PDF_MIME_TYPE = "application/pdf"
 _PDF_FONT_NAME = "VeyroUnicode"
+_CONVERSATIONAL_TITLE_PREFIX = re.compile(
+    r"^(?:haan\s*,?\s*bilkul|sure|certainly|here(?:'s|\s+is)|"
+    r"main\b.*(?:bana|kar|de)|let\s+me)\b",
+    re.IGNORECASE,
+)
 
 
 class PDFGenerationError(ValueError):
@@ -108,6 +113,8 @@ def _styles():
 def _markdown_story(content, title):
     styles = _styles()
     story = [Paragraph(_inline_markup(title), styles["title"])]
+    normalized_title = _clean_document_title(title).casefold()
+    title_heading_skipped = False
     lines = str(content).replace("\r\n", "\n").replace("\r", "\n").split("\n")
     index, paragraph = 0, []
 
@@ -135,6 +142,13 @@ def _markdown_story(content, title):
         elif heading := re.match(r"^(#{1,3})\s+(.+)$", stripped):
             flush_paragraph()
             level, heading_text = heading.groups()
+            if (
+                not title_heading_skipped
+                and _clean_document_title(heading_text).casefold() == normalized_title
+            ):
+                title_heading_skipped = True
+                index += 1
+                continue
             story.append(Paragraph(_inline_markup(heading_text), styles["h1" if len(level) == 1 else "h2"]))
         elif stripped.startswith(">"):
             flush_paragraph()
@@ -170,12 +184,31 @@ def _safe_display_name(title):
     return f"{(safe_title or 'Veyro Notes')[:80]}.pdf"
 
 
+def _clean_document_title(value):
+    """Return a short semantic heading, never an assistant conversational lead-in."""
+    title = re.sub(r"^\s*#{1,3}\s+", "", str(value or "").strip())
+    title = re.sub(r"^\s*\*\*(.+?)\*\*\s*$", r"\1", title)
+    title = " ".join(title.split()).strip(" \t-–—:;,.!?")
+    if not title or _CONVERSATIONAL_TITLE_PREFIX.match(title):
+        return ""
+    return title[:80].rstrip()
+
+
 def _document_title(content):
-    for line in str(content).splitlines():
-        title = re.sub(r"^#{1,3}\s+", "", line).strip()
-        if title:
-            return title[:80]
-    return "Veyro Notes"
+    lines = str(content or "").splitlines()
+    # A structured Markdown heading is the strongest title signal, even when
+    # a model incorrectly puts conversational prose before the document.
+    for line in lines:
+        heading = re.match(r"^\s*#{1,3}\s+(.+)$", line)
+        if heading and (title := _clean_document_title(heading.group(1))):
+            return title
+    # Plain-text document exports often use an unmarked title line. Only take
+    # a concise, non-sentence line so body prose cannot become a page heading.
+    for line in lines:
+        candidate = _clean_document_title(line)
+        if candidate and len(candidate) <= 80 and not re.search(r"[.!?]$", line.strip()):
+            return candidate
+    return "Veyro Document"
 
 
 def create_pdf(storage_root, user_id, content, title=None):
@@ -186,7 +219,8 @@ def create_pdf(storage_root, user_id, content, title=None):
     if len(source) > MAX_PDF_SOURCE_CHARS:
         raise PDFGenerationError("pdf_content_too_large", "This content is too long to export as one PDF.")
 
-    display_name = _safe_display_name(title or _document_title(source))
+    document_title = _clean_document_title(title) or _document_title(source)
+    display_name = _safe_display_name(document_title)
     file_id = uuid.uuid4().hex
     storage_key = f"u{int(user_id)}/{file_id}.pdf"
     root = Path(storage_root).resolve()
@@ -196,8 +230,8 @@ def create_pdf(storage_root, user_id, content, title=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary_target = target.with_suffix(".part")
     try:
-        document = SimpleDocTemplate(str(temporary_target), pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm, title=display_name)
-        document.build(_markdown_story(source, title or _document_title(source)), onFirstPage=_page_number, onLaterPages=_page_number)
+        document = SimpleDocTemplate(str(temporary_target), pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm, title=document_title)
+        document.build(_markdown_story(source, document_title), onFirstPage=_page_number, onLaterPages=_page_number)
         if not temporary_target.is_file() or temporary_target.stat().st_size > MAX_PDF_BYTES:
             raise PDFGenerationError("pdf_output_too_large", "The generated PDF is too large to save safely.")
         if not temporary_target.read_bytes().startswith(b"%PDF-"):

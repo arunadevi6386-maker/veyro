@@ -72,6 +72,53 @@ def build_nvidia_vision_payload(model, prompt, images):
     }
 
 
+def build_nvidia_text_payload(model, messages, temperature, max_tokens):
+    """Build NVIDIA's OpenAI-compatible text completion payload."""
+    return {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+
+
+def build_nvidia_translation_payload(model, text, source_language, target_language):
+    """Build an explicit, deterministic Riva Translate chat request."""
+    if not all(isinstance(value, str) and value.strip() for value in (text, source_language, target_language)):
+        raise ValueError("Translation text and language codes are required.")
+    if len(text) > 12_000 or len(source_language) > 16 or len(target_language) > 16:
+        raise ValueError("Translation input exceeds Veyro's safe bounds.")
+    return {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": "Translate faithfully. Return only the translation; do not explain or auto-detect languages."},
+            {"role": "user", "content": f"Source language: {source_language}\\nTarget language: {target_language}\\nText:\\n{text}"},
+        ],
+        "temperature": 0,
+        "max_tokens": 1024,
+        "stream": False,
+    }
+
+
+def build_nvidia_document_parse_payload(model, prompt, image_base64, mime_type):
+    """Build a bounded Nemotron Parse request for already-accepted images."""
+    if mime_type not in {"image/png", "image/jpeg", "image/jpg"}:
+        raise ValueError("Nemotron Parse accepts PNG or JPEG images only.")
+    if not isinstance(image_base64, str) or not image_base64 or len(image_base64) > 240_000:
+        raise ValueError("Document image is invalid or too large for direct NVIDIA upload.")
+    return {
+        "model": model,
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": prompt[:2_000] or "Extract the document text and structure accurately."},
+            {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_base64}"}},
+        ]}],
+        "temperature": 0,
+        "max_tokens": 2048,
+        "stream": False,
+    }
+
+
 def build_cloudflare_vision_payload(prompt, images):
     """Build the Workers AI image_url payload for one or more images."""
     return {

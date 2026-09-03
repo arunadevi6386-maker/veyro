@@ -299,6 +299,8 @@ function openDialog(title, content, actions = [], eyebrow = "Administration") {
     const closeButton = element("button", { type: "button", className: "secondary-button", text: "Close" });
     closeButton.addEventListener("click", closeDialog);
     dialogActions.appendChild(closeButton);
+    adminDialog.hidden = false;
+    adminDialog.setAttribute("aria-hidden", "false");
     adminDialog.showModal();
     window.setTimeout(function () {
         const focusable = adminDialog.querySelector("input, select, textarea, button");
@@ -308,7 +310,12 @@ function openDialog(title, content, actions = [], eyebrow = "Administration") {
 
 
 function closeDialog() {
-    if (adminDialog.open) adminDialog.close();
+    if (adminDialog.open) {
+        adminDialog.close();
+        return;
+    }
+    adminDialog.hidden = true;
+    adminDialog.setAttribute("aria-hidden", "true");
 }
 
 
@@ -1428,6 +1435,8 @@ function bindEvents() {
 
     adminDialog.addEventListener("keydown", trapDialogFocus);
     adminDialog.addEventListener("close", function () {
+        adminDialog.hidden = true;
+        adminDialog.setAttribute("aria-hidden", "true");
         if (state.lastFocused && state.lastFocused.isConnected) state.lastFocused.focus();
         state.lastFocused = null;
     });

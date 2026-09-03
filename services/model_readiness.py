@@ -15,6 +15,12 @@ from datetime import datetime, timezone
 
 from PIL import Image, ImageDraw
 
+from services.nvidia_models import (
+    NVIDIA_TARGET_MODELS,
+    nvidia_lightning_think_live_verified,
+    nvidia_live_verified_capabilities,
+)
+
 UNCONFIGURED = "UNCONFIGURED"
 DISABLED = "DISABLED"
 UNVERIFIED = "UNVERIFIED"
@@ -37,6 +43,7 @@ class RegisteredModel:
     initial_health: str
     initial_failure_class: str | None = None
     requires_license: bool = False
+    capabilities: tuple[str, ...] = ()
 
 
 REGISTERED_MODELS = (
@@ -50,6 +57,27 @@ REGISTERED_MODELS = (
     RegisteredModel("bluesminds_glm_51", "bluesminds", "z-ai/glm-5.1", ("text_general", "text_reasoning"), ("GENERAL_CHAT", "CODING", "REASONING"), UNHEALTHY, "provider_unavailable"),
     RegisteredModel("bluesminds_deepseek_r1", "bluesminds", "deepseek-r1", ("text_reasoning",), ("HARD_REASONING",), UNHEALTHY, "provider_unavailable"),
     RegisteredModel("bluesminds_deepseek_v3", "bluesminds", "deepseek-v3", ("text_fast", "text_general"), ("GENERAL_CHAT", "CODING", "FAST_FALLBACK"), UNHEALTHY, "invalid_request"),
+    RegisteredModel("nvidia_nemotron_35_lightning", "nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b", ("text_fast", "text_general", "text_reasoning"), ("FAST_CHAT", "GENERAL_CHAT", "REASONING", "THINKING"), UNVERIFIED),
+)
+_NVIDIA_TASKS_BY_CAPABILITY = {
+    "text": ("text_fast", "text_general"), "reasoning": ("text_reasoning",),
+    "vision": ("vision",), "image_generation": ("image_generation",),
+    "video_understanding": ("video_understanding",), "video_generation": ("video_generation",),
+    "embedding": ("embedding",), "translation": ("translation",),
+    "asr": ("asr",), "document_parse": ("document_parse",),
+}
+_CAPABILITY_BY_TASK = {
+    task: capability
+    for capability, tasks in _NVIDIA_TASKS_BY_CAPABILITY.items() for task in tasks
+}
+REGISTERED_MODELS = tuple(item for item in REGISTERED_MODELS if item.provider != "nvidia") + tuple(
+    RegisteredModel(
+        definition.key, "nvidia", definition.hosted_model_id or "",
+        tuple(task for capability in definition.capabilities for task in _NVIDIA_TASKS_BY_CAPABILITY.get(capability, ())),
+        tuple(capability.upper() for capability in definition.capabilities),
+        UNVERIFIED, capabilities=definition.capabilities,
+    )
+    for definition in NVIDIA_TARGET_MODELS if definition.hosted_model_id
 )
 MODELS_BY_KEY = {item.key: item for item in REGISTERED_MODELS}
 MODELS_BY_PROVIDER_ID = {(item.provider, item.model_id): item for item in REGISTERED_MODELS}
@@ -64,6 +92,8 @@ def _provider_configured(provider, env):
         return bool(str(env.get("CLOUDFLARE_ACCOUNT_ID", "")).strip() and str(env.get("CLOUDFLARE_AI_TOKEN") or env.get("CLOUDFLARE_API_TOKEN") or "").strip())
     if provider == "bluesminds":
         return bool(str(env.get("BLUESMINDS_API_KEY", "")).strip())
+    if provider == "nvidia":
+        return bool(str(env.get("NVIDIA_API_KEY", "")).strip())
     return False
 
 
@@ -72,11 +102,19 @@ def _provider_routing_enabled(provider, env):
         return _flag(env.get("CLOUDFLARE_AI_ROUTING_ENABLED"))
     if provider == "bluesminds":
         return _flag(env.get("BLUESMINDS_ROUTING_ENABLED"))
+    if provider == "nvidia":
+        return _flag(env.get("NVIDIA_ROUTING_ENABLED"))
     return False
 
 
 def _license_ready(definition, env):
     return not definition.requires_license or _flag(env.get("CLOUDFLARE_LLAMA_VISION_LICENSE_ACCEPTED"))
+
+
+def _capabilities_for(definition):
+    return definition.capabilities or tuple(
+        dict.fromkeys(_CAPABILITY_BY_TASK[task] for task in definition.task_classes if task in _CAPABILITY_BY_TASK)
+    )
 
 
 def _timestamp_is_future(value):
@@ -105,6 +143,40 @@ def _runtime_health(definition, row, configured, license_ready, cooldown=None):
     return state if state in {UNVERIFIED, HEALTHY, DEGRADED, UNHEALTHY, DISABLED} else UNVERIFIED
 
 
+def nvidia_capability_status(model_key, capability, env=None, cooldown=None):
+    """Readiness for one NVIDIA function; a model-level success is insufficient."""
+    definition = MODELS_BY_KEY.get(model_key)
+    if definition is None or definition.provider != "nvidia" or capability not in _capabilities_for(definition):
+        return None
+    source = os.environ if env is None else env
+    from services.admin_repository import (
+        get_ai_model_capability_readiness,
+        get_ai_model_readiness,
+    )
+    capability_row = get_ai_model_capability_readiness(model_key, capability) or {}
+    legacy_row = get_ai_model_readiness(model_key) or {}
+    configured = _provider_configured("nvidia", source)
+    routing_enabled = _provider_routing_enabled("nvidia", source)
+    # Lightning's historical approvals predate this table. They remain a
+    # narrow compatibility exception; every newly integrated capability needs
+    # its own row.
+    is_legacy_lightning = model_key == "nvidia_nemotron_35_lightning"
+    row = capability_row if capability_row else legacy_row if is_legacy_lightning else {}
+    health = _runtime_health(definition, row, configured, True, cooldown)
+    static_verified = capability in nvidia_live_verified_capabilities(model_key)
+    live_verified = bool(row.get("live_verified")) and (bool(capability_row) or static_verified)
+    if capability == "reasoning" and is_legacy_lightning:
+        live_verified = live_verified and nvidia_lightning_think_live_verified()
+    user_routing_enabled = bool(row.get("user_routing_enabled"))
+    return {
+        "capability": capability, "configured": configured,
+        "routing_enabled": routing_enabled, "live_verified": live_verified,
+        "user_routing_enabled": user_routing_enabled, "health_state": health,
+        "user_eligible": bool(configured and routing_enabled and live_verified and user_routing_enabled and health in USABLE_STATES),
+        "last_failure_class": row.get("last_failure_class"),
+    }
+
+
 def model_status(model_key, env=None, cooldown=None):
     definition = MODELS_BY_KEY.get(model_key)
     if definition is None:
@@ -118,6 +190,20 @@ def model_status(model_key, env=None, cooldown=None):
     license_ready = _license_ready(definition, source)
     health_state = _runtime_health(definition, row, configured, license_ready, cooldown)
     live_verified = bool(row.get("live_verified", False))
+    capabilities = _capabilities_for(definition)
+    if definition.provider == "nvidia":
+        capability_details = {
+            capability: nvidia_capability_status(definition.key, capability, env=source, cooldown=cooldown)
+            for capability in capabilities
+        }
+        capability_verification = {
+            capability: bool(details and details["live_verified"])
+            for capability, details in capability_details.items()
+        }
+    else:
+        capability_details = {}
+        capability_verification = {capability: live_verified for capability in capabilities}
+    reasoning_live_verified = capability_verification.get("reasoning", live_verified)
     user_routing_enabled = bool(row.get("user_routing_enabled", False))
     eligible = bool(
         configured and _provider_routing_enabled(definition.provider, source)
@@ -133,6 +219,16 @@ def model_status(model_key, env=None, cooldown=None):
         "configured": configured,
         "routing_enabled": _provider_routing_enabled(definition.provider, source),
         "live_verified": live_verified,
+        "live_verified_capabilities": sorted(
+            name for name, verified in capability_verification.items() if verified
+        ),
+        "capability_verification": capability_verification,
+        "user_routing_enabled_capabilities": sorted(
+            capability for capability, details in capability_details.items()
+            if details and details["user_routing_enabled"]
+        ) if definition.provider == "nvidia" else sorted(capability_verification if user_routing_enabled else ()),
+        "text_live_verified": live_verified,
+        "reasoning_live_verified": reasoning_live_verified,
         "license_ready": license_ready,
         "health_state": health_state,
         "user_routing_enabled": user_routing_enabled,
@@ -158,9 +254,20 @@ def model_for(provider, model_id):
     return MODELS_BY_PROVIDER_ID.get((provider, model_id))
 
 
-def model_is_user_eligible(provider, model_id, env=None, cooldown=None):
+def model_is_user_eligible(provider, model_id, env=None, cooldown=None, task=None):
     definition = model_for(provider, model_id)
-    return bool(definition and model_status(definition.key, env=env, cooldown=cooldown)["user_eligible"])
+    if definition is None:
+        return False
+    capability = _CAPABILITY_BY_TASK.get(task)
+    if provider == "nvidia" and capability:
+        details = nvidia_capability_status(definition.key, capability, env=env, cooldown=cooldown)
+        return bool(details and details["user_eligible"])
+    status = model_status(definition.key, env=env, cooldown=cooldown)
+    if not status["user_eligible"]:
+        return False
+    if capability and not status["capability_verification"].get(capability, False):
+        return False
+    return True
 
 
 def enablement_reason(status):
@@ -188,6 +295,27 @@ def set_user_routing(model_key, enabled, actor_user_id, env=None):
     from services.admin_repository import update_ai_model_readiness
     update_ai_model_readiness(model_key, user_routing_enabled=bool(enabled), updated_by=actor_user_id)
     return model_status(model_key, env=env)
+
+
+def set_nvidia_capability_routing(model_key, capability, enabled, actor_user_id, env=None):
+    """Explicitly enable one independently verified NVIDIA capability."""
+    status = nvidia_capability_status(model_key, capability, env=env)
+    if status is None:
+        raise KeyError(f"{model_key}:{capability}")
+    if enabled:
+        if not status["configured"]:
+            raise ValueError("Provider is not configured.")
+        if not status["routing_enabled"]:
+            raise ValueError("Provider routing is disabled.")
+        if not status["live_verified"]:
+            raise ValueError("Capability live verification required.")
+        if status["health_state"] not in USABLE_STATES:
+            raise ValueError("Provider is not healthy.")
+    from services.admin_repository import update_ai_model_capability_readiness
+    update_ai_model_capability_readiness(
+        model_key, capability, user_routing_enabled=bool(enabled), updated_by=actor_user_id,
+    )
+    return nvidia_capability_status(model_key, capability, env=env)
 
 
 def _synthetic_ocr_image():

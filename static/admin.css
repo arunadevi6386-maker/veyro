@@ -844,6 +844,12 @@ tbody tr:last-child td {
     overscroll-behavior: contain;
 }
 
+/* The dialog starts explicitly hidden. Relying only on the browser's native
+   dialog default allowed its populated shell to paint during initial load. */
+.admin-dialog[hidden] {
+    display: none;
+}
+
 .dialog-actions {
     justify-content: flex-end;
     flex-wrap: wrap;

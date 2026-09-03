@@ -127,7 +127,18 @@ class MediaGenerationService:
             raise MediaGenerationError("generation_forbidden", "Forbidden.", 403)
         plan = self.registry.plan_for(request.generation_type)
         if plan is None:
-            raise MediaGenerationError("media_provider_not_configured", "Media generation is not configured.", 503)
+            # Validation already succeeded, so retain an accepted request as a
+            # terminal job. The composer can safely return to chat while the
+            # result surface explains that this environment has no provider.
+            job = create_media_generation_job(
+                owner_user_id, conversation_id, request.generation_type,
+                request.safe_config(), "disabled", None, "disabled",
+            )
+            update_media_generation_job(
+                job["job_id"], status="failed",
+                error_code="media_provider_not_configured",
+            )
+            return self.get_status(job["job_id"], owner_user_id)
         job = create_media_generation_job(
             owner_user_id, conversation_id, request.generation_type,
             request.safe_config(), self._plan_provider_id(plan),
@@ -150,12 +161,11 @@ class MediaGenerationService:
         except CloudflareMediaError as error:
             update_media_generation_job(job["job_id"], status="failed", error_code=error.code)
             self._record(plan, request, "failure", started, error.code)
-            status = 502 if error.retryable else 400
-            raise MediaGenerationError(error.code, "Media generation is temporarily unavailable." if error.retryable else "Media generation request was rejected.", status) from None
+            return self.get_status(job["job_id"], owner_user_id)
         except Exception as error:
             update_media_generation_job(job["job_id"], status="failed", error_code="generation_failed")
             self._record(plan, request, "failure", started, type(error).__name__)
-            raise MediaGenerationError("generation_failed", "Media generation failed.", 502) from None
+            return self.get_status(job["job_id"], owner_user_id)
         return self.get_status(job["job_id"], owner_user_id)
 
     def get_status(self, job_id, owner_user_id):

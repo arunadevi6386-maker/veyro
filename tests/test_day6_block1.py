@@ -39,8 +39,16 @@ class Day6Block1PrivacyTests(unittest.TestCase):
     def test_login_and_register_link_to_privacy(self):
         login = self.client.get("/login").get_data(as_text=True)
         register = self.client.get("/register").get_data(as_text=True)
-        self.assertIn('href="/privacy"', login)
-        self.assertIn('href="/privacy"', register)
+        self.assertIn('href="/privacy?from=login"', login)
+        self.assertIn('href="/privacy?from=register"', register)
+
+    def test_settings_legal_pages_render_chat_back_links_without_javascript(self):
+        for route in ("/privacy", "/terms", "/acceptable-use"):
+            page = self.client.get(f"{route}?from=settings").get_data(as_text=True)
+            self.assertIn('data-legal-source="settings"', page)
+            self.assertIn('data-legal-back href="/"', page)
+            self.assertIn('>Back to chat</a>', page)
+            self.assertIn('legal.js?v=legal-back-v3', page)
 
     def test_chat_ui_exposes_logout_and_privacy(self):
         suffix = uuid.uuid4().hex[:10]
@@ -53,7 +61,7 @@ class Day6Block1PrivacyTests(unittest.TestCase):
                 sess["role"] = "user"
             page = self.client.get("/").get_data(as_text=True)
             self.assertIn('href="/logout"', page)
-            self.assertIn('href="/privacy"', page)
+            self.assertIn('href="/privacy?from=settings"', page)
         finally:
             delete_user(user["id"])
 

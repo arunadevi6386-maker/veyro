@@ -174,7 +174,7 @@ class ConsentSecurityTests(unittest.TestCase):
             response = self.client.get(route)
             self.assertEqual(response.status_code, 200)
         login = self.client.get("/login").get_data(as_text=True)
-        self.assertIn('href="/acceptable-use"', login)
+        self.assertIn('href="/acceptable-use?from=login"', login)
 
 
 if __name__ == "__main__":
