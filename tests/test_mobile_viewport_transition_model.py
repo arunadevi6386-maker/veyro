@@ -6,7 +6,7 @@ import unittest
 class ViewportTransitionModel:
     """Small model of the split pan and keyboard-size controller.
 
-    Pan is a write-only, immediate concern. Size/state derives keyboard
+    Pan is a write-only concern. Size/state derives keyboard
     occlusion from normalized visual height, never from ``top + height``.
     """
 
@@ -122,7 +122,7 @@ class MobileViewportTransitionModelTests(unittest.TestCase):
         model.sample_size(662)
         self.assertEqual(model.state, "closed")
 
-    def test_pan_updates_immediately_even_when_size_validation_defers(self):
+    def test_pan_updates_even_when_size_validation_defers(self):
         model = ViewportTransitionModel(state="opening", closed_height=662)
         model.sample_size(393)
         initial_anchor_count = model.anchor_reconciliations

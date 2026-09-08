@@ -14,12 +14,19 @@ const documentInput = document.getElementById("documentInput");
 const cameraInput = document.getElementById("cameraInput");
 const attachCamera = document.getElementById("attachCamera");
 const attachDocument = document.getElementById("attachDocument");
+const attachPlugins = document.getElementById("attachPlugins");
 const visionBtn = document.getElementById("visionBtn");
+const mobileCompactActionCluster = document.getElementById("mobileCompactActionCluster");
+const mobileCompactActionRail = document.getElementById("mobileCompactActionRail");
 const imagePreview = document.getElementById("imagePreview");
+const composerAttachmentLane = document.getElementById("composerAttachmentLane");
 const attachmentError = document.getElementById("attachmentError");
 const generatePromptBtn = document.getElementById("generatePromptBtn");
 const promptGenerationUtility = document.getElementById("promptGenerationUtility");
 const promptGenerationHint = document.getElementById("promptGenerationHint");
+const compactComposerAuxStack = document.getElementById("compactComposerAuxStack");
+const composerNoticeLane = document.getElementById("composerNoticeLane");
+const composerStateLane = document.getElementById("composerStateLane");
 const composerDropOverlay = document.getElementById("composerDropOverlay");
 const responseModeControl = document.getElementById("responseModeControl");
 const responseModeButton = document.getElementById("responseModeButton");
@@ -43,6 +50,7 @@ const mediaComposerModeLabel = document.getElementById("mediaComposerModeLabel")
 const cancelMediaComposerMode = document.getElementById("cancelMediaComposerMode");
 const composerInputBox = document.querySelector(".input-box");
 const sidebar = document.getElementById("sidebar");
+const sidebarRestoreBtn = document.getElementById("sidebarRestoreBtn");
 const searchBtn = document.getElementById("searchBtn");
 const sidebarToggle = document.getElementById("sidebarToggle");
 const sidebarSearchPanel = document.getElementById("sidebarSearchPanel");
@@ -61,6 +69,7 @@ const settingsClose = document.getElementById("settingsClose");
 const settingsError = document.getElementById("settingsError");
 const settingsContent = document.querySelector(".settings-content");
 const settingsAppearanceSection = document.getElementById("settingsAppearanceSection");
+const settingsInterfaceSection = document.getElementById("settingsInterfaceSection");
 const accountProfileBtn = document.getElementById("accountProfileBtn");
 const settingsAccountSection = document.getElementById("settingsAccountSection");
 const sidebarProfileName = document.getElementById("sidebarProfileName");
@@ -121,6 +130,7 @@ const responseStyleOptions = document.getElementById("responseStyleOptions");
 const skillsNav = document.getElementById("skillsNav");
 const skillsPanel = document.getElementById("skillsPanel");
 const skillsPanelMessage = document.getElementById("skillsPanelMessage");
+const skillsPanelDismiss = document.getElementById("skillsPanelDismiss");
 const thinkToggle = document.getElementById("thinkToggle");
 const thinkStateLabel = document.getElementById("thinkStateLabel");
 const deepResearchToggle = document.getElementById("deepResearchToggle");
@@ -154,6 +164,12 @@ const DEFAULT_USER_PREFERENCES = Object.freeze({
     text_size: "default",
     icon_size: "default",
     response_style: "default",
+    desktop_topbar_mode: "normal",
+    mobile_topbar_visible: true,
+    desktop_topbar_height: 48,
+    desktop_sidebar_mode: "normal",
+    desktop_sidebar_width: 300,
+    composer_mode: "normal",
 });
 const INTERFACE_SIZE_VALUES = Object.freeze(["small", "default", "large"]);
 const VIEWPORT_DIAGNOSTICS_ENABLED = document.documentElement.dataset.viewportDiagnosticsEnabled === "true";
@@ -177,8 +193,26 @@ let sidebarSearchDebounceTimer = null;
 let sidebarSearchController = null;
 let sidebarSearchRequestId = 0;
 let sendSuccessResetTimer = null;
-let userPreferences = { ...DEFAULT_USER_PREFERENCES };
+let userPreferences = {
+    ...DEFAULT_USER_PREFERENCES,
+    desktop_topbar_mode: document.documentElement.dataset.desktopTopbarMode || "normal",
+    mobile_topbar_visible: document.documentElement.dataset.mobileTopbarVisible !== "false",
+    desktop_topbar_height: Number(document.documentElement.dataset.desktopTopbarHeight) || 48,
+    desktop_sidebar_mode: document.documentElement.dataset.desktopSidebarMode || "normal",
+    desktop_sidebar_width: Number(document.documentElement.dataset.desktopSidebarWidth) || 300,
+    composer_mode: document.documentElement.dataset.composerMode || "normal",
+};
+const MIN_VISIBLE_SIDEBAR_WIDTH = 72;
+const SIDEBAR_COMPACT_MIN_WIDTH = 120;
+const SIDEBAR_FULL_MIN_WIDTH = 220;
+const DEFAULT_SIDEBAR_WIDTH = 300;
+const MAX_SIDEBAR_WIDTH = 440;
+const SIDEBAR_HIDE_OVERSHOOT_PX = 28;
+let lastExpandedSidebarWidth = userPreferences.desktop_sidebar_width >= SIDEBAR_COMPACT_MIN_WIDTH
+    ? userPreferences.desktop_sidebar_width
+    : DEFAULT_SIDEBAR_WIDTH;
 const savingSettings = new Set();
+const preferenceSaveVersions = new Map();
 let currentSubscriptionState = null;
 let pendingSubscriptionPlanCode = null;
 let subscriptionChangeInFlight = false;
@@ -198,13 +232,11 @@ let skillsPanelPreviousFocus = null;
 let skillsPanelTrigger = null;
 let skillsPanelAnchorRect = null;
 let skillsPanelPositionFrame = null;
-let skillsPanelNoticeTimer = null;
 let researchProgressTimer = null;
 let activeHistoryRowMenuClose = null;
 let subscriptionLimitPreviousFocus = null;
 let lastSubscriptionLimitDialogKey = null;
 let lastSubscriptionLimitDialogAt = 0;
-let subscriptionLimitNoticeTimer = null;
 let chatWasNearLatest = true;
 let jumpToLatestUpdateFrame = null;
 // This is composer-only state. It is never restored between conversations.
@@ -216,8 +248,218 @@ let promptGenerationInFlight = false;
 let generatedPromptUndo = null;
 const regeneratingAssistantMessages = new Map();
 
+// These request and mobile-runtime bindings are used by handlers and async
+// startup work installed below. Keep their single authoritative declarations
+// ahead of every path that can invoke those handlers.
+let authRedirecting = false;
+let askInFlight = false;
+let pendingRateLimitedRequest = null;
+let rateLimitNotice = null;
+let activeAskRequest = null;
+let nextAskRequestId = 1;
+const ASK_REQUEST_TIMEOUT_MS = 28_000;
+const ASK_TERMINAL_STATE = Object.freeze({
+    PENDING: "pending",
+    SUCCESS: "success",
+    VALIDATION_ERROR: "validation_error",
+    RETRYABLE_ERROR: "retryable_error",
+    ABORTED: "aborted",
+});
+
+let lastKeyboardInset = 0;
+let mobileClosedViewportHeight = 0;
+let mobileViewportSyncFrame = null;
+let mobileViewportPostRenderFrame = null;
+let mobileVisibleFrameWriteRaf = null;
+let mobileViewportRenderVersion = 0;
+let mobileViewportGeneration = 0;
+let mobileViewportSampleSequence = 0;
+let lastAppliedMobileViewportSampleSequence = 0;
+let pendingMobileViewportSample = null;
+let pendingMobileVisibleFrameGeometry = null;
+let mobileComposerMeasurementVersion = 0;
+let lastMeasuredMobileComposerVersion = -1;
+let lastAcceptedMobileViewportGeometry = null;
+let mobileViewportTransitionBaseline = null;
+let pendingSuspiciousMobileViewportSample = null;
+let mobileViewportStateStability = null;
+let mobileViewportTransitionActive = false;
+let pendingNonessentialChatScroll = false;
+let mobileKeyboardOpenAnchor = null;
+let lastAppliedMobileVisibleFrame = null;
+let lastMeasuredMobileViewportWidth = null;
+let pendingMobileVisibleFrameHeightChanged = false;
+let lastAppliedComposerHeight = null;
+let pendingTouchSendCompatibilityClick = false;
+let pendingMobileCompactPrimaryClick = false;
+let mobileCompactPrimaryGesture = null;
+let mobileCompactPrimaryUpdateQueued = false;
+const MOBILE_COMPACT_PRIMARY_HOLD_MS = 300;
+const MOBILE_VIEWPORT_GEOMETRY_TOLERANCE = 0.5;
+const MOBILE_VIEWPORT_CLOSED_HEIGHT_TOLERANCE = 8;
+const MOBILE_VIEWPORT_STATE_STABILITY_TOLERANCE = 4;
+const MOBILE_VIEWPORT_STATE_STABLE_SAMPLE_COUNT = 2;
+const mobileViewportDebugCounters = {
+    events: 0,
+    renders: 0,
+    geometryWrites: 0,
+    geometrySkips: 0,
+};
+const MOBILE_KEYBOARD_STATE = Object.freeze({
+    CLOSED: "closed",
+    OPENING: "opening",
+    OPEN: "open",
+    DISMISSING: "dismissing",
+});
+let mobileKeyboardState = MOBILE_KEYBOARD_STATE.CLOSED;
+let pendingMobileKeyboardControl = null;
+const VIEWPORT_DEBUG_EVENT_LIMIT = 100;
+let viewportDebugPanel = null;
+let viewportDebugEvents = [];
+let viewportDebugStartedAt = performance.now();
+const VIEWPORT_TRACE_VERSION = 1;
+const VIEWPORT_TRACE_CAPACITY = 320;
+let viewportTraceActive = false;
+let viewportTraceEvents = null;
+let viewportTraceWriteIndex = 0;
+let viewportTraceEventCount = 0;
+let viewportTraceAnchorReconciled = false;
+let viewportTraceExportInFlight = false;
+let viewportTraceBrandTapTimes = [];
+let viewportTraceSessionId = null;
+let viewportTraceSessionStartedAt = null;
+const MOBILE_KEYBOARD_DISMISS_CONTROL_SELECTOR = [
+    "#responseModeButton", "#attachBtn", "#pluginBtn",
+    "#attachImage", "#attachDocument", "#attachCamera",
+    "#themeToggle", "#appearanceBtn", "#subscriptionButton",
+    "#settingsBtn", "#accountProfileBtn", "#mobileMenuBtn", "#sidebarToggle",
+    ".assistant-response-actions button", ".message-action-button",
+    ".message-action-menu-item", ".copyBtn", ".veyro-copy-button",
+    "[data-feedback-rating]", ".sidebar button", ".sidebar a",
+].join(", ");
+
 const MAX_SELECTED_CONTEXT_CHARS = 4000;
 const CHAT_LATEST_THRESHOLD_PX = 160;
+
+const composerNoticeHomes = [promptGenerationHint, attachmentError, document.getElementById("speechStatus")]
+    .filter(Boolean)
+    .map(function (surface) {
+        const marker = document.createComment(`veyro-${surface.id}-home`);
+        surface.after(marker);
+        surface.dataset.composerNotice = "true";
+        return { surface, marker };
+    });
+
+const composerAttachmentHome = imagePreview ? document.createComment("veyro-imagePreview-home") : null;
+if (imagePreview && composerAttachmentHome) imagePreview.after(composerAttachmentHome);
+
+const composerStateHomes = [editResendNotice, selectedContextChip, mediaComposerMode]
+    .filter(Boolean)
+    .map(function (surface) {
+        const marker = document.createComment(`veyro-${surface.id}-home`);
+        surface.after(marker);
+        surface.dataset.composerState = "true";
+        return { surface, marker };
+    });
+
+function showVeyroNotice(options) {
+    if (window.VeyroNoticeLifetime?.show) {
+        window.VeyroNoticeLifetime.show(options);
+        return;
+    }
+    const surface = options?.surface;
+    if (!surface) return;
+    surface.textContent = options.message || "";
+    surface.hidden = !options.message;
+    if (options.type) surface.dataset.state = options.type;
+    else delete surface.dataset.state;
+}
+
+function clearVeyroNoticeLifetime(surface) {
+    window.VeyroNoticeLifetime?.clear(surface);
+}
+
+function syncComposerNoticePlacement() {
+    if (!composerNoticeLane) return;
+    const compact = document.documentElement.dataset.composerMode === "compact";
+    composerNoticeHomes.forEach(function ({ surface, marker }) {
+        if (compact) composerNoticeLane.appendChild(surface);
+        else marker.parentNode?.insertBefore(surface, marker);
+    });
+}
+
+function syncComposerAttachmentPlacement() {
+    if (!imagePreview || !composerAttachmentLane || !composerAttachmentHome) return;
+    const compact = document.documentElement.dataset.composerMode === "compact";
+    if (compact) composerAttachmentLane.appendChild(imagePreview);
+    else composerAttachmentHome.parentNode?.insertBefore(imagePreview, composerAttachmentHome);
+}
+
+function syncComposerStatePlacement() {
+    if (!composerStateLane) return;
+    const compact = document.documentElement.dataset.composerMode === "compact";
+    composerStateHomes.forEach(function ({ surface, marker }) {
+        if (compact) composerStateLane.appendChild(surface);
+        else marker.parentNode?.insertBefore(surface, marker);
+    });
+}
+
+function updateCompactComposerAuxHeight() {
+    const root = document.documentElement;
+    const compact = root.dataset.composerMode === "compact";
+    const height = compact && compactComposerAuxStack
+        ? Math.ceil(compactComposerAuxStack.getBoundingClientRect().height)
+        : 0;
+    root.style.setProperty("--compact-composer-aux-height", `${height}px`);
+}
+
+if (compactComposerAuxStack && typeof ResizeObserver === "function") {
+    const compactComposerAuxObserver = new ResizeObserver(updateCompactComposerAuxHeight);
+    compactComposerAuxObserver.observe(compactComposerAuxStack);
+}
+
+function compactTextareaHasMultipleVisualLines() {
+    if (
+        !input
+        || !input.value
+        || document.documentElement.dataset.composerMode !== "compact"
+    ) return false;
+    const style = window.getComputedStyle(input);
+    const lineHeight = Number.parseFloat(style.lineHeight);
+    const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+    if (!Number.isFinite(lineHeight) || lineHeight <= 0) return false;
+    return input.scrollHeight - padding > lineHeight + 1;
+}
+
+function updateCompactComposerExpansion() {
+    if (!composerInputBox) return;
+    const wasExpanded = composerInputBox.classList.contains("is-compact-expanded");
+
+    // Every reconciliation starts from the authoritative one-row geometry.
+    // This prevents a Normal-mode inline height (and a previous Compact class)
+    // from becoming the input to the next Compact measurement.
+    composerInputBox.classList.remove("is-compact-expanded");
+    composerInputBox.dataset.compactExpanded = "false";
+    if (input) input.style.height = "auto";
+
+    if (document.documentElement.dataset.composerMode !== "compact") {
+        // Normal mode retains autosizing for real draft text, while an empty
+        // textarea stays one row regardless of how its placeholder wraps.
+        if (input?.value) input.style.height = `${input.scrollHeight}px`;
+        return;
+    }
+
+    const expanded = compactTextareaHasMultipleVisualLines();
+    const changed = wasExpanded !== expanded;
+    composerInputBox.classList.toggle("is-compact-expanded", expanded);
+    composerInputBox.dataset.compactExpanded = String(expanded);
+    if (expanded && input) {
+        input.style.height = `${input.scrollHeight}px`;
+    }
+    if (changed && window.matchMedia("(max-width: 768px)").matches) {
+        markMobileComposerLayoutDirty("COMPACT_MULTILINE");
+    }
+}
 
 // Device-local wellbeing timing only. These values deliberately do not share
 // subscription, entitlement, payment, rate-limit, or server-side state.
@@ -578,16 +820,35 @@ function updateGlassControls(theme) {
     }
 }
 
+const systemThemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+function addMediaQueryChangeListener(query, listener) {
+    if (!query || typeof listener !== "function") return;
+    if (typeof query.addEventListener === "function") {
+        query.addEventListener("change", listener);
+    } else if (typeof query.addListener === "function") {
+        query.addListener(listener);
+    }
+}
+
+function normaliseThemePreference(theme) {
+    return ["dark", "light", "glass", "system"].includes(theme) ? theme : "dark";
+}
+
+function resolveThemePreference(theme) {
+    return theme === "system" ? (systemThemeQuery.matches ? "dark" : "light") : theme;
+}
+
 function applyTheme(theme, persist = true) {
     closeMessageActionMenu();
-    const nextTheme = ["light", "glass"].includes(theme)
-        ? theme
-        : "dark";
+    const preference = normaliseThemePreference(theme);
+    const nextTheme = resolveThemePreference(preference);
 
+    document.documentElement.dataset.themePreference = preference;
     document.documentElement.dataset.theme = nextTheme;
 
     if (persist) {
-        localStorage.setItem("veyro-theme", nextTheme);
+        localStorage.setItem("veyro-theme", preference);
     }
 
     if (themeToggle) {
@@ -608,7 +869,7 @@ function applyTheme(theme, persist = true) {
     }
 
     document.querySelectorAll("[data-theme-choice]").forEach(function (button) {
-        const selected = button.dataset.themeChoice === nextTheme;
+        const selected = button.dataset.themeChoice === preference;
         button.classList.toggle("active", selected);
         button.setAttribute("aria-pressed", String(selected));
     });
@@ -651,7 +912,7 @@ function restoreAppearanceSectionToSettings() {
     if (!settingsAppearanceSection || !settingsContent || settingsAppearanceSection.parentElement === settingsContent) {
         return;
     }
-    settingsContent.insertBefore(settingsAppearanceSection, settingsAccountSection || null);
+    settingsContent.insertBefore(settingsAppearanceSection, settingsInterfaceSection || settingsAccountSection || null);
     settingsAppearanceSection.setAttribute("aria-labelledby", "settingsAppearanceTab");
     settingsAppearanceSection.hidden = true;
 }
@@ -673,7 +934,7 @@ function closeAppearancePanel({ restoreFocus = true } = {}) {
 }
 
 function openAppearancePanel() {
-    applyTheme(document.documentElement.dataset.theme, false);
+    applyTheme(document.documentElement.dataset.themePreference || document.documentElement.dataset.theme, false);
     applyAccent(localStorage.getItem("veyro-accent") || DEFAULT_ACCENT, false);
     applyGlassOpacity(
         localStorage.getItem("veyro-glass-opacity") || DEFAULT_GLASS_OPACITY,
@@ -693,7 +954,7 @@ function openAppearancePanel() {
     window.requestAnimationFrame(function () { appearanceDirectClose?.focus(); });
 }
 
-applyTheme(document.documentElement.dataset.theme, false);
+applyTheme(document.documentElement.dataset.themePreference || document.documentElement.dataset.theme, false);
 applyAccent(localStorage.getItem("veyro-accent") || DEFAULT_ACCENT, false);
 applyGlassOpacity(
     localStorage.getItem("veyro-glass-opacity") || DEFAULT_GLASS_OPACITY,
@@ -712,6 +973,10 @@ if (themeToggle) {
         applyTheme(current === "dark" ? "light" : "dark");
     });
 }
+
+addMediaQueryChangeListener(systemThemeQuery, function () {
+    if (document.documentElement.dataset.themePreference === "system") applyTheme("system", false);
+});
 
 if (appearanceBtn) {
     appearanceBtn.addEventListener("click", function (event) {
@@ -894,6 +1159,22 @@ document.querySelectorAll("[data-size-setting]").forEach(function (control) {
         const key = control.dataset.sizeSetting;
         const value = control.dataset.sizeValue;
         if (!INTERFACE_SIZE_VALUES.includes(value) || savingSettings.has(key)) return;
+        saveUserPreference(key, value, control);
+    });
+});
+
+document.querySelectorAll("[data-interface-setting]").forEach(function (control) {
+    control.addEventListener("click", function () {
+        const key = control.dataset.interfaceSetting;
+        const choice = control.dataset.interfaceValue;
+        if (savingSettings.has(key)) return;
+
+        let value = choice;
+        if (key === "mobile_topbar_visible") {
+            value = choice === "true";
+        } else if (key === "desktop_topbar_mode" || key === "desktop_sidebar_mode") {
+            value = choice === "visible" ? "normal" : "hidden";
+        }
         saveUserPreference(key, value, control);
     });
 });
@@ -1656,10 +1937,18 @@ const sidebarOverlay =
     document.getElementById("sidebarOverlay");
 
 const MOBILE_SIDEBAR_SWIPE_CLOSE_THRESHOLD_PX = 64;
+const PHONE_SHELL_MAX_WIDTH = 768;
+const RESPONSIVE_SIDEBAR_MAX_WIDTH = 1180;
+const responsiveSidebarQuery = window.matchMedia(`(max-width: ${RESPONSIVE_SIDEBAR_MAX_WIDTH}px)`);
 let mobileSidebarSwipeStart = null;
 
 function isMobileSidebarLayout() {
-    return window.innerWidth <= 768;
+    return responsiveSidebarQuery.matches;
+}
+
+function responsiveShellMode() {
+    if (window.innerWidth <= PHONE_SHELL_MAX_WIDTH) return "phone";
+    return isMobileSidebarLayout() ? "tablet" : "desktop";
 }
 
 function setMobileSidebarOpen(isOpen) {
@@ -1674,6 +1963,7 @@ function setMobileSidebarOpen(isOpen) {
     }
 
     document.documentElement.classList.toggle("mobile-sidebar-open", open);
+    document.getElementById("hiddenTopbarMenuBtn")?.setAttribute("aria-expanded", String(open));
 
     if (mobileMenuBtn) {
         mobileMenuBtn.setAttribute("aria-expanded", String(open));
@@ -1915,6 +2205,14 @@ if (mobileMenuBtn && sidebar) {
     mobileMenuBtn.onclick = (event) => {
 
         event.stopPropagation();
+        if (
+            responsiveShellMode() === "tablet"
+            && normaliseDesktopSidebarMode(userPreferences.desktop_sidebar_mode) === "hidden"
+        ) {
+            void saveUserPreference("desktop_sidebar_mode", "normal");
+            openMobileSidebar();
+            return;
+        }
         if (sidebar.classList.contains("mobile-open")) {
             closeMobileSidebar();
             return;
@@ -1930,9 +2228,48 @@ if (mobileMenuBtn && sidebar) {
 // DESKTOP SIDEBAR STATE
 // ======================================================
 
+function normaliseDesktopSidebarMode(value) {
+    return ["normal", "hidden"].includes(value) ? value : "normal";
+}
+
+function normaliseDesktopSidebarWidth(value) {
+    return Math.min(
+        MAX_SIDEBAR_WIDTH,
+        Math.max(MIN_VISIBLE_SIDEBAR_WIDTH, Number(value) || DEFAULT_SIDEBAR_WIDTH),
+    );
+}
+
+function updateSidebarWidthPresentation(width) {
+    if (!sidebar) return;
+    if (responsiveShellMode() === "phone") {
+        sidebar.classList.remove(
+            "sidebar-width-full",
+            "sidebar-width-compact",
+            "sidebar-width-collapsed",
+            "collapsed",
+        );
+        return;
+    }
+    const renderedWidth = normaliseDesktopSidebarWidth(width);
+    const presentation = renderedWidth >= SIDEBAR_FULL_MIN_WIDTH
+        ? "full"
+        : renderedWidth >= SIDEBAR_COMPACT_MIN_WIDTH ? "compact" : "collapsed";
+    sidebar.classList.toggle("sidebar-width-full", presentation === "full");
+    sidebar.classList.toggle("sidebar-width-compact", presentation === "compact");
+    sidebar.classList.toggle("sidebar-width-collapsed", presentation === "collapsed");
+    sidebar.classList.toggle("collapsed", presentation === "collapsed");
+}
+
 function updateDesktopSidebar() {
 
-    if (!sidebar || window.innerWidth <= 768) {
+    if (!sidebar) {
+        return;
+    }
+
+    if (isMobileSidebarLayout()) {
+        document.getElementById("searchToggle")?.style.removeProperty("display");
+        document.getElementById("sidebarBrand")?.style.removeProperty("display");
+        document.querySelector(".page-title")?.style.removeProperty("display");
         return;
     }
 
@@ -1981,6 +2318,128 @@ function updateDesktopSidebar() {
 }
 
 
+function renderDesktopSidebarPreferences() {
+    const root = document.documentElement;
+    const shellMode = responsiveShellMode();
+    const responsive = shellMode !== "desktop";
+    const tablet = shellMode === "tablet";
+    const mode = normaliseDesktopSidebarMode(userPreferences.desktop_sidebar_mode);
+    const width = normaliseDesktopSidebarWidth(userPreferences.desktop_sidebar_width);
+    const hidden = mode === "hidden" && shellMode !== "phone";
+    const focused = document.activeElement;
+    const focusWasInSidebar = sidebar?.contains(focused);
+    const presentation = width >= SIDEBAR_FULL_MIN_WIDTH
+        ? "full"
+        : width >= SIDEBAR_COMPACT_MIN_WIDTH ? "compact" : "collapsed";
+
+    root.dataset.desktopSidebarMode = mode;
+    root.dataset.desktopSidebarWidth = String(width);
+    root.dataset.shellMode = shellMode;
+    root.dataset.responsiveSidebarPresentation = hidden ? "hidden" : presentation;
+    root.style.setProperty("--veyro-desktop-sidebar-width", `${width}px`);
+
+    if (sidebar) {
+        if (tablet && hidden) setMobileSidebarOpen(false);
+        sidebar.hidden = hidden;
+        updateSidebarWidthPresentation(width);
+        if (!hidden && !responsive && width >= SIDEBAR_COMPACT_MIN_WIDTH) {
+            lastExpandedSidebarWidth = width;
+        }
+    }
+    if (sidebarRestoreBtn) {
+        const desktopRestoreVisible = hidden && !responsive;
+        sidebarRestoreBtn.hidden = !desktopRestoreVisible;
+        sidebarRestoreBtn.setAttribute("aria-hidden", String(!desktopRestoreVisible));
+        sidebarRestoreBtn.setAttribute("aria-disabled", String(savingSettings.has("desktop_sidebar_mode")));
+    }
+    if (mobileMenuBtn && tablet) {
+        const drawerOpen = Boolean(sidebar?.classList.contains("mobile-open"));
+        mobileMenuBtn.setAttribute("aria-label", hidden
+            ? "Restore and open menu"
+            : drawerOpen ? "Close menu" : "Open menu");
+        mobileMenuBtn.setAttribute("aria-expanded", String(!hidden && drawerOpen));
+    }
+    updateDesktopSidebar();
+    updateHiddenTopbarRestoreState();
+
+    if (hidden && focusWasInSidebar) sidebarRestoreBtn?.focus({ preventScroll: true });
+    else if (!hidden && focused === sidebarRestoreBtn) sidebarToggle?.focus({ preventScroll: true });
+}
+
+function setupDesktopSidebarResize() {
+    const resizeEdge = sidebar?.querySelector(".sidebar-resize-edge");
+    if (!sidebar || !resizeEdge || !window.PointerEvent) return;
+    let resize = null;
+
+    function finishResize() {
+        if (!resize) return;
+        const finalWidth = Math.round(resize.width);
+        const shouldHide = resize.hideIntent === true
+            || resize.rawWidth <= MIN_VISIBLE_SIDEBAR_WIDTH - SIDEBAR_HIDE_OVERSHOOT_PX;
+        const pointerId = resize.pointerId;
+        resize = null;
+        sidebar.classList.remove("is-resizing");
+        document.documentElement.classList.remove("sidebar-resizing");
+        sidebar.style.removeProperty("--veyro-desktop-sidebar-width");
+        if (resizeEdge.hasPointerCapture?.(pointerId)) resizeEdge.releasePointerCapture(pointerId);
+
+        if (shouldHide) {
+            void saveUserPreference("desktop_sidebar_mode", "hidden");
+            return;
+        }
+        if (finalWidth >= SIDEBAR_COMPACT_MIN_WIDTH) lastExpandedSidebarWidth = finalWidth;
+        void saveUserPreference("desktop_sidebar_width", finalWidth);
+    }
+
+    resizeEdge.addEventListener("pointerdown", function (event) {
+        const isPrimaryButton = event.button === 0;
+        if (isMobileSidebarLayout() || !isPrimaryButton) return;
+        const startWidth = normaliseDesktopSidebarWidth(sidebar.getBoundingClientRect().width);
+        resize = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startWidth,
+            width: startWidth,
+            rawWidth: startWidth,
+            hideIntent: false,
+        };
+        sidebar.classList.add("is-resizing");
+        document.documentElement.classList.add("sidebar-resizing");
+        resizeEdge.setPointerCapture(event.pointerId);
+        event.preventDefault();
+    });
+
+    resizeEdge.addEventListener("pointermove", function (event) {
+        if (!resize || event.pointerId !== resize.pointerId) return;
+        if ((event.buttons & 1) !== 1) {
+            finishResize();
+            return;
+        }
+        const deltaX = event.clientX - resize.startX;
+        const rawWidth = resize.startWidth + deltaX;
+        resize.rawWidth = rawWidth;
+        resize.width = Math.min(
+            MAX_SIDEBAR_WIDTH,
+            Math.max(MIN_VISIBLE_SIDEBAR_WIDTH, rawWidth),
+        );
+        resize.hideIntent = MIN_VISIBLE_SIDEBAR_WIDTH - rawWidth >= SIDEBAR_HIDE_OVERSHOOT_PX;
+        updateSidebarWidthPresentation(resize.width);
+        sidebar.style.setProperty("--veyro-desktop-sidebar-width", `${resize.width}px`);
+    });
+
+    resizeEdge.addEventListener("pointerup", function (event) {
+        if (!resize || event.pointerId !== resize.pointerId) return;
+        finishResize();
+    });
+    resizeEdge.addEventListener("pointercancel", finishResize);
+    resizeEdge.addEventListener("lostpointercapture", function () {
+        if (resize) finishResize();
+    });
+    window.addEventListener("blur", function () {
+        if (resize) finishResize();
+    });
+}
+
 if (sidebarToggle && sidebar) {
 
     sidebarToggle.onclick = function (event) {
@@ -1988,16 +2447,23 @@ if (sidebarToggle && sidebar) {
         event.preventDefault();
         event.stopPropagation();
 
-        if (window.innerWidth <= 768) {
+        if (isMobileSidebarLayout()) {
 
             closeMobileSidebar();
             return;
 
         }
 
-        sidebar.classList.toggle("collapsed");
-
-        updateDesktopSidebar();
+        const collapsed = sidebar.classList.contains("collapsed");
+        let targetWidth = MIN_VISIBLE_SIDEBAR_WIDTH;
+        if (collapsed) {
+            targetWidth = normaliseDesktopSidebarWidth(lastExpandedSidebarWidth);
+            if (targetWidth === MIN_VISIBLE_SIDEBAR_WIDTH) targetWidth = DEFAULT_SIDEBAR_WIDTH;
+        } else {
+            const currentWidth = normaliseDesktopSidebarWidth(sidebar.getBoundingClientRect().width);
+            if (currentWidth > MIN_VISIBLE_SIDEBAR_WIDTH) lastExpandedSidebarWidth = currentWidth;
+        }
+        void saveUserPreference("desktop_sidebar_width", Math.round(targetWidth));
     };
 }
 
@@ -2010,19 +2476,35 @@ if (visionBtn) {
 
 
 // First load
-updateDesktopSidebar();
+renderDesktopSidebarPreferences();
+setupDesktopSidebarResize();
 setMobileSidebarOpen(Boolean(sidebar && sidebar.classList.contains("mobile-open")));
+sidebarRestoreBtn?.addEventListener("click", function () {
+    void saveUserPreference("desktop_sidebar_mode", "normal");
+});
+addMediaQueryChangeListener(responsiveSidebarQuery, function (event) {
+    if (!event.matches) closeMobileSidebar();
+    renderDesktopSidebarPreferences();
+});
 
 
 // Window resize
 window.addEventListener("resize", function () {
-
-    if (window.innerWidth > 768) {
+    const nextShellMode = responsiveShellMode();
+    if (nextShellMode !== document.documentElement.dataset.shellMode) {
+        if (nextShellMode === "desktop") closeMobileSidebar();
+        renderDesktopSidebarPreferences();
+    } else if (nextShellMode === "desktop") {
         closeMobileSidebar();
-        updateDesktopSidebar();
     }
-
+    updateCompactComposerExpansion();
 });
+
+window.addEventListener("orientationchange", function () {
+    closeMobileSidebar();
+    renderDesktopSidebarPreferences();
+    updateCompactComposerExpansion();
+}, { passive: true });
 
 
 // ======================================================
@@ -2084,13 +2566,43 @@ if (sendBtn) {
         sendBtn.addEventListener("pointerdown", handleSendButtonPointerDown, {
             passive: false,
         });
+        sendBtn.addEventListener("pointermove", handleMobileCompactPrimaryPointerMove, {
+            passive: false,
+        });
+        sendBtn.addEventListener("pointerup", handleMobileCompactPrimaryPointerUp, {
+            passive: false,
+        });
+        sendBtn.addEventListener("pointercancel", cancelMobileCompactPrimaryGesture);
+        sendBtn.addEventListener("lostpointercapture", cancelMobileCompactPrimaryGesture);
     } else {
         sendBtn.addEventListener("touchstart", handleSendButtonPointerDown, {
             passive: false,
         });
     }
 
+    sendBtn.addEventListener("keydown", handleMobileCompactPrimaryKeydown);
+
 }
+
+document.querySelectorAll("[data-mobile-compact-quick-action]").forEach(function (control) {
+    control.addEventListener("click", function () {
+        const action = control.dataset.mobileCompactQuickAction;
+        closeMobileCompactActionRail();
+        invokeMobileCompactQuickAction(action);
+    });
+});
+
+mobileCompactActionRail?.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closeMobileCompactActionRail({ restoreFocus: true });
+});
+
+["contextmenu", "dragstart"].forEach(function (eventName) {
+    mobileCompactActionCluster?.addEventListener(eventName, function (event) {
+        if (isMobileCompactPrimaryActionLayout()) event.preventDefault();
+    });
+});
 
 if (input) {
 
@@ -2115,19 +2627,19 @@ if (input) {
     input.addEventListener("input", function () {
 
         closeMessageActionMenu();
-        this.style.height = "auto";
-
-        this.style.height = this.scrollHeight + "px";
+        updateCompactComposerExpansion();
         updateGeneratePromptAvailability();
+        scheduleMobileCompactPrimaryActionUpdate();
         markMobileComposerLayoutDirty("COMPOSER_INPUT");
 
     });
+
+    updateCompactComposerExpansion();
 
 }
 
 if (generatePromptBtn) {
     generatePromptBtn.addEventListener("click", generatePromptFromComposer);
-    updateGeneratePromptAvailability();
 }
 
 
@@ -2135,18 +2647,63 @@ if (generatePromptBtn) {
 // ATTACH BUTTON
 // ======================================================
 
+function isAttachMenuOpen() {
+    return Boolean(attachMenu?.classList.contains("show"));
+}
+
+function syncAttachMenuState() {
+    const open = isAttachMenuOpen();
+    attachBtn?.classList.toggle("is-menu-open", open);
+    attachBtn?.setAttribute("aria-expanded", String(open));
+    attachBtn?.setAttribute("aria-label", open ? "Close tools" : "Open tools");
+    if (attachBtn) attachBtn.title = open ? "Close tools" : "Tools";
+    attachMenu?.setAttribute("aria-hidden", String(!open));
+}
+
+function setAttachMenuOpen(open, { focusFirst = false, restoreFocus = false } = {}) {
+    if (!attachBtn || !attachMenu) return;
+    attachMenu.classList.toggle("show", Boolean(open));
+    syncAttachMenuState();
+    if (open && focusFirst) {
+        attachMenu.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
+    } else if (!open && restoreFocus) {
+        attachBtn.focus({ preventScroll: true });
+    }
+}
+
+function closeAttachMenu(options) {
+    setAttachMenuOpen(false, options);
+}
+
 if (attachBtn && attachMenu) {
-
     attachBtn.onclick = function (e) {
-
         e.stopPropagation();
         closeMessageActionMenu();
-
-        attachMenu.classList.toggle("show");
-
+        if (!isAttachMenuOpen()) closeSkillsPanel();
+        setAttachMenuOpen(!isAttachMenuOpen(), { focusFirst: e.detail === 0 });
     };
 
+    attachMenu.addEventListener("keydown", function (event) {
+        const items = Array.from(attachMenu.querySelectorAll('[role="menuitem"]'));
+        const index = items.indexOf(document.activeElement);
+        let nextIndex = null;
+        if (event.key === "ArrowDown") nextIndex = (index + 1 + items.length) % items.length;
+        if (event.key === "ArrowUp") nextIndex = (index - 1 + items.length) % items.length;
+        if (event.key === "Home") nextIndex = 0;
+        if (event.key === "End") nextIndex = items.length - 1;
+        if (nextIndex === null || !items.length) return;
+        event.preventDefault();
+        items[nextIndex].focus({ preventScroll: true });
+    });
 }
+
+syncAttachMenuState();
+
+document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || !isAttachMenuOpen()) return;
+    event.preventDefault();
+    closeAttachMenu({ restoreFocus: true });
+});
 // ======================================================
 // ATTACH IMAGE
 // ======================================================
@@ -2157,10 +2714,7 @@ if (attachImage && imageInput) {
 
         closeMessageActionMenu();
         imageInput.click();
-
-        attachMenu.classList.remove("show");
-        
-
+        closeAttachMenu();
     };
 
 }
@@ -2174,8 +2728,7 @@ if (attachDocument && documentInput) {
 
         closeMessageActionMenu();
         documentInput.click();
-
-        attachMenu.classList.remove("show");
+        closeAttachMenu();
 
     };
 
@@ -2190,11 +2743,17 @@ if (attachCamera && cameraInput) {
 
         closeMessageActionMenu();
         cameraInput.click();
-
-        attachMenu.classList.remove("show");
+        closeAttachMenu();
 
     };
 
+}
+
+if (attachPlugins) {
+    attachPlugins.onclick = function () {
+        closeAttachMenu({ restoreFocus: true });
+        openSkillsPanel(attachBtn);
+    };
 }
 let composerAttachments = [];
 let nextAttachmentId = 1;
@@ -2240,12 +2799,14 @@ function formatAttachmentSize(bytes) {
     return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
 }
 
-function showAttachmentError(message) {
-    if (!attachmentError) {
-        return;
-    }
-    attachmentError.textContent = message || "";
-    attachmentError.hidden = !message;
+function showAttachmentError(message, options = {}) {
+    showVeyroNotice({
+        surface: attachmentError,
+        message: message || "",
+        type: message ? "error" : "",
+        reloadRequired: Boolean(options.reloadRequired),
+        dismissLabel: "Dismiss attachment notice",
+    });
 }
 
 const PROMPT_GENERATION_TRIVIAL_INPUTS = new Set([
@@ -2269,13 +2830,15 @@ function promptGenerationInputIsUseful(value) {
     return text.length >= 12 && words.length >= 3 && !PROMPT_GENERATION_TRIVIAL_INPUTS.has(casualKey);
 }
 
-function setPromptGenerationHint(message = "", state = "") {
-    if (!promptGenerationHint) return;
-    promptGenerationHint.replaceChildren();
-    if (message) promptGenerationHint.append(document.createTextNode(message));
-    promptGenerationHint.hidden = !message;
-    if (state) promptGenerationHint.dataset.state = state;
-    else delete promptGenerationHint.dataset.state;
+function setPromptGenerationHint(message = "", state = "", options = {}) {
+    showVeyroNotice({
+        surface: promptGenerationHint,
+        message,
+        type: state,
+        action: options.action || null,
+        onDismiss: options.onDismiss || null,
+        dismissLabel: "Dismiss prompt notice",
+    });
 }
 
 function updateGeneratePromptAvailability() {
@@ -2290,6 +2853,8 @@ function updateGeneratePromptAvailability() {
         setPromptGenerationHint("");
     }
 }
+
+updateGeneratePromptAvailability();
 
 function clearGeneratedPromptUndo({ hideHint = false } = {}) {
     generatedPromptUndo = null;
@@ -2307,26 +2872,25 @@ function currentPromptGenerationMode() {
 function showPromptGenerationUndo(original, generated) {
     generatedPromptUndo = { original, generated };
     if (!promptGenerationHint) return;
-    promptGenerationHint.replaceChildren(document.createTextNode("Prompt generated. "));
-    const undo = document.createElement("button");
-    undo.type = "button";
-    undo.textContent = "Undo";
-    undo.setAttribute("aria-label", "Restore your original prompt draft");
-    undo.addEventListener("click", function () {
-        const undoState = generatedPromptUndo;
-        if (!input || !undoState) return;
-        // Manual edits remain part of this one generated-draft lifecycle, so
-        // Undo can still restore the exact original without a provider call.
-        generatedPromptUndo = null;
-        input.value = undoState.original;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        setPromptGenerationHint("");
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
+    setPromptGenerationHint("Prompt generated.", "success", {
+        action: {
+            label: "Undo",
+            ariaLabel: "Restore your original prompt draft",
+            onActivate: function () {
+                const undoState = generatedPromptUndo;
+                if (!input || !undoState) return;
+                // Manual edits remain part of this one generated-draft lifecycle, so
+                // Undo can still restore the exact original without a provider call.
+                generatedPromptUndo = null;
+                input.value = undoState.original;
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+                setPromptGenerationHint("");
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
+            },
+        },
+        onDismiss: function () { generatedPromptUndo = null; },
     });
-    promptGenerationHint.append(undo);
-    promptGenerationHint.hidden = false;
-    promptGenerationHint.dataset.state = "success";
 }
 
 async function generatePromptFromComposer() {
@@ -2392,6 +2956,7 @@ function renderComposerAttachments() {
     }
     imagePreview.replaceChildren();
     imagePreview.style.display = composerAttachments.length ? "flex" : "none";
+    if (composerAttachmentLane) composerAttachmentLane.hidden = !composerAttachments.length;
 
     composerAttachments.forEach(function (attachment) {
         const card = document.createElement("div");
@@ -2437,6 +3002,7 @@ function renderComposerAttachments() {
     if (typeof syncMobileViewportHeight === "function") {
         markMobileComposerLayoutDirty("ATTACHMENT_LAYOUT");
     }
+    scheduleMobileCompactPrimaryActionUpdate();
 }
 
 function removeComposerAttachment(attachmentId) {
@@ -2952,14 +3518,14 @@ function closeMessageActionMenu() {
 
     if (activeMenu) {
         const { menu, scrim, close, onClose } = activeMenu;
-        menu.querySelectorAll("button").forEach(function (button) {
-            if (button._veyroMenuCloseTimer) {
-                clearTimeout(button._veyroMenuCloseTimer);
-                button._veyroMenuCloseTimer = null;
+        menu.querySelectorAll(".message-action-menu-item").forEach(function (item) {
+            if (item._veyroMenuCloseTimer) {
+                clearTimeout(item._veyroMenuCloseTimer);
+                item._veyroMenuCloseTimer = null;
             }
-            if (button._veyroCopyResetTimer) {
-                clearTimeout(button._veyroCopyResetTimer);
-                button._veyroCopyResetTimer = null;
+            if (item._veyroCopyResetTimer) {
+                clearTimeout(item._veyroCopyResetTimer);
+                item._veyroCopyResetTimer = null;
             }
         });
         close();
@@ -3017,6 +3583,37 @@ function positionMessageActionMenu(menu, anchor) {
     menu.style.top = `${Math.round(top)}px`;
 }
 
+function inspectMessageActionMenuGeometry(menu) {
+    window.requestAnimationFrame(function () {
+        if (!menu.isConnected) return;
+        const rows = Array.from(menu.querySelectorAll(".message-action-menu-item"));
+        const bounds = rows.map(function (row) {
+            const rect = row.getBoundingClientRect();
+            const style = window.getComputedStyle(row);
+            return {
+                label: row.textContent.trim(),
+                top: rect.top,
+                bottom: rect.bottom,
+                height: rect.height,
+                display: style.display,
+                position: style.position,
+                transform: style.transform,
+            };
+        });
+        const valid = bounds.every(function (rect, index) {
+            const next = bounds[index + 1];
+            return rect.height >= 44 && (!next || rect.bottom <= next.top + 0.5);
+        });
+        menu.dataset.layoutIntegrity = valid ? "valid" : "invalid";
+        if (!valid) {
+            console.error("Veyro message action menu layout invalid", {
+                menu: menu.getBoundingClientRect().toJSON?.() || menu.getBoundingClientRect(),
+                rows: bounds,
+            });
+        }
+    });
+}
+
 function showMessageActionMenu(anchor, actions, options = {}) {
     closeMessageActionMenu();
     const scrim = document.createElement("div");
@@ -3026,43 +3623,55 @@ function showMessageActionMenu(anchor, actions, options = {}) {
     menu.className = "message-action-menu";
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", "Message actions");
+    const list = document.createElement("ul");
+    list.className = "message-action-menu-list";
+    list.setAttribute("role", "none");
 
     actions.forEach(function (action) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.setAttribute("role", "menuitem");
-        button.textContent = action.label;
-        button.title = action.label;
-        button.setAttribute("aria-label", action.label);
-        button.addEventListener("click", async function (event) {
+        const row = document.createElement("li");
+        row.className = "message-action-menu-row message-action-menu-item";
+        row.setAttribute("role", "menuitem");
+        row.tabIndex = -1;
+        row.textContent = action.label;
+        row.title = action.label;
+        row.setAttribute("aria-label", action.label);
+        row.addEventListener("click", async function (event) {
             event.preventDefault();
             event.stopPropagation();
             if (action.keepOpen) {
-                const succeeded = await action.run(button);
+                const succeeded = await action.run(row);
                 if (succeeded) {
-                    if (button._veyroMenuCloseTimer) {
-                        clearTimeout(button._veyroMenuCloseTimer);
+                    if (row._veyroMenuCloseTimer) {
+                        clearTimeout(row._veyroMenuCloseTimer);
                     }
-                    button._veyroMenuCloseTimer = window.setTimeout(function () {
+                    row._veyroMenuCloseTimer = window.setTimeout(function () {
                         if (
                             activeMessageActionMenu
                             && activeMessageActionMenu.menu === menu
                         ) {
                             closeMessageActionMenu();
                         }
-                        button._veyroMenuCloseTimer = null;
+                        row._veyroMenuCloseTimer = null;
                     }, 1500);
                 }
                 return;
             }
             closeMessageActionMenu();
-            action.run(button);
+            action.run(row);
         });
-        menu.appendChild(button);
+        row.addEventListener("keydown", function (event) {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                row.click();
+            }
+        });
+        list.appendChild(row);
     });
+    menu.appendChild(list);
 
     document.body.append(scrim, menu);
     positionMessageActionMenu(menu, anchor);
+    inspectMessageActionMenuGeometry(menu);
 
     function onOutsidePointer(event) {
         if (!menu.contains(event.target) && !anchor.contains(event.target)) {
@@ -3110,9 +3719,9 @@ function showMessageActionMenu(anchor, actions, options = {}) {
         window.visualViewport.addEventListener("resize", onViewportChange);
         window.visualViewport.addEventListener("scroll", onViewportChange);
     }
-    const firstButton = menu.querySelector("button");
-    if (firstButton && window.innerWidth > 768) {
-        firstButton.focus();
+    const firstItem = menu.querySelector(".message-action-menu-item");
+    if (firstItem && window.innerWidth > 768) {
+        firstItem.focus();
     }
 }
 
@@ -5144,11 +5753,166 @@ function appendAssistantGeneratedFiles(bubble, generatedFiles) {
     bubble.appendChild(list);
 }
 
+const speechPreviewDebugEnabled = new URLSearchParams(window.location.search)
+    .get("speech_live_debug") === "1";
+const speechPreviewState = {
+    element: null,
+    textNode: null,
+    sessionId: null,
+    conversationId: null,
+    text: "",
+    sendReady: false,
+};
+
+function traceSpeechPreview(status) {
+    if (!speechPreviewDebugEnabled) return;
+    console.debug(`[STT Live] ${status}`);
+}
+
+function currentSpeechPreviewConversationId() {
+    return Number.isSafeInteger(Number(activeConversationId)) && Number(activeConversationId) > 0
+        ? Number(activeConversationId)
+        : null;
+}
+
+function resetSpeechPreviewState() {
+    speechPreviewState.element = null;
+    speechPreviewState.textNode = null;
+    speechPreviewState.sessionId = null;
+    speechPreviewState.conversationId = null;
+    speechPreviewState.text = "";
+    speechPreviewState.sendReady = false;
+    chat?.classList.remove("has-speech-preview");
+}
+
+function removeSpeechPreviewMessage(sessionId = null, reason = "cleanup") {
+    if (
+        sessionId !== null
+        && speechPreviewState.sessionId !== null
+        && Number(sessionId) !== speechPreviewState.sessionId
+    ) {
+        return false;
+    }
+    const element = speechPreviewState.element;
+    resetSpeechPreviewState();
+    if (element?.isConnected) {
+        element.remove();
+        traceSpeechPreview(`preview=remove reason=${reason}`);
+    }
+    scheduleJumpToLatestStateUpdate();
+    return Boolean(element);
+}
+
+function updateSpeechPreviewMessage({ sessionId, text } = {}) {
+    if (!chat) return null;
+    const nextSessionId = Number(sessionId);
+    if (!Number.isSafeInteger(nextSessionId) || nextSessionId < 1) return null;
+    const nextText = String(text || "").trim();
+    if (!nextText) {
+        if (speechPreviewState.sessionId === nextSessionId) {
+            removeSpeechPreviewMessage(nextSessionId, "empty");
+        }
+        return null;
+    }
+
+    const conversationId = currentSpeechPreviewConversationId();
+    if (speechPreviewState.element) {
+        if (nextSessionId < speechPreviewState.sessionId) return null;
+        if (
+            nextSessionId !== speechPreviewState.sessionId
+            || conversationId !== speechPreviewState.conversationId
+        ) {
+            removeSpeechPreviewMessage(null, "session-change");
+        }
+    }
+
+    if (!speechPreviewState.element) {
+        const message = document.createElement("div");
+        message.className = "message user speech-preview-message";
+        message.dataset.speechPreview = "true";
+        message.dataset.speechPreviewSession = String(nextSessionId);
+        message.setAttribute("aria-live", "off");
+        message.setAttribute("aria-label", "Speech message preview");
+
+        const bubble = document.createElement("div");
+        bubble.className = "bubble user-message-shell";
+        const textBubble = document.createElement("div");
+        textBubble.className = "user-message-text-bubble";
+        const body = document.createElement("div");
+        body.className = "text";
+        textBubble.appendChild(body);
+        bubble.appendChild(textBubble);
+        message.appendChild(bubble);
+
+        speechPreviewState.element = message;
+        speechPreviewState.textNode = body;
+        speechPreviewState.sessionId = nextSessionId;
+        speechPreviewState.conversationId = conversationId;
+        speechPreviewState.sendReady = false;
+        chat.classList.add("has-speech-preview");
+        chat.appendChild(message);
+        traceSpeechPreview("preview=create");
+    }
+
+    speechPreviewState.text = nextText;
+    speechPreviewState.textNode.textContent = nextText;
+    speechPreviewState.sendReady = false;
+    traceSpeechPreview(`preview=update chars=${nextText.length}`);
+    scrollChatToLatest();
+    scheduleJumpToLatestStateUpdate();
+    return speechPreviewState.element;
+}
+
+function prepareSpeechPreviewForSend({ sessionId, text } = {}) {
+    const sendText = String(text || "").trim();
+    speechPreviewState.sendReady = Boolean(
+        speechPreviewState.element
+        && Number(sessionId) === speechPreviewState.sessionId
+        && currentSpeechPreviewConversationId() === speechPreviewState.conversationId
+        && sendText
+        && sendText === speechPreviewState.text
+    );
+    return speechPreviewState.sendReady;
+}
+
+function consumeSpeechPreviewForSend(text) {
+    const sendText = String(text || "").trim();
+    if (
+        !speechPreviewState.sendReady
+        || !speechPreviewState.element?.isConnected
+        || currentSpeechPreviewConversationId() !== speechPreviewState.conversationId
+        || sendText !== speechPreviewState.text
+    ) {
+        return null;
+    }
+    const element = speechPreviewState.element;
+    resetSpeechPreviewState();
+    traceSpeechPreview("preview=remove reason=adopted");
+    delete element.dataset.speechPreview;
+    delete element.dataset.speechPreviewSession;
+    element.removeAttribute("aria-live");
+    element.removeAttribute("aria-label");
+    return element;
+}
+
+window.VeyroSpeechPreview = Object.freeze({
+    update: updateSpeechPreviewMessage,
+    remove: function (reason = "cleanup") {
+        return removeSpeechPreviewMessage(null, reason);
+    },
+    prepareForSend: prepareSpeechPreviewForSend,
+});
+
 function addMessage(sender, text, type, options = {}) {
     closeMessageActionMenu();
     const rawText = typeof text === "string" ? text : String(text || "");
-    const message = document.createElement("div");
+    const message = options.existingElement?.nodeType === 1
+        ? options.existingElement
+        : document.createElement("div");
+    message.replaceChildren();
     message.className = "message " + type;
+    message.removeAttribute("aria-live");
+    message.removeAttribute("aria-label");
     setPersistedMessageIdentity(message, options);
 
     const bubble = document.createElement("div");
@@ -5263,7 +6027,7 @@ function addMessage(sender, text, type, options = {}) {
         message.appendChild(assistantActions);
     }
 
-    chat.appendChild(message);
+    if (!message.isConnected) chat.appendChild(message);
     scrollChatToLatest();
     return message;
 }
@@ -5480,21 +6244,6 @@ installTopScrollFade(historyList);
 // AUTH / API ERROR HANDLING
 // ======================================================
 
-let authRedirecting = false;
-let askInFlight = false;
-let pendingRateLimitedRequest = null;
-let rateLimitNotice = null;
-let activeAskRequest = null;
-let nextAskRequestId = 1;
-const ASK_REQUEST_TIMEOUT_MS = 28_000;
-const ASK_TERMINAL_STATE = Object.freeze({
-    PENDING: "pending",
-    SUCCESS: "success",
-    VALIDATION_ERROR: "validation_error",
-    RETRYABLE_ERROR: "retryable_error",
-    ABORTED: "aborted",
-});
-
 function createImmutableRequestSnapshot(message, attachments, selectedResponseMode) {
     return Object.freeze({
         message,
@@ -5530,15 +6279,21 @@ function consumeDeepResearchForAcceptedSend(snapshot) {
 }
 
 function showSettingsError(message = "") {
-    if (!settingsError) return;
-    settingsError.textContent = message;
-    settingsError.hidden = !message;
+    showVeyroNotice({
+        surface: settingsError,
+        message,
+        type: message ? "error" : "",
+        dismissLabel: "Dismiss settings notice",
+    });
 }
 
 function showSubscriptionError(message = "") {
-    if (!subscriptionError) return;
-    subscriptionError.textContent = message;
-    subscriptionError.hidden = !message;
+    showVeyroNotice({
+        surface: subscriptionError,
+        message,
+        type: message ? "error" : "",
+        dismissLabel: "Dismiss subscription notice",
+    });
 }
 
 function currentSubscriptionPlan() {
@@ -5789,13 +6544,12 @@ function isAnotherSubscriptionLimitModalOpen() {
 }
 
 function showSubscriptionLimitNotice(model) {
-    if (!subscriptionLimitNotice) return;
-    subscriptionLimitNotice.textContent = `${model.featureName} remains unavailable until its current usage period resets.`;
-    subscriptionLimitNotice.hidden = false;
-    if (subscriptionLimitNoticeTimer) window.clearTimeout(subscriptionLimitNoticeTimer);
-    subscriptionLimitNoticeTimer = window.setTimeout(function () {
-        subscriptionLimitNotice.hidden = true;
-    }, 6000);
+    showVeyroNotice({
+        surface: subscriptionLimitNotice,
+        message: `${model.featureName} remains unavailable until its current usage period resets.`,
+        type: "warning",
+        dismissLabel: "Dismiss limit notice",
+    });
 }
 
 function renderSubscriptionLimitDialog(model) {
@@ -5843,7 +6597,7 @@ function clearSubscriptionLimitState() {
     activeSubscriptionLimitHit = null;
     lastSubscriptionLimitDialogKey = null;
     lastSubscriptionLimitDialogAt = 0;
-    if (subscriptionLimitNoticeTimer) window.clearTimeout(subscriptionLimitNoticeTimer);
+    clearVeyroNoticeLifetime(subscriptionLimitNotice);
     if (subscriptionLimitNotice) subscriptionLimitNotice.hidden = true;
     closeSubscriptionLimitDialog({ restoreFocus: false });
     renderSubscriptionUi();
@@ -5983,6 +6737,9 @@ async function saveSubscriptionSelection() {
 }
 
 function renderUserPreferences() {
+    renderTopbarPreferences();
+    renderDesktopSidebarPreferences();
+    renderInterfacePreferences();
     document.querySelectorAll("[data-setting]").forEach(function (control) {
         const key = control.dataset.setting;
         if (Object.hasOwn(userPreferences, key)) {
@@ -5997,6 +6754,57 @@ function renderUserPreferences() {
     applyInterfaceSizing();
     renderThinkUi();
     renderDeepResearchUi();
+}
+
+function normaliseComposerMode(value) {
+    return value === "compact" ? "compact" : "normal";
+}
+
+function selectedInterfaceValue(key) {
+    if (key === "desktop_topbar_mode" || key === "desktop_sidebar_mode") {
+        return userPreferences[key] === "hidden" ? "hidden" : "visible";
+    }
+    if (key === "mobile_topbar_visible") {
+        return String(Boolean(userPreferences.mobile_topbar_visible));
+    }
+    if (key === "composer_mode") {
+        return normaliseComposerMode(userPreferences.composer_mode);
+    }
+    return String(userPreferences[key]);
+}
+
+function renderInterfacePreferences() {
+    const root = document.documentElement;
+    const composerMode = normaliseComposerMode(userPreferences.composer_mode);
+    const previousComposerMode = normaliseComposerMode(root.dataset.composerMode);
+    const composerModeChanged = previousComposerMode !== composerMode;
+    userPreferences.composer_mode = composerMode;
+    root.dataset.composerMode = composerMode;
+    syncComposerNoticePlacement();
+    syncComposerAttachmentPlacement();
+    syncComposerStatePlacement();
+    window.requestAnimationFrame(function () {
+        updateCompactComposerExpansion();
+        updateCompactComposerAuxHeight();
+    });
+
+    document.querySelectorAll("[data-interface-setting]").forEach(function (control) {
+        const key = control.dataset.interfaceSetting;
+        const selected = control.dataset.interfaceValue === selectedInterfaceValue(key);
+        control.classList.toggle("is-active", selected);
+        control.setAttribute("aria-pressed", String(selected));
+        control.disabled = savingSettings.has(key);
+    });
+
+    if (composerModeChanged && window.matchMedia("(max-width: 768px)").matches) {
+        markMobileComposerLayoutDirty("COMPOSER_MODE");
+    }
+    if (composerModeChanged) {
+        document.dispatchEvent(new CustomEvent("veyro:composer-modechange", {
+            detail: { previousMode: previousComposerMode, mode: composerMode },
+        }));
+    }
+    scheduleMobileCompactPrimaryActionUpdate();
 }
 
 function normaliseInterfaceSize(value) {
@@ -6051,6 +6859,7 @@ function toggleDeepResearch() {
 }
 
 async function loadUserPreferences() {
+    const versions = new Map(preferenceSaveVersions);
     try {
         const response = await fetch("/api/settings");
         if (isUnauthorized(response)) return;
@@ -6059,7 +6868,13 @@ async function loadUserPreferences() {
         if (!data?.preferences || typeof data.preferences !== "object") {
             throw new Error("settings_payload_invalid");
         }
-        userPreferences = { ...DEFAULT_USER_PREFERENCES, ...data.preferences };
+        // A settings-panel GET may overlap a save. Never apply its older
+        // snapshot to a field edited while that request was in flight.
+        for (const [key, value] of Object.entries({ ...DEFAULT_USER_PREFERENCES, ...data.preferences })) {
+            if (!savingSettings.has(key) && versions.get(key) === preferenceSaveVersions.get(key)) {
+                userPreferences[key] = value;
+            }
+        }
         renderUserPreferences();
         showSettingsError("");
     } catch (error) {
@@ -6070,13 +6885,12 @@ async function loadUserPreferences() {
 }
 
 function setProfileStatus(message = "", state = "") {
-    if (!profileDisplayNameStatus) return;
-    profileDisplayNameStatus.textContent = message;
-    if (state) {
-        profileDisplayNameStatus.dataset.state = state;
-    } else {
-        delete profileDisplayNameStatus.dataset.state;
-    }
+    showVeyroNotice({
+        surface: profileDisplayNameStatus,
+        message,
+        type: state,
+        dismissLabel: "Dismiss profile notice",
+    });
 }
 
 function renderProfile(profile) {
@@ -6160,11 +6974,13 @@ async function saveUserProfile(event) {
 async function saveUserPreference(key, value, control) {
     if (!Object.hasOwn(DEFAULT_USER_PREFERENCES, key) || savingSettings.has(key)) return;
     const previous = userPreferences[key];
+    preferenceSaveVersions.set(key, (preferenceSaveVersions.get(key) || 0) + 1);
     userPreferences[key] = value;
-    renderUserPreferences();
     savingSettings.add(key);
+    renderUserPreferences();
     if (control) control.disabled = true;
     showSettingsError("");
+    if (key === "desktop_topbar_mode" || key === "desktop_topbar_height" || key === "mobile_topbar_visible") showTopbarSaveError("");
     try {
         const response = await fetch("/api/settings", {
             method: "PATCH",
@@ -6177,16 +6993,25 @@ async function saveUserPreference(key, value, control) {
         if (!data?.preferences || typeof data.preferences !== "object") {
             throw new Error("settings_payload_invalid");
         }
-        userPreferences = { ...DEFAULT_USER_PREFERENCES, ...data.preferences };
+        if (!Object.hasOwn(data.preferences, key)) throw new Error("settings_payload_invalid");
+        // A PATCH returns a full snapshot. Merge the acknowledged field only,
+        // so concurrent saves cannot undo another field's optimistic state.
+        userPreferences[key] = data.preferences[key];
         renderUserPreferences();
     } catch (error) {
         console.error("SETTINGS SAVE ERROR:", error);
         userPreferences[key] = previous;
         renderUserPreferences();
         showSettingsError("Could not save that setting. Please try again.");
+        if (key === "desktop_topbar_mode" || key === "desktop_topbar_height" || key === "mobile_topbar_visible") {
+            showTopbarSaveError("Could not save the top bar setting. Please try again.");
+        }
     } finally {
         savingSettings.delete(key);
         if (control) control.disabled = false;
+        renderTopbarPreferences();
+        renderDesktopSidebarPreferences();
+        renderInterfacePreferences();
     }
 }
 
@@ -6201,7 +7026,7 @@ function closeSettingsPanel() {
 
 function selectSettingsSection(section, { focusTab = false } = {}) {
     if (!settingsPanel) return;
-    const nextSection = ["general", "appearance", "account", "privacy"].includes(section)
+    const nextSection = ["general", "appearance", "interface", "account", "privacy"].includes(section)
         ? section
         : "general";
     settingsPanel.dataset.activeSection = nextSection;
@@ -6599,11 +7424,15 @@ async function sendMessage(options = {}) {
 
     hideWelcome();
 
+    const speechPreviewElement = isRateLimitRetry
+        ? null
+        : consumeSpeechPreviewForSend(message);
     const userMessageElement = isRateLimitRetry
         ? pendingRateLimitedRequest.element
         : addMessage("You", message, "user", {
             attachments,
             selectedContext: snapshot.selectedContext,
+            existingElement: speechPreviewElement,
         });
     requestState.element = userMessageElement;
 
@@ -6771,10 +7600,29 @@ async function sendMessage(options = {}) {
             return;
         }
 
-        if (!res.ok || !data.reply) {
+        if (!res.ok) {
             setAskTerminalState(requestState, ASK_TERMINAL_STATE.ABORTED);
             showAttachmentError(
                 data.error || "The message could not be completed. Please start a new send."
+            );
+            return;
+        }
+
+        const successContractIsUsable = (
+            typeof data.reply === "string"
+            && data.reply.trim() !== ""
+            && isPersistedDatabaseId(data.conversation_id)
+            && isPersistedDatabaseId(data.user_message_id)
+            && isPersistedDatabaseId(data.assistant_message_id)
+        );
+        if (!successContractIsUsable) {
+            // A 2xx /ask response is authoritative: persistence may already
+            // have completed even though this page cannot hydrate the result.
+            // Retrying could duplicate the send, so reload the conversation.
+            setAskTerminalState(requestState, ASK_TERMINAL_STATE.ABORTED);
+            showAttachmentError(
+                "Veyro saved this request, but this page could not reconcile the response. Refresh to continue.",
+                { reloadRequired: true }
             );
             return;
         }
@@ -7076,7 +7924,7 @@ async function loadConversations() {
             actionButton.type = "button";
             actionButton.className = "recent-chat-actions";
             actionButton.setAttribute("aria-label", "More chat actions");
-            actionButton.innerHTML = '<span aria-hidden="true">&hellip;</span>';
+            actionButton.innerHTML = '<span data-icon-motion="menu-dots" aria-hidden="true">&hellip;</span>';
             btn.appendChild(actionButton);
 
             let swipeStartX = 0;
@@ -7242,6 +8090,10 @@ async function loadConversation(id) {
     abortActiveAskRequest();
     abortActiveAssistantRegenerations();
     clearComposerAttachments();
+    if (window.VeyroSpeechToText?.state?.() !== "idle") {
+        window.VeyroSpeechToText?.cancel?.();
+    }
+    window.VeyroSpeechPreview?.remove?.("conversation-change");
 
     try {
 
@@ -7334,6 +8186,10 @@ if (newChatBtn) {
         abortActiveAssistantRegenerations();
         resetComposerMediaMode();
         clearComposerAttachments();
+        if (window.VeyroSpeechToText?.state?.() !== "idle") {
+            window.VeyroSpeechToText?.cancel?.();
+        }
+        window.VeyroSpeechPreview?.remove?.("conversation-change");
 
         try {
 
@@ -8076,7 +8932,7 @@ document.addEventListener("click", function (e) {
 
     ) {
 
-        attachMenu.classList.remove("show");
+        closeAttachMenu();
 
     }
 
@@ -8147,6 +9003,9 @@ function renderMediaComposerMode() {
         sendBtn.setAttribute("aria-label", active ? `Generate ${mediaModeLabel(composerMode)}` : "Send message");
         sendBtn.title = active ? `Generate ${mediaModeLabel(composerMode)}` : "Send message";
     }
+    // Media state and its longer placeholder are auxiliary presentation only;
+    // recompute from the textarea value so neither can imply multiline text.
+    updateCompactComposerExpansion();
 }
 
 function resetComposerMediaMode() {
@@ -8171,7 +9030,7 @@ function enterMediaComposerMode(mode) {
     dismissAskVeyroSelection(true);
     clearSelectedContext();
     if (composerAttachments.length) clearComposerAttachments();
-    if (attachMenu) attachMenu.classList.remove("show");
+    closeAttachMenu();
     composerMode = mode;
     syncMediaGenerationMode(mode);
     renderMediaComposerMode();
@@ -8262,7 +9121,7 @@ async function openMediaGenerationPanel(mode) {
     if (!mediaGenerationPanel) return;
     closeMessageActionMenu();
     dismissAskVeyroSelection();
-    if (attachMenu) attachMenu.classList.remove("show");
+    closeAttachMenu();
     mediaPanelPreviousFocus = document.activeElement;
     syncMediaGenerationMode(mode);
     syncNarrationScriptField();
@@ -8570,72 +9429,6 @@ document.addEventListener("keydown", function (event) {
 window.addEventListener("beforeunload", function () {
     mediaPollers.forEach(function (_timer, jobId) { stopMediaGenerationPolling(jobId); });
 });
-let lastKeyboardInset = 0;
-let mobileClosedViewportHeight = 0;
-let mobileViewportSyncFrame = null;
-let mobileViewportPostRenderFrame = null;
-let mobileViewportRenderVersion = 0;
-let mobileViewportGeneration = 0;
-let mobileViewportSampleSequence = 0;
-let lastAppliedMobileViewportSampleSequence = 0;
-let pendingMobileViewportSample = null;
-let mobileComposerMeasurementVersion = 0;
-let lastMeasuredMobileComposerVersion = -1;
-let lastAcceptedMobileViewportGeometry = null;
-let mobileViewportTransitionBaseline = null;
-let pendingSuspiciousMobileViewportSample = null;
-let mobileViewportStateStability = null;
-let mobileViewportTransitionActive = false;
-let pendingNonessentialChatScroll = false;
-let mobileKeyboardOpenAnchor = null;
-let lastAppliedMobileVisibleFrame = null;
-let lastMeasuredMobileViewportWidth = null;
-let pendingMobileVisibleFrameHeightChanged = false;
-let lastAppliedComposerHeight = null;
-let pendingTouchSendCompatibilityClick = false;
-const MOBILE_VIEWPORT_GEOMETRY_TOLERANCE = 0.5;
-const MOBILE_VIEWPORT_CLOSED_HEIGHT_TOLERANCE = 8;
-const MOBILE_VIEWPORT_STATE_STABILITY_TOLERANCE = 4;
-const MOBILE_VIEWPORT_STATE_STABLE_SAMPLE_COUNT = 2;
-const mobileViewportDebugCounters = {
-    events: 0,
-    renders: 0,
-    geometryWrites: 0,
-    geometrySkips: 0,
-};
-const MOBILE_KEYBOARD_STATE = Object.freeze({
-    CLOSED: "closed",
-    OPENING: "opening",
-    OPEN: "open",
-    DISMISSING: "dismissing",
-});
-let mobileKeyboardState = MOBILE_KEYBOARD_STATE.CLOSED;
-let pendingMobileKeyboardControl = null;
-const VIEWPORT_DEBUG_EVENT_LIMIT = 100;
-let viewportDebugPanel = null;
-let viewportDebugEvents = [];
-let viewportDebugStartedAt = performance.now();
-const VIEWPORT_TRACE_VERSION = 1;
-const VIEWPORT_TRACE_CAPACITY = 320;
-let viewportTraceActive = false;
-let viewportTraceEvents = null;
-let viewportTraceWriteIndex = 0;
-let viewportTraceEventCount = 0;
-let viewportTraceAnchorReconciled = false;
-let viewportTraceExportInFlight = false;
-let viewportTraceBrandTapTimes = [];
-let viewportTraceSessionId = null;
-let viewportTraceSessionStartedAt = null;
-const MOBILE_KEYBOARD_DISMISS_CONTROL_SELECTOR = [
-    "#responseModeButton", "#attachBtn", "#pluginBtn",
-    "#attachImage", "#attachDocument", "#attachCamera",
-    "#themeToggle", "#appearanceBtn", "#subscriptionButton",
-    "#settingsBtn", "#accountProfileBtn", "#mobileMenuBtn", "#sidebarToggle",
-    ".assistant-response-actions button", ".message-action-button",
-    ".message-action-menu button", ".copyBtn", ".veyro-copy-button",
-    "[data-feedback-rating]", ".sidebar button", ".sidebar a",
-].join(", ");
-
 function isMobileKeyboardLayout() {
     return window.innerWidth <= 768;
 }
@@ -8770,6 +9563,32 @@ function recordViewportTrace(source, sample = null, details = null, includeLayou
     };
     if (details?.nextState) entry.nextState = details.nextState;
     if (details?.applied !== undefined) entry.appliedSample = Boolean(details.applied);
+    if (details?.rawEventSource) {
+        entry.rawEvent = {
+            source: details.rawEventSource,
+            geometry: details.rawGeometry ? {
+                top: viewportTraceNumber(details.rawGeometry.top),
+                left: viewportTraceNumber(details.rawGeometry.left),
+                height: viewportTraceNumber(details.rawGeometry.height),
+                width: viewportTraceNumber(details.rawGeometry.width),
+            } : null,
+            queuedGeometry: details.queuedGeometry ? {
+                top: viewportTraceNumber(details.queuedGeometry.top),
+                left: viewportTraceNumber(details.queuedGeometry.left),
+                height: viewportTraceNumber(details.queuedGeometry.height),
+                width: viewportTraceNumber(details.queuedGeometry.width),
+            } : null,
+        };
+    }
+    if (details?.appliedFrameGeometry) {
+        entry.frameApplication = {
+            top: viewportTraceNumber(details.appliedFrameGeometry.top),
+            left: viewportTraceNumber(details.appliedFrameGeometry.left),
+            height: viewportTraceNumber(details.appliedFrameGeometry.height),
+            width: viewportTraceNumber(details.appliedFrameGeometry.width),
+            queuedForMs: viewportTraceNumber(details.queuedForMs),
+        };
+    }
     if (includeLayout || viewportTraceActive) {
         entry.rects = {
             app: viewportTraceRect(".app"),
@@ -9033,6 +9852,7 @@ function resetMobileViewportHeight() {
 }
 
 function resetMobileVisibleFrame() {
+    cancelMobileVisibleFrameWrite();
     const root = document.documentElement;
     if (root.classList.contains("veyro-visible-frame")) {
         root.classList.remove("veyro-visible-frame");
@@ -9119,8 +9939,9 @@ function syncMobileVisibleFrame(viewport = window.visualViewport, geometry = get
     }
 
     // The application root remains in the layout viewport. Only this nested
-    // frame tracks the raw VisualViewport rectangle, immediately and without
-    // keyboard-state validation, so a pure Safari pan cannot resize chat.
+    // The frame tracks the raw VisualViewport rectangle, once per animation
+    // frame and without keyboard-state validation, so a pure Safari pan
+    // cannot resize chat.
     const root = document.documentElement;
     root.classList.add("veyro-visible-frame");
     const properties = {
@@ -9139,6 +9960,45 @@ function syncMobileVisibleFrame(viewport = window.visualViewport, geometry = get
     lastAppliedMobileVisibleFrame = geometry;
     if (VIEWPORT_DEBUG_ENABLED) mobileViewportDebugCounters.geometryWrites += 1;
     return { changed: true, heightChanged, widthChanged };
+}
+
+function cancelMobileVisibleFrameWrite() {
+    if (mobileVisibleFrameWriteRaf !== null) {
+        window.cancelAnimationFrame(mobileVisibleFrameWriteRaf);
+        mobileVisibleFrameWriteRaf = null;
+    }
+    pendingMobileVisibleFrameGeometry = null;
+}
+
+function scheduleMobileVisibleFrameWrite(sample) {
+    if (!sample?.geometry) return;
+    // Replace, rather than append: a browser paint may observe only the most
+    // recent raw VisualViewport rectangle from this animation-frame batch.
+    pendingMobileVisibleFrameGeometry = {
+        geometry: sample.geometry,
+        eventName: sample.eventName,
+        generation: sample.generation,
+        sequence: sample.sequence,
+        queuedAt: performance.now(),
+    };
+    if (mobileVisibleFrameWriteRaf !== null) return;
+    mobileVisibleFrameWriteRaf = window.requestAnimationFrame(function () {
+        mobileVisibleFrameWriteRaf = null;
+        const pending = pendingMobileVisibleFrameGeometry;
+        pendingMobileVisibleFrameGeometry = null;
+        if (!pending || pending.generation !== mobileViewportGeneration || !isMobileKeyboardLayout()) {
+            return;
+        }
+        const frameUpdate = syncMobileVisibleFrame(window.visualViewport, pending.geometry);
+        if (frameUpdate.heightChanged) pendingMobileVisibleFrameHeightChanged = true;
+        if (viewportTraceActive) {
+            recordViewportTrace("FRAME_GEOMETRY_APPLIED", null, {
+                rawEventSource: pending.eventName,
+                appliedFrameGeometry: pending.geometry,
+                queuedForMs: performance.now() - pending.queuedAt,
+            }, true);
+        }
+    });
 }
 
 function captureMobileKeyboardOpenAnchor() {
@@ -9195,6 +10055,7 @@ function cancelScheduledMobileViewportSync() {
         mobileViewportSyncFrame = null;
     }
     pendingMobileViewportSample = null;
+    cancelMobileVisibleFrameWrite();
     pendingMobileVisibleFrameHeightChanged = false;
 }
 
@@ -9228,15 +10089,25 @@ function scheduleMobileViewportPostRender() {
 }
 
 function scheduleMobileViewportSync(eventName = "SYNC") {
+    if (!isMobileKeyboardLayout()) {
+        cancelScheduledMobileViewportSync();
+        resetMobileViewportHeight();
+        mobileClosedViewportHeight = 0;
+        resetMobileVisibleFrame();
+        return;
+    }
     if (VIEWPORT_DEBUG_ENABLED) mobileViewportDebugCounters.events += 1;
     pendingMobileViewportSample = captureMobileViewportSample(eventName);
-    const frameUpdate = syncMobileVisibleFrame(
-        window.visualViewport,
-        pendingMobileViewportSample.geometry,
-    );
-    if (frameUpdate.heightChanged) pendingMobileVisibleFrameHeightChanged = true;
     if (viewportTraceActive) recordViewportTrace(eventName, pendingMobileViewportSample);
+    if (viewportTraceActive) {
+        recordViewportTrace("RAW_EVENT_GEOMETRY", pendingMobileViewportSample, {
+            rawEventSource: eventName,
+            rawGeometry: pendingMobileViewportSample.geometry,
+            queuedGeometry: pendingMobileViewportSample.geometry,
+        });
+    }
     recordViewportDebugEvent(eventName);
+    scheduleMobileVisibleFrameWrite(pendingMobileViewportSample);
     if (mobileViewportSyncFrame !== null) return;
     mobileViewportSyncFrame = window.requestAnimationFrame(function () {
         mobileViewportSyncFrame = null;
@@ -9293,8 +10164,8 @@ function beginSendButtonKeyboardDismissal() {
     beginMobileKeyboardDismissal();
 }
 
-function hasValidComposerSendDraft() {
-    if (!input || askInFlight) return false;
+function composerHasSendableContent() {
+    if (!input) return false;
     const message = input.value.trim();
     if (composerSelectedContext && message === "") return false;
     if (message === "" && !composerAttachments.length) return false;
@@ -9308,7 +10179,46 @@ function hasValidComposerSendDraft() {
     });
 }
 
+function hasValidComposerSendDraft() {
+    return !askInFlight && composerHasSendableContent();
+}
+
+function speechPrimaryActionState() {
+    const speech = window.VeyroSpeechToText;
+    const state = typeof speech?.state === "function" ? speech.state() : "idle";
+    if (state === "listening" || state === "paused") return "recording";
+    if (state === "finalizing" || state === "processing") return "finalizing";
+    return null;
+}
+
+function activateSpeechPrimaryAction() {
+    if (speechPrimaryActionState() !== "recording") return false;
+    closeMessageActionMenu();
+    return window.VeyroSpeechToText?.finishAndSend?.() === true;
+}
+
 function handleSendButtonPointerDown(event) {
+    const speechAction = speechPrimaryActionState();
+    if (speechAction === "recording") {
+        pendingTouchSendCompatibilityClick = false;
+        pendingMobileCompactPrimaryClick = false;
+        if (event.type === "pointerdown" && isMobileCompactPrimaryActionLayout()) {
+            beginMobileCompactPrimaryGesture(event);
+        }
+        // Normal and desktop Compact keep ordinary click activation. Mobile
+        // Compact uses the same hold timer: tap sends, hold exposes Pause/X.
+        return;
+    }
+    if (speechAction === "finalizing") {
+        pendingTouchSendCompatibilityClick = false;
+        pendingMobileCompactPrimaryClick = false;
+        event.preventDefault();
+        return;
+    }
+    if (event.type === "pointerdown" && isMobileCompactPrimaryActionLayout()) {
+        beginMobileCompactPrimaryGesture(event);
+        return;
+    }
     const isTouchActivation = event.type === "touchstart"
         || event.pointerType === "touch"
         || event.pointerType === "pen";
@@ -9331,15 +10241,300 @@ function handleSendButtonClick(event) {
     // Keyboard activation has detail 0 and remains an ordinary button click.
     // A compatibility touch click is the same already-owned gesture, not a
     // second send. A new pointer-down always claims or clears this ownership.
+    if (pendingMobileCompactPrimaryClick && event.detail !== 0) {
+        pendingMobileCompactPrimaryClick = false;
+        event.preventDefault();
+        return;
+    }
+    const speechAction = speechPrimaryActionState();
+    if (speechAction === "recording") {
+        pendingTouchSendCompatibilityClick = false;
+        pendingMobileCompactPrimaryClick = false;
+        event.preventDefault();
+        activateSpeechPrimaryAction();
+        return;
+    }
+    if (speechAction === "finalizing") {
+        event.preventDefault();
+        return;
+    }
     if (pendingTouchSendCompatibilityClick && event.detail !== 0) {
         pendingTouchSendCompatibilityClick = false;
         event.preventDefault();
         return;
     }
     pendingTouchSendCompatibilityClick = false;
+    if (isMobileCompactPrimaryActionLayout()) {
+        pendingMobileCompactPrimaryClick = false;
+        event.preventDefault();
+        activateMobileCompactPrimaryAction();
+        return;
+    }
+    if (isCompactPrimaryActionLayout() && mobileCompactPrimaryActionState() !== "send") {
+        event.preventDefault();
+        return;
+    }
     closeMessageActionMenu();
     sendMessage();
 }
+
+function isCompactPrimaryActionLayout() {
+    return Boolean(
+        sendBtn
+        && mobileCompactActionCluster
+        && document.documentElement.dataset.composerMode === "compact"
+    );
+}
+
+function isMobileCompactPrimaryActionLayout() {
+    return Boolean(
+        isCompactPrimaryActionLayout()
+        && window.matchMedia("(max-width: 768px)").matches
+    );
+}
+
+function mobileCompactPrimaryActionState() {
+    if (askInFlight || sendBtn?.classList.contains("is-sending")) return "sending";
+    const speechAction = speechPrimaryActionState();
+    if (speechAction) return speechAction;
+    return composerHasSendableContent() ? "send" : "idle";
+}
+
+function scheduleMobileCompactPrimaryActionUpdate() {
+    if (mobileCompactPrimaryUpdateQueued) return;
+    mobileCompactPrimaryUpdateQueued = true;
+    const run = function () {
+        mobileCompactPrimaryUpdateQueued = false;
+        renderMobileCompactPrimaryAction();
+    };
+    if (typeof queueMicrotask === "function") queueMicrotask(run);
+    else Promise.resolve().then(run);
+}
+
+function renderMobileCompactPrimaryAction() {
+    if (!sendBtn || !mobileCompactActionCluster) return;
+    const icon = sendBtn.querySelector("i");
+    if (!isCompactPrimaryActionLayout()) {
+        const speechAction = speechPrimaryActionState();
+        if (speechAction) {
+            sendBtn.dataset.speechPrimaryOwned = "true";
+            sendBtn.dataset.primaryAction = speechAction;
+            sendBtn.title = speechAction === "recording"
+                ? "Finish recording and send"
+                : "Finishing speech";
+            sendBtn.setAttribute("aria-label", sendBtn.title);
+            if (speechAction === "finalizing") sendBtn.setAttribute("aria-disabled", "true");
+            else sendBtn.removeAttribute("aria-disabled");
+            if (icon) icon.className = speechAction === "recording"
+                ? "fa-solid fa-stop"
+                : "fa-solid fa-hourglass-half";
+            return;
+        }
+        if (sendBtn.dataset.speechPrimaryOwned === "true") {
+            delete sendBtn.dataset.speechPrimaryOwned;
+            sendBtn.removeAttribute("data-primary-action");
+            sendBtn.removeAttribute("aria-disabled");
+            if (icon) icon.className = "fa-solid fa-paper-plane";
+            renderMediaComposerMode();
+        }
+        if (mobileCompactActionCluster.dataset.mobileCompactActive === "true") {
+            closeMobileCompactActionRail();
+            delete mobileCompactActionCluster.dataset.mobileCompactActive;
+            delete mobileCompactActionCluster.dataset.primaryAction;
+            sendBtn.dataset.primaryAction = "send";
+            sendBtn.removeAttribute("aria-disabled");
+            if (icon) icon.className = "fa-solid fa-paper-plane";
+            renderMediaComposerMode();
+        }
+        return;
+    }
+
+    delete sendBtn.dataset.speechPrimaryOwned;
+    const state = mobileCompactPrimaryActionState();
+    mobileCompactActionCluster.dataset.mobileCompactActive = "true";
+    mobileCompactActionCluster.dataset.primaryAction = state;
+    sendBtn.dataset.primaryAction = state;
+
+    if (state === "idle") {
+        sendBtn.title = "Send message";
+        sendBtn.setAttribute("aria-label", "Send message");
+        sendBtn.setAttribute("aria-disabled", "true");
+        if (icon) icon.className = "fa-solid fa-paper-plane";
+        return;
+    }
+
+    if (state === "recording" || state === "finalizing") {
+        sendBtn.title = state === "recording"
+            ? "Finish recording and send"
+            : "Finishing speech";
+        sendBtn.setAttribute("aria-label", sendBtn.title);
+        if (state === "finalizing") sendBtn.setAttribute("aria-disabled", "true");
+        else sendBtn.removeAttribute("aria-disabled");
+        if (icon) icon.className = state === "recording"
+            ? "fa-solid fa-stop"
+            : "fa-solid fa-hourglass-half";
+        return;
+    }
+
+    sendBtn.removeAttribute("aria-disabled");
+    if (icon) icon.className = "fa-solid fa-paper-plane";
+    if (state === "sending") {
+        sendBtn.title = "Sending message";
+        sendBtn.setAttribute("aria-label", "Sending message");
+    } else {
+        sendBtn.title = isMediaComposerMode()
+            ? `Generate ${mediaModeLabel(composerMode)}`
+            : "Send message";
+        sendBtn.setAttribute("aria-label", sendBtn.title);
+    }
+}
+
+function setMobileCompactGestureState(state) {
+    if (!mobileCompactActionCluster || !mobileCompactActionRail || !sendBtn) return;
+    mobileCompactActionCluster.dataset.gestureState = state;
+    const open = state === "rail-open" || state === "selecting";
+    mobileCompactActionRail.setAttribute("aria-hidden", String(!open));
+    sendBtn.setAttribute("aria-expanded", String(open));
+    mobileCompactActionRail.querySelectorAll("[data-mobile-compact-quick-action]").forEach(function (control) {
+        control.tabIndex = open && !control.disabled ? 0 : -1;
+    });
+}
+
+function openMobileCompactActionRail({ focus = false } = {}) {
+    if (!isMobileCompactPrimaryActionLayout()) return;
+    setMobileCompactGestureState("rail-open");
+    if (focus) {
+        mobileCompactActionRail?.querySelector("[data-mobile-compact-quick-action]:not(:disabled)")?.focus();
+    }
+}
+
+function closeMobileCompactActionRail({ restoreFocus = false } = {}) {
+    if (!mobileCompactActionCluster) return;
+    mobileCompactActionRail?.querySelectorAll(".is-selected").forEach(function (control) {
+        control.classList.remove("is-selected");
+    });
+    setMobileCompactGestureState("idle");
+    if (restoreFocus) sendBtn?.focus({ preventScroll: true });
+}
+
+function invokeMobileCompactQuickAction(action) {
+    if (!action) return false;
+    const source = document.querySelector(`[data-composer-quick-action-source="${action}"]`);
+    if (!source || source.matches(":disabled, [aria-disabled='true']")) return false;
+    source.click();
+    return true;
+}
+
+function activateMobileCompactPrimaryAction() {
+    const state = mobileCompactPrimaryActionState();
+    if (state === "recording") return activateSpeechPrimaryAction();
+    if (state !== "send") return false;
+    closeMessageActionMenu();
+    sendMessage();
+    beginSendButtonKeyboardDismissal();
+    return true;
+}
+
+function beginMobileCompactPrimaryGesture(event) {
+    if (!isMobileCompactPrimaryActionLayout() || event.button !== 0) return;
+    cancelMobileCompactPrimaryGesture();
+    pendingTouchSendCompatibilityClick = false;
+    pendingMobileCompactPrimaryClick = false;
+    mobileCompactPrimaryGesture = {
+        pointerId: event.pointerId,
+        railOpened: false,
+        selectedAction: null,
+        holdTimer: null,
+    };
+    setMobileCompactGestureState("holding");
+    try {
+        sendBtn.setPointerCapture(event.pointerId);
+    } catch (_error) {
+        // Capture is a gesture robustness enhancement, not a requirement for tap.
+    }
+    mobileCompactPrimaryGesture.holdTimer = window.setTimeout(function () {
+        if (!mobileCompactPrimaryGesture || mobileCompactPrimaryGesture.pointerId !== event.pointerId) return;
+        mobileCompactPrimaryGesture.railOpened = true;
+        openMobileCompactActionRail();
+    }, MOBILE_COMPACT_PRIMARY_HOLD_MS);
+    event.preventDefault();
+}
+
+function mobileCompactQuickActionAtPoint(clientX, clientY) {
+    const target = document.elementFromPoint(clientX, clientY);
+    const control = target?.closest?.("[data-mobile-compact-quick-action]");
+    return mobileCompactActionRail?.contains(control) ? control : null;
+}
+
+function updateMobileCompactGestureSelection(control) {
+    if (!mobileCompactPrimaryGesture || !mobileCompactActionRail) return;
+    mobileCompactActionRail.querySelectorAll("[data-mobile-compact-quick-action]").forEach(function (candidate) {
+        candidate.classList.toggle("is-selected", candidate === control);
+    });
+    mobileCompactPrimaryGesture.selectedAction = control?.dataset.mobileCompactQuickAction || null;
+    setMobileCompactGestureState(control ? "selecting" : "rail-open");
+}
+
+function handleMobileCompactPrimaryPointerMove(event) {
+    const gesture = mobileCompactPrimaryGesture;
+    if (!gesture || event.pointerId !== gesture.pointerId || !gesture.railOpened) return;
+    updateMobileCompactGestureSelection(mobileCompactQuickActionAtPoint(event.clientX, event.clientY));
+    event.preventDefault();
+}
+
+function finishMobileCompactPrimaryGesture(event, cancelled = false) {
+    const gesture = mobileCompactPrimaryGesture;
+    if (!gesture || (event?.pointerId !== undefined && event.pointerId !== gesture.pointerId)) return;
+    if (gesture.holdTimer) window.clearTimeout(gesture.holdTimer);
+    const railOpened = gesture.railOpened;
+    const selectedAction = cancelled ? null : gesture.selectedAction;
+    const pointerId = gesture.pointerId;
+    mobileCompactPrimaryGesture = null;
+    closeMobileCompactActionRail();
+    if (sendBtn?.hasPointerCapture?.(pointerId)) sendBtn.releasePointerCapture(pointerId);
+    if (cancelled) return;
+    pendingMobileCompactPrimaryClick = true;
+    if (railOpened) {
+        if (selectedAction) invokeMobileCompactQuickAction(selectedAction);
+        return;
+    }
+    activateMobileCompactPrimaryAction();
+}
+
+function handleMobileCompactPrimaryPointerUp(event) {
+    if (!mobileCompactPrimaryGesture) return;
+    event.preventDefault();
+    finishMobileCompactPrimaryGesture(event);
+}
+
+function cancelMobileCompactPrimaryGesture(event) {
+    if (!mobileCompactPrimaryGesture) return;
+    finishMobileCompactPrimaryGesture(event, true);
+}
+
+function handleMobileCompactPrimaryKeydown(event) {
+    if (!isMobileCompactPrimaryActionLayout()) return;
+    if (event.key === "ArrowUp") {
+        event.preventDefault();
+        openMobileCompactActionRail({ focus: true });
+    } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeMobileCompactActionRail();
+    }
+}
+
+if (sendBtn && window.MutationObserver) {
+    new MutationObserver(scheduleMobileCompactPrimaryActionUpdate).observe(sendBtn, {
+        attributes: true,
+        attributeFilter: ["class", "disabled"],
+    });
+}
+addMediaQueryChangeListener(
+    window.matchMedia("(max-width: 768px)"),
+    scheduleMobileCompactPrimaryActionUpdate,
+);
+document.addEventListener("veyro:speech-statechange", scheduleMobileCompactPrimaryActionUpdate);
+scheduleMobileCompactPrimaryActionUpdate();
 
 function mobileKeyboardControlFromTarget(target) {
     if (!(target instanceof Element)) return null;
@@ -9732,6 +10927,7 @@ window.addEventListener("resize", function () { scheduleMobileViewportSync("WIND
 window.addEventListener(
     "orientationchange",
     function () {
+        cancelScheduledMobileViewportSync();
         if (document.activeElement !== input) {
             mobileClosedViewportHeight = 0;
         }
@@ -9773,9 +10969,12 @@ initialiseViewportTraceExport();
 // ======================================================
 
 function setHistoryError(message = "") {
-    if (!historyError) return;
-    historyError.textContent = message;
-    historyError.hidden = !message;
+    showVeyroNotice({
+        surface: historyError,
+        message,
+        type: message ? "error" : "",
+        dismissLabel: "Dismiss history notice",
+    });
 }
 
 function formatHistoryDate(value) {
@@ -10062,18 +11261,13 @@ function setSkillsPanelMessage(message) {
 }
 
 function clearSkillsPanelNoticeTimer() {
-    if (skillsPanelNoticeTimer !== null) {
-        window.clearTimeout(skillsPanelNoticeTimer);
-        skillsPanelNoticeTimer = null;
-    }
+    clearVeyroNoticeLifetime(skillsPanel);
 }
 
 function scheduleSkillsPanelNoticeDismiss() {
-    clearSkillsPanelNoticeTimer();
-    skillsPanelNoticeTimer = window.setTimeout(function () {
-        skillsPanelNoticeTimer = null;
-        closeSkillsPanel({ restoreFocus: false });
-    }, 4000);
+    window.VeyroNoticeLifetime?.arm(skillsPanel, {
+        onDismiss: function () { closeSkillsPanel({ restoreFocus: false }); },
+    });
 }
 
 function showSkillsPanelNotice(trigger, message) {
@@ -10138,6 +11332,10 @@ function closeSkillsPanel({ restoreFocus = false } = {}) {
     }
     scheduleBreakReminderPresentation();
 }
+
+skillsPanelDismiss?.addEventListener("click", function () {
+    closeSkillsPanel({ restoreFocus: true });
+});
 
 window.addEventListener("resize", scheduleSkillsPanelPosition, { passive: true });
 window.addEventListener("orientationchange", scheduleSkillsPanelPosition, { passive: true });
@@ -10385,3 +11583,188 @@ document.addEventListener("keydown", function (event) {
 // Start after every existing modal/controller has been declared so a restored
 // due reminder can safely coordinate with those layers on first paint.
 initialiseWellbeingReminder();
+
+// Top bar presentation uses preference persistence while desktop resizing is
+// driven only from the bottom edge of the header.
+function showTopbarSaveError(message) {
+    const notice = document.getElementById("topbarSaveError");
+    showVeyroNotice({
+        surface: notice,
+        message,
+        type: message ? "error" : "",
+        dismissLabel: "Dismiss top bar notice",
+    });
+}
+
+function updateHiddenTopbarRestoreState() {
+    const mobile = window.matchMedia("(max-width: 768px)").matches;
+    const responsiveSidebar = isMobileSidebarLayout();
+    const mode = ["normal", "compact", "hidden"].includes(userPreferences.desktop_topbar_mode)
+        ? userPreferences.desktop_topbar_mode : "normal";
+    const hidden = mobile
+        ? userPreferences.mobile_topbar_visible === false
+        : mode === "hidden";
+    const restore = document.getElementById("topbarRestoreBtn");
+    const topbarRestoreBrand = restore?.querySelector(".topbar-hidden-brand");
+    const sidebarRestoreBrand = sidebarRestoreBtn?.querySelector(".sidebar-restore-brand");
+    const menu = document.getElementById("hiddenTopbarMenuBtn");
+    const restoreVisible = !mobile && hidden;
+    const sidebarMode = normaliseDesktopSidebarMode(userPreferences.desktop_sidebar_mode);
+    const sidebarWidth = normaliseDesktopSidebarWidth(userPreferences.desktop_sidebar_width);
+    const sidebarRestoreVisible = !responsiveSidebar && sidebarMode === "hidden";
+    const sidebarHasVisibleBrand = !responsiveSidebar
+        && sidebarMode !== "hidden"
+        && sidebarWidth >= SIDEBAR_FULL_MIN_WIDTH;
+    const topbarRestoreBrandVisible = restoreVisible && !sidebarHasVisibleBrand;
+    const sidebarRestoreBrandVisible = sidebarRestoreVisible && !topbarRestoreBrandVisible;
+
+    if (restore) {
+        restore.hidden = !restoreVisible;
+        restore.setAttribute("aria-hidden", String(!restoreVisible));
+        restore.classList.toggle("is-icon-only", !topbarRestoreBrandVisible);
+    }
+    if (topbarRestoreBrand) {
+        topbarRestoreBrand.hidden = !topbarRestoreBrandVisible;
+        topbarRestoreBrand.setAttribute("aria-hidden", String(!topbarRestoreBrandVisible));
+    }
+    if (sidebarRestoreBtn) {
+        sidebarRestoreBtn.classList.toggle("is-icon-only", !sidebarRestoreBrandVisible);
+    }
+    if (sidebarRestoreBrand) {
+        sidebarRestoreBrand.hidden = !sidebarRestoreBrandVisible;
+        sidebarRestoreBrand.setAttribute("aria-hidden", String(!sidebarRestoreBrandVisible));
+    }
+    if (menu) {
+        menu.hidden = !mobile || !hidden;
+        menu.setAttribute("aria-hidden", String(menu.hidden));
+    }
+}
+
+function renderTopbarPreferences() {
+    const root = document.documentElement;
+    const mobile = window.matchMedia("(max-width: 768px)").matches;
+    const mode = ["normal", "compact", "hidden"].includes(userPreferences.desktop_topbar_mode)
+        ? userPreferences.desktop_topbar_mode : "normal";
+    const visible = userPreferences.mobile_topbar_visible !== false;
+    const savedHeight = Math.min(96, Math.max(32, Number(userPreferences.desktop_topbar_height) || 48));
+    const height = mode === "compact" ? 42 : savedHeight;
+    const hidden = mobile ? !visible : mode === "hidden";
+    const bar = document.querySelector(".topbar");
+    const restore = document.getElementById("topbarRestoreBtn");
+    const menu = document.getElementById("hiddenTopbarMenuBtn");
+    const focused = document.activeElement;
+    const focusWasInBar = bar?.contains(focused);
+    root.dataset.desktopTopbarMode = mode;
+    root.dataset.desktopTopbarHeight = String(height);
+    root.dataset.mobileTopbarVisible = String(visible);
+    root.style.setProperty("--veyro-desktop-topbar-height", `${height}px`);
+    if (bar) bar.hidden = hidden;
+    updateHiddenTopbarRestoreState();
+    if (restore) restore.setAttribute("aria-disabled", String(savingSettings.has("desktop_topbar_mode")));
+    if (hidden && focusWasInBar) (mobile ? menu : restore)?.focus({ preventScroll: true });
+    else if (!hidden && (focused === restore || focused === menu)) {
+        document.getElementById("mobileMenuBtn")?.focus({ preventScroll: true });
+    }
+}
+
+function setupDesktopTopbarResize() {
+    const bar = document.querySelector(".topbar");
+    const resizeEdge = document.querySelector(".topbar-resize-edge");
+    if (!bar || !resizeEdge || !window.PointerEvent) return;
+    const MIN_VISIBLE_HEIGHT = 32;
+    const MAX_TOPBAR_HEIGHT = 96;
+    const HIDE_OVERSHOOT_PX = 28;
+    let resize = null;
+
+    function finishResize() {
+        if (!resize) return;
+        const finalHeight = Math.round(resize.height);
+        const shouldHide = resize.hideIntent === true
+            || resize.rawHeight <= MIN_VISIBLE_HEIGHT - HIDE_OVERSHOOT_PX;
+        const pointerId = resize.pointerId;
+        resize = null;
+        bar.classList.remove("is-resizing");
+        document.documentElement.classList.remove("topbar-resizing");
+        bar.style.removeProperty("--veyro-desktop-topbar-height");
+        if (resizeEdge.hasPointerCapture?.(pointerId)) resizeEdge.releasePointerCapture(pointerId);
+        if (shouldHide) {
+            bar.classList.add("is-closing");
+            window.setTimeout(function () {
+                void saveUserPreference("desktop_topbar_mode", "hidden").then(updateHiddenTopbarRestoreState);
+                bar.classList.remove("is-closing");
+            }, 220);
+        } else {
+            void (async function () {
+                await saveUserPreference("desktop_topbar_height", finalHeight);
+                await saveUserPreference("desktop_topbar_mode", "normal");
+            }());
+        }
+    }
+
+    resizeEdge.addEventListener("pointerdown", function (event) {
+        const isPrimaryButton = event.button === 0;
+        if (window.innerWidth <= 768 || !isPrimaryButton) return;
+        const currentHeight = Math.min(
+            MAX_TOPBAR_HEIGHT,
+            Math.max(MIN_VISIBLE_HEIGHT, bar.getBoundingClientRect().height || 48),
+        );
+        resize = {
+            pointerId: event.pointerId,
+            startY: event.clientY,
+            startHeight: currentHeight,
+            height: currentHeight,
+            rawHeight: currentHeight,
+            hideIntent: false,
+        };
+        resizeEdge.setPointerCapture(event.pointerId);
+        event.preventDefault();
+    });
+
+    resizeEdge.addEventListener("pointermove", function (event) {
+        if (!resize || event.pointerId !== resize.pointerId) return;
+        if ((event.buttons & 1) !== 1) {
+            finishResize();
+            return;
+        }
+        const delta = event.clientY - resize.startY;
+        const rawHeight = resize.startHeight + delta;
+        resize.rawHeight = rawHeight;
+        resize.height = Math.min(MAX_TOPBAR_HEIGHT, Math.max(MIN_VISIBLE_HEIGHT, rawHeight));
+        resize.hideIntent = MIN_VISIBLE_HEIGHT - rawHeight >= HIDE_OVERSHOOT_PX;
+        bar.classList.add("is-resizing");
+        document.documentElement.classList.add("topbar-resizing");
+        bar.style.setProperty("--veyro-desktop-topbar-height", `${resize.height}px`);
+    });
+
+    resizeEdge.addEventListener("pointerup", function (event) {
+        if (!resize || event.pointerId !== resize.pointerId) return;
+        finishResize();
+    });
+    resizeEdge.addEventListener("pointercancel", finishResize);
+    resizeEdge.addEventListener("lostpointercapture", function () {
+        if (resize) finishResize();
+    });
+    window.addEventListener("blur", function () {
+        if (resize) finishResize();
+    });
+}
+
+document.getElementById("topbarRestoreBtn")?.addEventListener("click", () => {
+    document.querySelector(".topbar")?.classList.add("is-restoring");
+    void saveUserPreference("desktop_topbar_mode", "normal").then(updateHiddenTopbarRestoreState);
+    window.setTimeout(() => document.querySelector(".topbar")?.classList.remove("is-restoring"), 260);
+});
+document.getElementById("hiddenTopbarMenuBtn")?.addEventListener("click", event => {
+    event.stopPropagation();
+    openMobileSidebar();
+    settingsBtn?.focus({ preventScroll: true });
+});
+addMediaQueryChangeListener(window.matchMedia("(max-width: 768px)"), renderTopbarPreferences);
+if (sidebar && window.MutationObserver) {
+    new MutationObserver(updateHiddenTopbarRestoreState).observe(sidebar, {
+        attributes: true,
+        attributeFilter: ["class"],
+    });
+}
+setupDesktopTopbarResize();
+renderTopbarPreferences();

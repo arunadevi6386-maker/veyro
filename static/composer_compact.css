@@ -1,0 +1,1938 @@
+/* Compact composer and Interface settings.
+   Normal composer geometry remains owned by style_v2.css. */
+
+.interface-settings-grid {
+    display: grid;
+    gap: 12px;
+    padding-top: 16px;
+}
+
+.interface-settings-card {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid var(--surface-divider, rgba(255, 255, 255, 0.1));
+    border-radius: 14px;
+    background: var(--surface-control, rgba(255, 255, 255, 0.045));
+}
+
+.interface-settings-copy h4,
+.interface-settings-copy p {
+    margin: 0;
+}
+
+.interface-settings-copy h4 {
+    color: var(--surface-text, #fff);
+    font-size: 14px;
+}
+
+.interface-settings-copy p,
+.interface-mobile-note {
+    margin: 5px 0 0;
+    color: var(--surface-muted, rgba(255, 255, 255, 0.64));
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.interface-setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.interface-setting-row > span {
+    color: var(--surface-muted, rgba(255, 255, 255, 0.72));
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.interface-segmented {
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(72px, 1fr);
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--surface-divider, rgba(255, 255, 255, 0.1));
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--surface-control, #2e3035) 72%, transparent);
+}
+
+.interface-segmented button {
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: var(--surface-muted, rgba(255, 255, 255, 0.7));
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.interface-segmented button:hover:not(:disabled) {
+    color: var(--surface-text, #fff);
+    background: var(--surface-control-hover, rgba(255, 255, 255, 0.08));
+}
+
+.interface-segmented button.is-active,
+.interface-segmented button[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--accent-color) 34%, transparent);
+    color: var(--accent-color);
+    background: var(--accent-soft, rgba(79, 140, 255, 0.16));
+}
+
+.interface-segmented button:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+}
+
+.interface-segmented button:disabled {
+    cursor: wait;
+    opacity: 0.58;
+}
+
+.interface-mobile-only {
+    display: none;
+}
+
+/* The authoritative composer tools menu is shared by Normal and Compact. */
+.composer-tools-anchor {
+    position: relative;
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+}
+
+.attach-menu {
+    position: absolute !important;
+    right: auto !important;
+    bottom: calc(100% + 10px) !important;
+    left: 0 !important;
+    width: min(244px, calc(100vw - 20px));
+    max-height: min(520px, calc(100dvh - 32px)) !important;
+    gap: 4px;
+    padding: 8px;
+    overflow-x: hidden;
+    overflow-y: auto !important;
+    transform: none !important;
+}
+
+.attach-menu-section {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.attach-menu-section + .attach-menu-section {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--surface-divider, rgba(255, 255, 255, 0.12));
+}
+
+.attach-menu-section-label {
+    padding: 3px 10px 4px;
+    color: var(--surface-muted, rgba(255, 255, 255, 0.58));
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    line-height: 1.2;
+    text-transform: uppercase;
+}
+
+.attach-menu .attach-item {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: var(--surface-text, #fff);
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+}
+
+.attach-menu .attach-item > :is(i, .media-generate-image-icon) {
+    width: 20px;
+    min-width: 20px;
+    text-align: center;
+}
+
+.attach-menu .attach-item:hover,
+.attach-menu .attach-item:focus-visible {
+    border-color: color-mix(in srgb, var(--accent-color) 18%, transparent);
+    background: var(--surface-control-hover, rgba(255, 255, 255, 0.08));
+}
+
+.attach-menu .attach-item:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
+}
+
+/* The resolved Veyro theme owns every popup material.  Keeping these on the
+   late composer sheet also prevents older dark-only menu rules from winning. */
+html[data-theme] .attach-menu {
+    border: 1px solid var(--workspace-border);
+    color: var(--surface-text);
+    background: var(--workspace-row-bg);
+    box-shadow: var(--glass-shadow);
+    scrollbar-color: var(--workspace-scrollbar-thumb) transparent;
+}
+
+html[data-theme] .attach-menu .attach-menu-section + .attach-menu-section {
+    border-top-color: var(--surface-divider);
+}
+
+html[data-theme] .attach-menu .attach-menu-section-label {
+    color: var(--surface-muted);
+}
+
+html[data-theme] .attach-menu .attach-item {
+    color: var(--surface-text);
+    background: transparent;
+}
+
+html[data-theme] .attach-menu .attach-item:hover,
+html[data-theme] .attach-menu .attach-item:focus-visible {
+    border-color: color-mix(in srgb, var(--accent-color) 22%, var(--surface-divider));
+    color: var(--surface-text);
+    background: var(--surface-control-hover);
+}
+
+html[data-theme] .attach-menu .attach-item:is(:disabled, [aria-disabled="true"]) {
+    color: var(--surface-muted);
+    background: transparent;
+    cursor: not-allowed;
+    opacity: .55;
+}
+
+html[data-theme="glass"] .attach-menu {
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+/* The cluster is layout-neutral until a responsive Compact island rule owns
+   it, so Normal keeps the established toolbar geometry. */
+.mobile-compact-action-cluster {
+    display: contents;
+}
+
+.mobile-compact-action-rail,
+.mobile-compact-gesture-hint {
+    display: none;
+}
+
+.speech-status {
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 0 8px;
+    padding: 6px 9px;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 24%, var(--surface-divider));
+    border-radius: 9px;
+    color: var(--surface-muted);
+    background: color-mix(in srgb, var(--workspace-row-bg, #202d42) 92%, transparent);
+    font-size: 11px;
+    line-height: 1.35;
+}
+
+.speech-status[hidden] {
+    display: none !important;
+}
+
+.speech-status[data-state="error"] {
+    border-color: color-mix(in srgb, #e96b75 48%, var(--surface-divider));
+    color: color-mix(in srgb, #e96b75 76%, var(--surface-text));
+}
+
+/* Shared Normal/Compact speech feedback. The real textarea remains mounted and
+   unchanged underneath this presentation layer, so drafts and input events are
+   preserved while the authoritative STT state owns visibility. */
+.bottom #message.is-speech-feedback-visible {
+    color: transparent !important;
+    caret-color: transparent !important;
+}
+
+.bottom #message.is-speech-feedback-visible::placeholder {
+    color: transparent !important;
+}
+
+.speech-input-feedback {
+    position: absolute !important;
+    z-index: 3 !important;
+    left: var(--speech-feedback-left, 18px);
+    top: var(--speech-feedback-top, 14px);
+    display: flex;
+    box-sizing: border-box;
+    width: var(--speech-feedback-width, calc(100% - 36px));
+    height: var(--speech-feedback-height, 28px);
+    min-width: 0;
+    align-items: center;
+    gap: 9px;
+    padding: 0 3px;
+    overflow: hidden;
+    color: var(--surface-muted, #aeb9c8);
+    font-size: 13px;
+    line-height: 1;
+    pointer-events: none;
+}
+
+.speech-input-feedback[hidden] {
+    display: none !important;
+}
+
+.speech-input-feedback-label {
+    flex: 0 0 auto;
+    font-weight: 590;
+    letter-spacing: .01em;
+    white-space: nowrap;
+}
+
+.speech-waveform {
+    display: flex;
+    flex: 0 0 auto;
+    height: 22px;
+    align-items: center;
+    gap: 3px;
+    color: color-mix(in srgb, var(--accent-color) 82%, var(--surface-text, #fff));
+}
+
+.speech-waveform-bar {
+    width: 3px;
+    height: 19px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: .72;
+    transform: scaleY(.28);
+    transform-origin: center;
+    transition: transform 70ms linear, opacity 140ms ease;
+    will-change: transform;
+}
+
+.speech-waveform-bar:nth-child(2),
+.speech-waveform-bar:nth-child(6) {
+    opacity: .82;
+}
+
+.speech-waveform-bar:nth-child(3),
+.speech-waveform-bar:nth-child(5) {
+    opacity: .9;
+}
+
+.speech-waveform-bar:nth-child(4) {
+    opacity: 1;
+}
+
+.speech-waveform.is-generic .speech-waveform-bar {
+    animation: veyro-speech-waveform-fallback 1.25s ease-in-out infinite;
+}
+
+.speech-waveform.is-generic .speech-waveform-bar:nth-child(2),
+.speech-waveform.is-generic .speech-waveform-bar:nth-child(6) {
+    animation-delay: -1.05s;
+}
+
+.speech-waveform.is-generic .speech-waveform-bar:nth-child(3),
+.speech-waveform.is-generic .speech-waveform-bar:nth-child(5) {
+    animation-delay: -.85s;
+}
+
+.speech-waveform.is-generic .speech-waveform-bar:nth-child(4) {
+    animation-delay: -.65s;
+}
+
+.speech-processing-dots {
+    display: none;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    color: color-mix(in srgb, var(--accent-color) 64%, var(--surface-muted, #aeb9c8));
+}
+
+.speech-processing-dots > span {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: veyro-speech-processing 1.15s ease-in-out infinite;
+}
+
+.speech-processing-dots > span:nth-child(2) {
+    animation-delay: 140ms;
+}
+
+.speech-processing-dots > span:nth-child(3) {
+    animation-delay: 280ms;
+}
+
+.speech-input-feedback[data-state="processing"] .speech-waveform {
+    display: none;
+}
+
+.speech-input-feedback[data-state="finalizing"] .speech-waveform {
+    display: none;
+}
+
+.speech-input-feedback[data-state="processing"] .speech-processing-dots {
+    display: flex;
+}
+
+.speech-input-feedback[data-state="finalizing"] .speech-processing-dots {
+    display: flex;
+}
+
+.speech-input-feedback[data-state="paused"] {
+    color: color-mix(in srgb, var(--surface-muted, #aeb9c8) 82%, transparent);
+}
+
+.speech-input-feedback[data-state="paused"] .speech-waveform-bar {
+    animation: none !important;
+    opacity: .38;
+    transform: scaleY(.28) !important;
+}
+
+@keyframes veyro-speech-waveform-fallback {
+    0%, 100% { transform: scaleY(.3); }
+    50% { transform: scaleY(.72); }
+}
+
+@keyframes veyro-speech-processing {
+    0%, 100% { opacity: .34; transform: scale(.82); }
+    50% { opacity: .92; transform: scale(1); }
+}
+
+html[data-theme] .bottom #micBtn.is-listening,
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="speech"].is-listening {
+    color: var(--accent-color);
+    opacity: 1;
+}
+
+html[data-theme] .bottom #micBtn.is-listening::before,
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="speech"].is-listening {
+    border-color: color-mix(in srgb, var(--accent-color) 58%, var(--surface-divider));
+    background: color-mix(in srgb, var(--accent-color) 16%, var(--surface-control));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 13%, transparent);
+}
+
+html[data-theme] .bottom #micBtn.is-listening > i,
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="speech"].is-listening > i {
+    animation: veyro-speech-listening 1.15s ease-in-out infinite;
+}
+
+@keyframes veyro-speech-listening {
+    50% { opacity: .64; transform: scale(.92); }
+}
+
+/* One state vocabulary drives Normal, desktop Compact, and the existing
+   mobile Compact rail. Explicit selectors keep critical icons WebKit-safe. */
+html[data-theme] .bottom #visionBtn[data-speech-control="cancel"],
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="vision"][data-speech-control="cancel"] {
+    color: #ef6b73;
+    opacity: 1;
+}
+
+html[data-theme] .bottom #micBtn[data-speech-control="pause"],
+html[data-theme] .bottom #micBtn[data-speech-control="resume"],
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="speech"][data-speech-control="pause"],
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="speech"][data-speech-control="resume"] {
+    color: var(--accent-color, #7c86ff);
+    opacity: 1;
+}
+
+html[data-theme] .bottom #visionBtn[data-speech-control="cancel"]::before {
+    border-color: color-mix(in srgb, #ef6b73 54%, var(--surface-divider));
+    background: color-mix(in srgb, #ef6b73 14%, var(--surface-control));
+}
+
+html[data-theme] .bottom #micBtn[data-speech-control="pause"]::before,
+html[data-theme] .bottom #micBtn[data-speech-control="resume"]::before {
+    border-color: color-mix(in srgb, var(--accent-color) 58%, var(--surface-divider));
+    background: color-mix(in srgb, var(--accent-color) 16%, var(--surface-control));
+}
+
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="vision"][data-speech-control="cancel"] {
+    border-color: color-mix(in srgb, #ef6b73 62%, var(--surface-divider));
+    background: color-mix(in srgb, #ef6b73 14%, var(--surface-control));
+}
+
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="speech"][data-speech-control="pause"],
+html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="speech"][data-speech-control="resume"] {
+    border-color: color-mix(in srgb, var(--accent-color) 62%, var(--surface-divider));
+    background: color-mix(in srgb, var(--accent-color) 16%, var(--surface-control));
+}
+
+.bottom #visionBtn[data-speech-control="cancel"] > i,
+.bottom #micBtn[data-speech-control="pause"] > i,
+.bottom #micBtn[data-speech-control="resume"] > i,
+.mobile-compact-quick-action[data-mobile-compact-quick-action="vision"][data-speech-control="cancel"] > i,
+.mobile-compact-quick-action[data-mobile-compact-quick-action="speech"][data-speech-control="pause"] > i,
+.mobile-compact-quick-action[data-mobile-compact-quick-action="speech"][data-speech-control="resume"] > i,
+.bottom #sendBtn[data-primary-action="recording"] > i,
+.bottom #sendBtn[data-primary-action="finalizing"] > i {
+    position: relative;
+    z-index: 2;
+    display: inline-block !important;
+    visibility: visible !important;
+    color: inherit;
+    opacity: 1 !important;
+    animation: none !important;
+}
+
+html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="idle"] {
+    color: var(--surface-muted);
+    cursor: default;
+    opacity: .78;
+}
+
+html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="recording"],
+html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="finalizing"] {
+    color: color-mix(in srgb, var(--accent-color) 82%, var(--surface-text, #fff));
+}
+
+html[data-theme] .bottom #sendBtn[data-primary-action="recording"],
+html[data-theme] .bottom #sendBtn[data-primary-action="finalizing"] {
+    color: color-mix(in srgb, var(--accent-color) 82%, var(--surface-text, #fff));
+}
+
+html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="recording"]::before,
+html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="finalizing"]::before {
+    border-color: color-mix(in srgb, var(--accent-color) 46%, var(--compact-island-border));
+    background: color-mix(in srgb, var(--accent-color) 14%, var(--compact-island-bg));
+}
+
+html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="idle"]::before {
+    border-color: var(--compact-island-border);
+    background: var(--compact-island-bg);
+    box-shadow: var(--compact-island-shadow);
+    backdrop-filter: blur(14px) saturate(1.08);
+    -webkit-backdrop-filter: blur(14px) saturate(1.08);
+}
+
+html[data-composer-mode="compact"] .bottom {
+    padding-top: 10px;
+    padding-bottom: 14px;
+}
+
+html[data-composer-mode="compact"] .bottom .input-box {
+    --compact-island-bg: color-mix(in srgb, var(--workspace-row-bg, var(--surface-control)) 87%, transparent);
+    --compact-island-border: color-mix(in srgb, var(--accent-color) 27%, var(--surface-divider));
+    --compact-island-shadow:
+        0 6px 18px color-mix(in srgb, #020817 14%, transparent),
+        inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 26%, transparent);
+    display: flex;
+    width: 100%;
+    max-width: 920px;
+    min-width: 0;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    gap: 6px;
+    padding: 7px 8px;
+    border-radius: 18px;
+    container-name: compact-composer;
+    container-type: inline-size;
+    transition: padding 160ms ease, border-radius 160ms ease;
+}
+
+html[data-composer-mode="compact"] .bottom #sendBtn::before {
+    inset: 0 !important;
+    box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 58%, var(--surface-divider));
+    border-radius: 50%;
+    box-shadow: var(--compact-island-shadow);
+}
+
+html[data-composer-mode="compact"] .bottom #sendBtn {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+html[data-composer-mode="compact"] .bottom .mobile-compact-action-cluster {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+html[data-composer-mode="compact"] .bottom :is(#attachBtn, #visionBtn, #micBtn)::before {
+    border: 1px solid transparent;
+    background: transparent;
+}
+
+html[data-composer-mode="compact"] .bottom :is(#attachBtn, #visionBtn):hover::before {
+    background: color-mix(in srgb, var(--surface-control-hover) 72%, transparent);
+}
+
+html[data-composer-mode="compact"] .bottom .response-mode-button {
+    border-radius: 12px;
+}
+
+html[data-composer-mode="compact"] .bottom .response-mode-button::before {
+    inset: 2px;
+    border-color: color-mix(in srgb, var(--surface-divider) 76%, transparent);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--surface-control) 72%, transparent);
+}
+
+html[data-composer-mode="compact"] .bottom #message {
+    order: 2;
+    width: auto;
+    min-width: 96px;
+    height: 40px;
+    min-height: 40px;
+    max-height: 120px;
+    flex: 1 1 160px;
+    align-self: center;
+    padding: 9px 8px;
+    line-height: 22px;
+}
+
+html[data-composer-mode="compact"] .bottom .input-toolbar {
+    display: contents;
+}
+
+html[data-composer-mode="compact"] .bottom .left-tools {
+    order: 1;
+    flex: 0 0 auto;
+    gap: 0;
+}
+
+html[data-composer-mode="compact"] .bottom .right-tools {
+    order: 3;
+    min-width: 0;
+    flex: 0 0 auto;
+    gap: 6px;
+}
+
+html[data-composer-mode="compact"] .bottom :is(.tool-btn, .send-btn, .model-btn) {
+    min-height: 40px;
+}
+
+html[data-composer-mode="compact"] .bottom #pluginBtn {
+    display: none;
+}
+
+html[data-composer-mode="compact"] .bottom #attachBtn > i {
+    display: none;
+}
+
+html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    transform: rotate(0deg) scale(1);
+    transform-origin: center;
+    transition: transform 420ms cubic-bezier(.22, 1, .36, 1);
+}
+
+html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph-h,
+html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph-v {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: block;
+    width: 15px;
+    height: 1.75px;
+    border-radius: 999px;
+    background: currentColor;
+    transform: translate(-50%, -50%);
+}
+
+html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph-v {
+    transform: translate(-50%, -50%) rotate(90deg);
+}
+
+html[data-composer-mode="compact"] .bottom #attachBtn:is(.is-menu-open, [aria-expanded="true"]) .composer-tools-glyph {
+    transform: rotate(45deg) scale(1) !important;
+}
+
+html[data-composer-mode="compact"] .bottom #attachBtn.is-menu-open {
+    color: var(--surface-text, #fff);
+    background: var(--surface-control-hover, rgba(255, 255, 255, 0.1));
+}
+
+@media (max-width: 768px) {
+    .interface-desktop-only {
+        display: none;
+    }
+
+    .interface-mobile-only {
+        display: flex;
+    }
+
+    .interface-settings-card {
+        padding: 14px;
+    }
+
+    .interface-setting-row {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .interface-segmented {
+        width: 100%;
+    }
+
+    .attach-menu {
+        width: min(264px, calc(100vw - 24px)) !important;
+    }
+
+    .attach-menu .attach-item {
+        min-height: 44px;
+        padding: 9px 11px;
+    }
+
+    html[data-composer-mode="compact"] .bottom {
+        padding-top: 6px !important;
+        padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box {
+        gap: 5px;
+        padding: 5px 6px;
+        border-radius: 16px;
+    }
+
+    html[data-composer-mode="compact"] .bottom #message {
+        width: auto;
+        min-width: 68px;
+        height: 40px;
+        min-height: 40px;
+        max-height: 88px;
+        flex: 1 1 0;
+        padding: 8px 5px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .right-tools {
+        flex: 0 0 auto;
+        gap: 4px;
+    }
+
+    html[data-composer-mode="compact"] .bottom :is(.tool-btn, .send-btn) {
+        display: flex !important;
+        width: 38px;
+        min-width: 38px;
+        height: 38px;
+        min-height: 38px;
+    }
+
+    html[data-composer-mode="compact"] .bottom #pluginBtn {
+        display: none !important;
+    }
+
+    html[data-composer-mode="compact"] .bottom .model-btn {
+        width: auto;
+        min-width: 62px;
+        max-width: 82px;
+        height: 38px;
+        min-height: 38px;
+        padding: 0 7px;
+        font-size: 11px;
+    }
+
+    html[data-composer-mode="compact"] .bottom #visionBtn {
+        display: flex !important;
+    }
+}
+
+/* Respond to the space the composer actually receives. A resized sidebar or
+   narrow desktop therefore reaches the same compact two-row arrangement as a
+   phone without making Normal mode inherit phone geometry. */
+@container compact-composer (max-width: 520px) {
+    html[data-composer-mode="compact"] .bottom .left-tools {
+        order: 1;
+    }
+
+    html[data-composer-mode="compact"] .bottom #message {
+        order: 2;
+        width: auto;
+        min-width: 0;
+        flex: 1 1 0;
+    }
+
+    html[data-composer-mode="compact"] .bottom .right-tools {
+        order: 3;
+        width: 100%;
+        flex: 0 0 100%;
+        justify-content: flex-end;
+    }
+}
+
+@media (max-width: 360px) {
+    html[data-composer-mode="compact"] .bottom :is(.tool-btn, .send-btn) {
+        width: 36px;
+        min-width: 36px;
+        height: 36px;
+        min-height: 36px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .model-btn {
+        min-width: 58px;
+        max-width: 72px;
+        height: 36px;
+        min-height: 36px;
+    }
+}
+
+/* Desktop Compact uses the same two-island composition while retaining its
+   permanently visible Mode, Vision, and Mic controls. */
+@media (min-width: 769px) {
+    /* Desktop-only visual gain; shared/mobile waveform geometry stays above. */
+    html[data-composer-mode="compact"] .speech-input-feedback {
+        gap: 10px;
+        font-size: 13.5px;
+    }
+
+    html[data-composer-mode="compact"] .speech-waveform {
+        height: 28px;
+        gap: 4px;
+    }
+
+    html[data-composer-mode="compact"] .speech-waveform-bar {
+        width: 4px;
+        height: 25px;
+    }
+
+    html[data-composer-mode="compact"] {
+        --compact-action-size: 54px;
+        --compact-island-gap: 16px;
+        --desktop-compact-surface:
+            linear-gradient(
+                135deg,
+                color-mix(in srgb, var(--glass-tint) 44%, transparent),
+                transparent 46%
+            ),
+            color-mix(in srgb, var(--workspace-row-bg, #202d42) 88%, var(--glass-bg));
+        --desktop-compact-border: color-mix(in srgb, var(--accent-color) 16%, var(--workspace-border));
+        --desktop-compact-shadow:
+            0 8px 24px color-mix(in srgb, var(--workspace-backdrop, #020817) 18%, transparent),
+            inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 32%, transparent);
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box {
+        --desktop-compact-action-size: 54px;
+        --desktop-compact-island-gap: var(--compact-island-gap);
+        position: relative;
+        isolation: isolate;
+        display: grid;
+        grid-template-columns:
+            54px
+            minmax(96px, 1fr)
+            minmax(76px, max-content)
+            52px
+            52px
+            var(--desktop-compact-island-gap)
+            var(--desktop-compact-action-size);
+        grid-auto-flow: row;
+        align-items: center;
+        gap: 0;
+        min-height: 54px !important;
+        padding: 0 !important;
+        border-color: transparent !important;
+        border-radius: 0 !important;
+        outline: 0;
+        background: transparent !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        overflow: visible;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box::after {
+        position: absolute;
+        z-index: 0;
+        inset: 0 calc(var(--desktop-compact-action-size) + var(--desktop-compact-island-gap)) 0 0;
+        border: 1px solid var(--desktop-compact-border);
+        border-radius: 21px;
+        background: var(--desktop-compact-surface);
+        box-shadow: var(--desktop-compact-shadow);
+        backdrop-filter: blur(20px) saturate(1.12);
+        -webkit-backdrop-filter: blur(20px) saturate(1.12);
+        content: "";
+        pointer-events: none;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box:has(#message:focus)::after {
+        border-color: color-mix(in srgb, var(--accent-color) 62%, var(--surface-divider));
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box > *,
+    html[data-composer-mode="compact"] .bottom .input-toolbar > *,
+    html[data-composer-mode="compact"] .bottom .right-tools > * {
+        position: relative;
+        z-index: 1;
+    }
+
+    html[data-composer-mode="compact"] .bottom .left-tools {
+        grid-column: 1;
+        grid-row: 1;
+        width: 54px;
+        min-width: 54px;
+        justify-content: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom #attachBtn {
+        width: 40px;
+        min-width: 40px;
+        height: 40px;
+        min-height: 40px;
+        color: var(--surface-muted);
+    }
+
+    html[data-composer-mode="compact"] .bottom :is(#attachBtn, #visionBtn, #micBtn)::before {
+        inset: 4px;
+        border: 1px solid color-mix(in srgb, var(--workspace-border) 68%, transparent);
+        border-radius: 11px;
+        background: color-mix(in srgb, var(--surface-control) 54%, transparent);
+    }
+
+    html[data-composer-mode="compact"] .bottom #message {
+        grid-column: 2;
+        grid-row: 1;
+        width: 100%;
+        min-width: 0;
+        height: 44px;
+        min-height: 44px;
+        padding: 11px 3px;
+        flex: none;
+    }
+
+    html[data-composer-mode="compact"] .bottom .right-tools {
+        display: contents;
+    }
+
+    html[data-composer-mode="compact"] .bottom #responseModeControl {
+        grid-column: 3;
+        grid-row: 1;
+        margin: 0 8px 0 10px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .model-btn {
+        height: 40px;
+        min-height: 40px;
+        padding-inline: 12px;
+    }
+
+    html[data-composer-mode="compact"] .bottom :is(#visionBtn, #micBtn) {
+        width: 40px;
+        min-width: 40px;
+        height: 40px;
+        min-height: 40px;
+        align-self: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom :is(#visionBtn, #micBtn) > i {
+        font-size: 14px;
+    }
+
+    html[data-composer-mode="compact"] .bottom #visionBtn {
+        grid-column: 4;
+        grid-row: 1;
+        justify-self: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom #micBtn {
+        grid-column: 5;
+        grid-row: 1;
+        justify-self: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-action-cluster {
+        position: relative;
+        z-index: 2;
+        grid-column: 7;
+        grid-row: 1;
+        display: grid;
+        width: var(--desktop-compact-action-size);
+        min-width: var(--desktop-compact-action-size);
+        height: var(--desktop-compact-action-size);
+        place-items: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn {
+        display: grid !important;
+        width: var(--desktop-compact-action-size);
+        min-width: var(--desktop-compact-action-size);
+        height: var(--desktop-compact-action-size);
+        min-height: var(--desktop-compact-action-size);
+        place-items: center;
+        padding: 0;
+        border-radius: 50%;
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn::before {
+        border-color: var(--desktop-compact-border);
+        background: var(--desktop-compact-surface);
+        box-shadow: var(--desktop-compact-shadow);
+        backdrop-filter: blur(20px) saturate(1.12);
+        -webkit-backdrop-filter: blur(20px) saturate(1.12);
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="idle"] {
+        opacity: 1;
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="send"]::before,
+    html[data-composer-mode="compact"] .bottom #sendBtn.is-sent::before {
+        border-color: color-mix(in srgb, var(--accent-color) 58%, var(--workspace-border));
+        background: linear-gradient(
+            145deg,
+            color-mix(in srgb, var(--accent-color) 82%, var(--workspace-control-bg, #26354d)),
+            var(--accent-color)
+        );
+        box-shadow:
+            0 8px 24px color-mix(in srgb, var(--accent-color) 24%, transparent),
+            inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 44%, transparent);
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn:is(
+        [data-primary-action="sending"],
+        .is-sending
+    )::before {
+        border-color: color-mix(in srgb, var(--accent-color) 34%, var(--workspace-border));
+        background: color-mix(in srgb, var(--accent-color) 18%, var(--workspace-row-bg, #202d42));
+        box-shadow: var(--desktop-compact-shadow);
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn > i {
+        grid-area: 1 / 1;
+        margin: 0;
+        line-height: 1;
+    }
+
+    html[data-composer-mode="compact"] .prompt-generation-utility,
+    html[data-composer-mode="compact"] .prompt-generation-hint {
+        box-sizing: border-box;
+        width: min(920px, 100%);
+        padding-right: calc(var(--compact-action-size) + var(--compact-island-gap));
+        transform: none;
+    }
+
+    /* Helper wrappers are layout anchors only. Painting them caused the faint
+       empty card seen beside the desktop controls; only real buttons render. */
+    html[data-composer-mode="compact"] :is(
+        .prompt-generation-utility,
+        .prompt-generation-hint,
+        .mobile-chat-actions
+    ) {
+        border: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+
+    html[data-composer-mode="compact"] :is(
+        .prompt-generation-utility,
+        .prompt-generation-hint,
+        .mobile-chat-actions
+    )::before,
+    html[data-composer-mode="compact"] :is(
+        .prompt-generation-utility,
+        .prompt-generation-hint,
+        .mobile-chat-actions
+    )::after {
+        content: none !important;
+    }
+
+    html[data-composer-mode="compact"] .prompt-generation-utility {
+        min-height: 32px;
+        margin-bottom: 8px;
+        justify-content: center;
+    }
+
+    html[data-composer-mode="compact"] .generate-prompt-btn {
+        min-height: 32px;
+        padding: 6px 9px;
+        border: 1px solid color-mix(in srgb, var(--accent-color) 28%, var(--workspace-border));
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--workspace-row-bg, #202d42) 92%, transparent);
+        box-shadow:
+            0 4px 12px color-mix(in srgb, var(--workspace-backdrop, #020817) 24%, transparent),
+            inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 28%, transparent);
+        backdrop-filter: blur(18px) saturate(1.1);
+        -webkit-backdrop-filter: blur(18px) saturate(1.1);
+        font-size: 11px;
+    }
+
+    html[data-composer-mode="compact"] .jump-to-latest {
+        right: auto;
+        bottom: calc(100% + 8px);
+        left: calc(50% - ((var(--compact-action-size) + var(--compact-island-gap)) / 2));
+        width: 36px;
+        height: 36px;
+        border-color: color-mix(in srgb, var(--surface-divider) 44%, transparent);
+        color: color-mix(in srgb, var(--surface-text) 72%, var(--surface-muted));
+        background: color-mix(in srgb, var(--surface-control) 18%, transparent);
+        box-shadow: 0 2px 7px color-mix(in srgb, var(--workspace-backdrop, #020817) 12%, transparent);
+        backdrop-filter: blur(10px) saturate(1.04);
+        -webkit-backdrop-filter: blur(10px) saturate(1.04);
+        transform: translateX(-50%);
+    }
+
+    html[data-composer-mode="compact"] .jump-to-latest:hover {
+        border-color: color-mix(in srgb, var(--accent-color) 24%, var(--surface-divider));
+        background: color-mix(in srgb, var(--surface-control-hover) 26%, transparent);
+    }
+
+    html[data-composer-mode="compact"] .jump-to-latest:active {
+        background: color-mix(in srgb, var(--accent-color) 9%, transparent);
+    }
+
+    html[data-composer-mode="compact"] .ask-veyro-selection-action {
+        border-color: color-mix(in srgb, var(--accent-color) 28%, var(--workspace-border));
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--workspace-row-bg, #202d42) 94%, transparent);
+        box-shadow:
+            0 5px 14px color-mix(in srgb, var(--workspace-backdrop, #020817) 26%, transparent),
+            inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 28%, transparent);
+        backdrop-filter: blur(18px) saturate(1.1);
+        -webkit-backdrop-filter: blur(18px) saturate(1.1);
+    }
+
+    /* Desktop Compact overlays the chat at the presentation layer.  The chat
+       keeps its full scrollport while only the two island surfaces paint, so
+       moving message content remains visible through their genuine gap. */
+    html[data-composer-mode="compact"] .composer-region {
+        position: absolute !important;
+        z-index: 4;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        min-width: 0;
+        margin: 0 !important;
+        pointer-events: none;
+    }
+
+    html[data-composer-mode="compact"] .composer-region > .bottom,
+    html[data-composer-mode="compact"] .bottom .input-box {
+        pointer-events: none;
+    }
+
+    html[data-composer-mode="compact"] .bottom :is(
+        #message,
+        button,
+        input,
+        .attach-menu,
+        .response-mode-popover,
+        .attachment-preview
+    ),
+    html[data-composer-mode="compact"] .composer-region .jump-to-latest {
+        pointer-events: auto;
+    }
+
+    html[data-composer-mode="compact"] #chat {
+        --desktop-compact-scroll-clearance: 180px;
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        margin-bottom: 0 !important;
+        padding-bottom: calc(
+            var(--desktop-compact-scroll-clearance)
+            + var(--compact-composer-aux-height, 0px)
+        ) !important;
+        scroll-padding-bottom: calc(
+            var(--desktop-compact-scroll-clearance)
+            + var(--compact-composer-aux-height, 0px)
+        );
+    }
+}
+
+/* Phone Compact is a single composer system presented as two materials.  The
+   input-box itself is clear; only ::after paints the main island, leaving the
+   grid's dedicated gap completely unpainted and unblurred. */
+@media (max-width: 768px) {
+    html[data-composer-mode="compact"] {
+        --compact-action-size: 52px;
+        --compact-island-gap: clamp(22px, 6vw, 34px);
+        --compact-helper-height: 36px;
+        --compact-helper-gap: 8px;
+        --compact-helper-button-width: 144px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box {
+        --mobile-compact-action-size: 52px;
+        --mobile-compact-island-gap: var(--compact-island-gap);
+        position: relative;
+        isolation: isolate;
+        display: grid;
+        grid-template-columns:
+            50px
+            minmax(0, 1fr)
+            minmax(60px, auto)
+            var(--mobile-compact-island-gap)
+            var(--mobile-compact-action-size);
+        grid-auto-flow: row;
+        align-items: center;
+        gap: 0;
+        min-height: 52px !important;
+        padding: 0 !important;
+        border-color: transparent !important;
+        border-radius: 0 !important;
+        outline: 0;
+        background: transparent !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        overflow: visible;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box::after {
+        position: absolute;
+        z-index: 0;
+        inset: 0 calc(var(--mobile-compact-action-size) + var(--mobile-compact-island-gap)) 0 0;
+        border: 1px solid var(--compact-island-border);
+        border-radius: 22px;
+        background: var(--compact-island-bg);
+        box-shadow: var(--compact-island-shadow);
+        backdrop-filter: blur(14px) saturate(1.08);
+        -webkit-backdrop-filter: blur(14px) saturate(1.08);
+        content: "";
+        pointer-events: none;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box > *,
+    html[data-composer-mode="compact"] .bottom .input-toolbar > *,
+    html[data-composer-mode="compact"] .bottom .right-tools > * {
+        position: relative;
+        z-index: 1;
+    }
+
+    html[data-composer-mode="compact"] .bottom .left-tools {
+        grid-column: 1;
+        grid-row: 1;
+        width: 50px;
+        min-width: 50px;
+        justify-content: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom #attachBtn {
+        width: 38px;
+        min-width: 38px;
+        height: 38px;
+        min-height: 38px;
+        color: var(--surface-muted, #aeb9d0);
+    }
+
+    html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph {
+        z-index: 2;
+        display: block;
+        visibility: visible;
+        opacity: 1;
+        color: inherit;
+    }
+
+    html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph-h,
+    html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph-v {
+        position: absolute;
+        z-index: 1;
+        top: 50%;
+        left: 50%;
+        display: block;
+        visibility: visible;
+        width: 15px;
+        height: 1.75px;
+        opacity: 1;
+        border-radius: 999px;
+        background-color: currentColor;
+        transform: translate(-50%, -50%);
+        transform-origin: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph-v {
+        transform: translate(-50%, -50%) rotate(90deg);
+    }
+
+    html[data-composer-mode="compact"] .bottom #message {
+        grid-column: 2;
+        grid-row: 1;
+        width: 100%;
+        min-width: 0;
+        height: 44px;
+        min-height: 44px;
+        max-height: 88px;
+        padding: 11px 2px;
+        line-height: 22px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .right-tools {
+        display: contents;
+    }
+
+    html[data-composer-mode="compact"] .bottom #responseModeControl {
+        grid-column: 3;
+        grid-row: 1;
+        min-width: 0;
+        margin: 0 8px 0 5px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .model-btn {
+        width: auto;
+        min-width: 60px;
+        max-width: 76px;
+        height: 38px;
+        min-height: 38px;
+        gap: 5px;
+        padding: 0 7px;
+    }
+
+    html[data-composer-mode="compact"] .bottom #visionBtn,
+    html[data-composer-mode="compact"] .bottom #micBtn {
+        display: none !important;
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-action-cluster {
+        position: relative;
+        z-index: 8;
+        grid-column: 5;
+        grid-row: 1;
+        display: grid;
+        width: var(--mobile-compact-action-size);
+        min-width: var(--mobile-compact-action-size);
+        height: var(--mobile-compact-action-size);
+        place-items: center;
+        touch-action: none;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn {
+        display: grid !important;
+        width: var(--mobile-compact-action-size);
+        min-width: var(--mobile-compact-action-size);
+        height: var(--mobile-compact-action-size);
+        min-height: var(--mobile-compact-action-size);
+        place-items: center;
+        padding: 0;
+        border-radius: 50%;
+        color: #fff;
+        touch-action: none;
+        -webkit-touch-callout: none;
+        -webkit-user-drag: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    /* The action button remains one pseudo-element surface.  Its idle material
+       is deliberately based on the solid workspace token so chat glyphs cannot
+       remain legible through the circle, even before backdrop blur is applied. */
+    html[data-composer-mode="compact"] .bottom #sendBtn::before {
+        background: var(--workspace-row-bg, #202d42);
+        backdrop-filter: blur(18px) saturate(1.12);
+        -webkit-backdrop-filter: blur(18px) saturate(1.12);
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="idle"] {
+        opacity: 1;
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="send"]::before,
+    html[data-composer-mode="compact"] .bottom #sendBtn.is-sent::before {
+        border-color: color-mix(in srgb, var(--accent-color) 76%, var(--glass-highlight, #fff));
+        background: linear-gradient(
+            145deg,
+            color-mix(in srgb, var(--accent-color) 88%, var(--workspace-control-bg, #26354d)),
+            var(--accent-color)
+        );
+        box-shadow:
+            0 8px 22px color-mix(in srgb, var(--accent-color) 34%, transparent),
+            inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 52%, transparent);
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn:is(
+        [data-primary-action="sending"],
+        .is-sending
+    )::before {
+        border-color: color-mix(in srgb, var(--accent-color) 42%, var(--surface-divider));
+        background: color-mix(in srgb, var(--accent-color) 24%, var(--workspace-row-bg, #202d42));
+    }
+
+    html[data-composer-mode="compact"] .bottom #sendBtn > i {
+        grid-area: 1 / 1;
+        margin: 0;
+        line-height: 1;
+        transition: opacity 130ms ease, transform 160ms cubic-bezier(.22, 1, .36, 1);
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-action-rail {
+        position: absolute;
+        isolation: isolate;
+        right: -1px;
+        bottom: calc(100% + 9px);
+        display: grid;
+        gap: 8px;
+        padding: 3px;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(7px) scale(.96);
+        transform-origin: bottom center;
+        transition: opacity 140ms ease, transform 180ms cubic-bezier(.22, 1, .36, 1);
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-action-rail::before {
+        position: absolute;
+        z-index: 0;
+        inset: 0;
+        border: 1px solid var(--compact-island-border);
+        border-radius: 21px;
+        background: color-mix(in srgb, var(--compact-island-bg) 82%, transparent);
+        box-shadow: var(--compact-island-shadow);
+        backdrop-filter: blur(14px) saturate(1.08);
+        -webkit-backdrop-filter: blur(14px) saturate(1.08);
+        content: "";
+        pointer-events: none;
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-action-rail::after {
+        position: absolute;
+        z-index: 0;
+        right: 50%;
+        bottom: -9px;
+        width: 2px;
+        height: 9px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--surface-divider) 58%, transparent);
+        content: "";
+        pointer-events: none;
+        transform: translateX(50%);
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-action-cluster:is(
+        [data-gesture-state="rail-open"],
+        [data-gesture-state="selecting"]
+    ) .mobile-compact-action-rail {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0) scale(1);
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-quick-action {
+        display: grid;
+        width: 48px;
+        min-width: 48px;
+        height: 48px;
+        min-height: 48px;
+        place-items: center;
+        border: 1px solid color-mix(in srgb, var(--accent-color) 30%, var(--surface-divider));
+        border-radius: 16px;
+        color: var(--surface-text);
+        background: color-mix(in srgb, var(--surface-control) 68%, transparent);
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 24%, transparent);
+        touch-action: none;
+        -webkit-touch-callout: none;
+        -webkit-user-drag: none;
+        -webkit-user-select: none;
+        user-select: none;
+        transition: color 120ms ease, transform 120ms ease, border-color 120ms ease, background 120ms ease;
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-quick-action > i {
+        position: relative;
+        z-index: 1;
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-quick-action:is(:hover, :focus-visible, .is-selected) {
+        border-color: color-mix(in srgb, var(--accent-color) 76%, var(--surface-divider));
+        color: var(--accent-color);
+        outline: none;
+        background: color-mix(in srgb, var(--accent-color) 12%, var(--surface-control));
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-color) 24%, transparent);
+        transform: scale(1.04);
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-quick-action:disabled {
+        color: var(--surface-muted);
+        cursor: not-allowed;
+        opacity: .52;
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-gesture-hint {
+        position: absolute;
+        right: 50%;
+        bottom: calc(100% + 3px);
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        color: var(--surface-muted);
+        font-size: 7px;
+        line-height: 4px;
+        opacity: .2;
+        pointer-events: none;
+        transform: translateX(50%);
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-action-cluster[
+        data-primary-action="idle"
+    ][data-gesture-state="idle"] .mobile-compact-gesture-hint {
+        display: flex;
+        animation: mobile-compact-gesture-hint 2.8s ease-in-out infinite;
+    }
+
+    html[data-composer-mode="compact"] .prompt-generation-utility,
+    html[data-composer-mode="compact"] .prompt-generation-hint {
+        box-sizing: border-box;
+        width: 100% !important;
+        padding-right: calc(var(--compact-action-size) + var(--compact-island-gap)) !important;
+        transform: none;
+    }
+
+    /* Ask and Generate occupy the two ends of one bounded helper row.  Jump is
+       intentionally assigned its own centered lane above that row. */
+    html[data-composer-mode="compact"] .mobile-chat-actions {
+        right: max(12px, env(safe-area-inset-right)) !important;
+        bottom: calc(100% + 8px);
+        left: max(12px, env(safe-area-inset-left)) !important;
+        width: auto !important;
+        min-height: var(--compact-helper-height);
+        padding-right: calc(var(--compact-action-size) + var(--compact-island-gap));
+        align-items: center;
+    }
+
+    html[data-composer-mode="compact"] .prompt-generation-utility {
+        min-height: 32px;
+        pointer-events: none;
+    }
+
+    html[data-composer-mode="compact"] .mobile-chat-actions .ask-veyro-selection-action {
+        width: max-content;
+        max-width: calc(100% - var(--compact-helper-button-width) - var(--compact-helper-gap));
+        min-height: var(--compact-helper-height);
+        margin: 0 auto 0 0 !important;
+        padding: 6px 10px;
+        overflow: hidden;
+        border: 1px solid color-mix(in srgb, var(--accent-color) 36%, var(--workspace-border));
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--workspace-row-bg, #202d42) 92%, transparent);
+        box-shadow:
+            0 4px 12px color-mix(in srgb, var(--workspace-backdrop, #020817) 28%, transparent),
+            inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 30%, transparent);
+        backdrop-filter: blur(18px) saturate(1.12);
+        -webkit-backdrop-filter: blur(18px) saturate(1.12);
+        font-size: 11px;
+        text-overflow: ellipsis;
+    }
+
+    html[data-composer-mode="compact"] .generate-prompt-btn {
+        width: min(var(--compact-helper-button-width), 100%);
+        min-height: var(--compact-helper-height);
+        padding: 6px 9px;
+        border: 1px solid color-mix(in srgb, var(--accent-color) 36%, var(--workspace-border));
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--workspace-row-bg, #202d42) 92%, transparent);
+        box-shadow:
+            0 4px 12px color-mix(in srgb, var(--workspace-backdrop, #020817) 28%, transparent),
+            inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 30%, transparent);
+        backdrop-filter: blur(18px) saturate(1.12);
+        -webkit-backdrop-filter: blur(18px) saturate(1.12);
+        font-size: 11px;
+        pointer-events: auto;
+    }
+
+    html[data-composer-mode="compact"] .mobile-chat-actions .jump-to-latest {
+        top: auto;
+        right: auto;
+        bottom: calc(100% + var(--compact-helper-gap));
+        left: calc((100% - var(--compact-action-size) - var(--compact-island-gap)) / 2);
+        width: 36px;
+        height: 36px;
+        box-shadow: 0 4px 12px color-mix(in srgb, #020817 11%, transparent);
+        transform: translateX(-50%);
+    }
+
+    /* Compact is an overlay only at the presentation layer. The visible-frame
+       controller still owns keyboard geometry; removing this row from flex
+       flow lets messages scroll beneath the two painted island surfaces. */
+    html[data-composer-mode="compact"] .composer-region,
+    html.veyro-visible-frame[data-composer-mode="compact"] .composer-region {
+        position: absolute !important;
+        z-index: 4;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        min-width: 0;
+        margin: 0 !important;
+        pointer-events: none;
+    }
+
+    html[data-composer-mode="compact"] .composer-region > .bottom,
+    html[data-composer-mode="compact"] .bottom .input-box {
+        pointer-events: none;
+    }
+
+    html[data-composer-mode="compact"] .bottom :is(
+        #message,
+        button,
+        input,
+        .attach-menu,
+        .response-mode-popover,
+        .attachment-preview
+    ) {
+        pointer-events: auto;
+    }
+
+    html[data-composer-mode="compact"] #chat,
+    html.veyro-visible-frame[data-composer-mode="compact"] #chat {
+        --compact-composer-scroll-clearance: max(168px, calc(140px + env(safe-area-inset-bottom)));
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        margin-bottom: 0 !important;
+        padding-bottom: calc(
+            var(--compact-composer-scroll-clearance)
+            + var(--compact-composer-aux-height, 0px)
+        ) !important;
+        scroll-padding-bottom: calc(
+            var(--compact-composer-scroll-clearance)
+            + var(--compact-composer-aux-height, 0px)
+        );
+    }
+}
+
+@media (max-width: 360px) {
+    html[data-composer-mode="compact"] {
+        --compact-action-size: 48px;
+        --compact-island-gap: clamp(22px, 6vw, 34px);
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box {
+        --mobile-compact-action-size: 48px;
+        --mobile-compact-island-gap: var(--compact-island-gap);
+        grid-template-columns: 46px minmax(0, 1fr) minmax(56px, auto) var(--mobile-compact-island-gap) var(--mobile-compact-action-size);
+        min-height: 48px !important;
+    }
+
+    html[data-composer-mode="compact"] .bottom .left-tools {
+        width: 46px;
+        min-width: 46px;
+    }
+
+    html[data-composer-mode="compact"] .prompt-generation-utility,
+    html[data-composer-mode="compact"] .prompt-generation-hint {
+        padding-right: calc(var(--compact-action-size) + var(--compact-island-gap)) !important;
+    }
+
+    html[data-composer-mode="compact"] .mobile-chat-actions .ask-veyro-selection-action {
+        padding-inline: 8px;
+        font-size: 11px;
+    }
+
+    html[data-composer-mode="compact"] .generate-prompt-btn {
+        padding-inline: 8px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-action-rail {
+        right: -3px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .model-btn {
+        min-width: 56px;
+        max-width: 68px;
+        padding-inline: 6px;
+    }
+}
+
+@keyframes mobile-compact-gesture-hint {
+    0%, 100% { opacity: .16; transform: translate(50%, 1px); }
+    50% { opacity: .23; transform: translate(50%, -2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-composer-mode="compact"] .bottom .input-box,
+    .interface-segmented button,
+    html[data-composer-mode="compact"] .bottom #attachBtn .composer-tools-glyph {
+        transition: none !important;
+    }
+
+    html[data-composer-mode="compact"] .bottom :is(
+        #sendBtn > i,
+        .mobile-compact-action-rail,
+        .mobile-compact-quick-action
+    ) {
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
+    }
+
+    html[data-theme] .bottom #micBtn.is-listening > i,
+    html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="speech"].is-listening > i {
+        animation: none !important;
+    }
+
+    .speech-waveform-bar {
+        animation: none !important;
+        transition: none !important;
+        transform: scaleY(.48) !important;
+        will-change: auto;
+    }
+
+    .speech-processing-dots > span {
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
+    }
+
+    html[data-composer-mode="compact"] .bottom .mobile-compact-gesture-hint {
+        animation: none !important;
+        transition: none !important;
+        transform: translateX(50%) !important;
+    }
+}
+
+/* Normal keeps every existing surface at its original DOM home. Compact turns
+   this wrapper into one measured, in-flow stack above the typebar. */
+.compact-composer-aux-stack,
+.composer-state-lane {
+    display: contents;
+}
+
+html[data-composer-mode="compact"] .compact-composer-aux-stack {
+    display: flex;
+    box-sizing: border-box;
+    width: min(920px, 100%);
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 auto;
+    padding: 0 calc(var(--compact-action-size) + var(--compact-island-gap)) 8px 0;
+    pointer-events: none;
+}
+
+html[data-composer-mode="compact"] .compact-composer-aux-stack:not(:has(
+    > .prompt-generation-utility:not([hidden]),
+    > .composer-attachment-lane:not([hidden]),
+    > .composer-notice-lane > :not([hidden]),
+    > .composer-state-lane > :not([hidden])
+)) {
+    display: none;
+}
+
+html[data-composer-mode="compact"] .compact-composer-aux-stack > .prompt-generation-utility {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    min-height: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+    transform: none !important;
+}
+
+/* Compact attachments use a real stack row. Keeping the preview horizontally
+   scrollable bounds its height while preserving every attachment. */
+.composer-attachment-lane {
+    display: none;
+}
+
+html[data-composer-mode="compact"] .composer-attachment-lane:not([hidden]) {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    pointer-events: none;
+}
+
+html[data-composer-mode="compact"] .composer-attachment-lane > #imagePreview.attachment-preview {
+    width: 100%;
+    min-width: 0;
+    margin: 0 !important;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    pointer-events: auto;
+}
+
+/* Compact notice and state lanes share the same flow stack. JavaScript returns
+   these surfaces to their original DOM homes in Normal mode. */
+.composer-notice-lane {
+    display: contents;
+}
+
+html[data-composer-mode="compact"] :is(.composer-notice-lane, .composer-state-lane) {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    pointer-events: none;
+}
+
+html[data-composer-mode="compact"] :is(.composer-notice-lane, .composer-state-lane):not(:has(> :not([hidden]))) {
+    display: none;
+}
+
+html[data-composer-mode="compact"] :is(.composer-notice-lane, .composer-state-lane) > :not([hidden]) {
+    display: flex;
+    width: fit-content !important;
+    max-width: 100%;
+    box-sizing: border-box;
+    align-items: center;
+    margin: 0 !important;
+    padding: 8px 8px 8px 11px !important;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 30%, var(--surface-divider)) !important;
+    border-radius: 11px !important;
+    color: var(--surface-text);
+    background: color-mix(in srgb, var(--workspace-row-bg, #202d42) 94%, transparent) !important;
+    box-shadow:
+        0 7px 20px color-mix(in srgb, var(--workspace-backdrop, #020817) 24%, transparent),
+        inset 0 1px 0 color-mix(in srgb, var(--glass-highlight, #fff) 28%, transparent) !important;
+    backdrop-filter: blur(18px) saturate(1.1) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(1.1) !important;
+    pointer-events: auto;
+    transform: none !important;
+}
+
+/* The two toolbar popovers are composer-owned transient surfaces. Raise them
+   by the measured stack height so they always open above visible auxiliaries. */
+html[data-composer-mode="compact"] .bottom .attach-menu {
+    bottom: calc(100% + 10px + var(--compact-composer-aux-height, 0px)) !important;
+}
+
+html[data-composer-mode="compact"] .bottom .response-mode-popover {
+    bottom: calc(100% + 8px + var(--compact-composer-aux-height, 0px));
+}
+
+/* Measured 2+ visual lines use a writing row and a fixed bottom toolbar. The
+   separate Send cluster stays outside the main painted island. */
+@media (min-width: 769px) {
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded {
+        display: flex;
+        box-sizing: border-box;
+        min-height: 108px !important;
+        flex-flow: column nowrap;
+        align-items: stretch;
+        justify-content: flex-start;
+        padding: 0 calc(var(--desktop-compact-action-size) + var(--desktop-compact-island-gap)) 0 0 !important;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded > #message {
+        order: 2;
+        width: 100%;
+        min-width: 0;
+        min-height: 58px;
+        flex: 0 1 auto;
+        align-self: stretch;
+        padding: 13px 16px 3px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded > .input-toolbar {
+        position: static !important;
+        order: 3;
+        display: flex;
+        width: 100%;
+        min-height: 50px;
+        box-sizing: border-box;
+        align-items: center;
+        flex: 0 0 auto;
+        padding: 0 6px 4px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .left-tools,
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .right-tools {
+        display: flex;
+        align-items: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .left-tools {
+        width: 54px;
+        min-width: 54px;
+        justify-content: flex-start;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .right-tools {
+        position: static !important;
+        min-width: 0;
+        margin-left: auto;
+        justify-content: flex-end;
+        gap: 0;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded #responseModeControl {
+        margin: 0 8px 0 0;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .mobile-compact-action-cluster {
+        position: absolute !important;
+        right: 0;
+        bottom: 0;
+        width: var(--desktop-compact-action-size);
+        height: var(--desktop-compact-action-size);
+    }
+}
+
+@media (max-width: 768px) {
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded {
+        display: flex;
+        box-sizing: border-box;
+        min-height: 100px !important;
+        flex-flow: column nowrap;
+        align-items: stretch;
+        justify-content: flex-start;
+        padding: 0 calc(var(--mobile-compact-action-size) + var(--mobile-compact-island-gap)) 0 0 !important;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded > #message {
+        order: 2;
+        width: 100%;
+        min-width: 0;
+        min-height: 54px;
+        flex: 0 1 auto;
+        align-self: stretch;
+        padding: 12px 14px 2px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded > .input-toolbar {
+        position: static !important;
+        order: 3;
+        display: flex;
+        width: 100%;
+        min-height: 46px;
+        box-sizing: border-box;
+        align-items: center;
+        flex: 0 0 auto;
+        padding: 0 5px 4px;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .left-tools,
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .right-tools {
+        display: flex;
+        align-items: center;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .left-tools {
+        width: 50px;
+        min-width: 50px;
+        justify-content: flex-start;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .right-tools {
+        position: static !important;
+        min-width: 0;
+        margin-left: auto;
+        justify-content: flex-end;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded #responseModeControl {
+        margin: 0;
+    }
+
+    html[data-composer-mode="compact"] .bottom .input-box.is-compact-expanded .mobile-compact-action-cluster {
+        position: absolute !important;
+        right: 0;
+        bottom: 0;
+        width: var(--mobile-compact-action-size);
+        height: var(--mobile-compact-action-size);
+    }
+}

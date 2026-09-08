@@ -125,7 +125,7 @@ class InterfaceSizingAndScrollFadeFrontendTests(unittest.TestCase):
         self.assertIn("installTopScrollFade(chat);", self.script)
         self.assertIn("installTopScrollFade(recentChats);", self.script)
         self.assertIn("installTopScrollFade(historyList);", self.script)
-        fade_scope = self.css.split("TOP SCROLL FADE", 1)[1]
+        fade_scope = self.css.split("TOP SCROLL FADE", 1)[1].split("/* Appearance is its own scroll surface", 1)[0]
         self.assertIn(".top-scroll-fade-active", fade_scope)
         self.assertIn("mask-image: linear-gradient", fade_scope)
         mask_rule = fade_scope.split(".top-scroll-fade-active", 1)[1].split("}", 1)[0]

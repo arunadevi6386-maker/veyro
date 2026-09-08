@@ -918,7 +918,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("z-index: 300200", css)
         self.assertIn("function measureComposerHeight()", script)
         self.assertNotIn("function syncComposerHeight()", script)
-        self.assertNotIn("ResizeObserver", script)
+        self.assertEqual(script.count("new ResizeObserver(updateCompactComposerAuxHeight)"), 1)
         self.assertIn('"--composer-height"', script)
         self.assertNotIn('addEventListener("scroll", syncComposerHeight)', script)
 
@@ -1010,7 +1010,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("button.title = \"Copied\"", script)
         self.assertIn("button.setAttribute(\"aria-label\", \"Copied\")", script)
         self.assertIn("button.textContent = \"✓ Copied\"", script)
-        self.assertIn("const succeeded = await action.run(button)", script)
+        self.assertIn("const succeeded = await action.run(row)", script)
         self.assertIn("}, 1500)", script)
         self.assertIn("icon.className = \"fa-regular fa-copy\"", script)
         self.assertIn(".message-action-button.is-copied", css)
@@ -1443,7 +1443,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("backdrop-filter: blur", phone_fix)
         self.assertIn("-webkit-backdrop-filter: blur", phone_fix)
         self.assertIn("background: transparent", phone_fix)
-        self.assertIn("background: rgba(245, 249, 255, 0.96)", phone_fix)
+        self.assertIn("background: var(--response-dialog-surface, #f8fbff)", phone_fix)
         self.assertIn(".bottom .input-box", phone_fix)
         self.assertIn("flex-direction: column", phone_fix)
         self.assertIn(".bottom #message", phone_fix)
@@ -1455,7 +1455,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn("opacity: 1", phone_fix)
         self.assertIn(".bottom .input-toolbar", phone_fix)
 
-    def test_phone_dark_action_menu_has_a_readable_single_glass_surface(self):
+    def test_phone_dark_action_menu_has_a_readable_opaque_surface(self):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         dark_menu = css.split(
             "Dark phone menus are a fixed body-level portal.",
@@ -1463,12 +1463,12 @@ class MessageInteractionStaticTests(unittest.TestCase):
         )[1]
         self.assertIn('@media (max-width: 767px)', dark_menu)
         self.assertIn('html[data-theme="dark"] .message-action-menu', dark_menu)
-        self.assertIn("rgba(12, 20, 36, 0.97)", dark_menu)
+        self.assertIn("background: var(--response-dialog-surface, #182337)", dark_menu)
         self.assertIn("backdrop-filter: blur(30px) saturate(175%)", dark_menu)
         self.assertIn("-webkit-backdrop-filter: blur(30px) saturate(175%)", dark_menu)
         self.assertIn("isolation: isolate", dark_menu)
         self.assertIn("overflow-y: auto", dark_menu)
-        self.assertIn(".message-action-menu > button", dark_menu)
+        self.assertIn(".message-action-menu-item", dark_menu)
         self.assertIn("display: flex", dark_menu)
         self.assertIn("align-items: center", dark_menu)
         self.assertIn("min-height: 48px", dark_menu)
@@ -1483,7 +1483,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn('".message-action-menu, .message-action-menu-scrim"', script)
         self.assertIn("activeMobileLongPressCancel();", script)
         self.assertIn("clearNativeTextSelection();", script)
-        self.assertIn("button._veyroMenuCloseTimer", script)
+        self.assertIn("item._veyroMenuCloseTimer", script)
         self.assertIn("button._veyroCopyResetTimer", script)
         self.assertIn("activeMenu.anchor = null;", script)
         self.assertEqual(script.count("document.body.append(scrim, menu)"), 1)
@@ -1548,8 +1548,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         self.assertIn(".message-action-menu-scrim", css)
         self.assertIn("z-index: 30040", css)
         self.assertIn("z-index: 30050", css)
-        self.assertIn("rgba(12, 20, 36, 0.97)", css)
-        self.assertIn("rgba(12, 20, 36, 0.98)", css)
+        self.assertIn("background: var(--response-dialog-surface, #182337)", css)
         self.assertIn("rgba(3, 8, 20, 0.38)", css)
         self.assertIn("backdrop-filter: blur(30px) saturate(175%)", css)
         self.assertIn("min-height: 48px", css)

@@ -109,7 +109,7 @@ class MobileKeyboardStateTests(unittest.TestCase):
         for selector in (
             "#responseModeButton", "#attachBtn", "#pluginBtn", "#themeToggle",
             "#appearanceBtn", ".assistant-response-actions button",
-            ".message-action-button", ".message-action-menu button",
+            ".message-action-button", ".message-action-menu-item",
             "[data-feedback-rating]",
         ):
             self.assertIn(selector, selector_scope)
@@ -132,7 +132,9 @@ class MobileKeyboardStateTests(unittest.TestCase):
         self.assertIn("if (window.visualViewport)", self.script)
         self.assertEqual(listeners.count('scheduleMobileViewportSync("VV_RESIZE");'), 1)
         self.assertEqual(listeners.count('scheduleMobileViewportSync("VV_SCROLL");'), 1)
-        self.assertIn("syncMobileVisibleFrame(", scheduler)
+        self.assertIn("scheduleMobileVisibleFrameWrite(pendingMobileViewportSample);", scheduler)
+        self.assertIn("function scheduleMobileVisibleFrameWrite(sample)", self.script)
+        self.assertIn("mobileVisibleFrameWriteRaf", self.script)
         self.assertIn("env(safe-area-inset-bottom)", self.css)
         self.assertIn("var(--keyboard-offset, 0px)", self.css)
 
@@ -205,7 +207,8 @@ class MobileKeyboardStateTests(unittest.TestCase):
         viewport_scope = self.script.split("function syncMobileViewportHeight(sample = null)", 1)[1].split("if (window.visualViewport)", 1)[0]
         self.assertIn("keyboard-state validation", frame_scope)
         self.assertIn("if (!decision.accepted)", scheduler)
-        self.assertLess(scheduler.index("syncMobileVisibleFrame("), scheduler.index("mobileViewportSampleDecision(sample)"))
+        self.assertIn("scheduleMobileVisibleFrameWrite(pendingMobileViewportSample);", scheduler)
+        self.assertLess(scheduler.index("scheduleMobileVisibleFrameWrite("), scheduler.index("mobileViewportSampleDecision(sample)"))
         self.assertIn("only when frame HEIGHT or composer layout changed", viewport_scope)
         self.assertIn("const anchorReconciled = (visibleFrameHeightChanged || composerHeightChanged)", viewport_scope)
 
@@ -323,7 +326,7 @@ class MobileKeyboardStateTests(unittest.TestCase):
         self.assertIn("exportViewportTrace();", setup_scope)
         self.assertIn("startViewportTraceSession();", setup_scope)
         self.assertIn('showSkillsPanelNotice(brand, "Viewport trace started.")', setup_scope)
-        self.assertIn("stable-visible-frame-v1", self.template)
+        self.assertIn("final-ui-v6", self.template)
 
     def test_return_path_remains_outside_the_mobile_dismissal_controller(self):
         keydown = self.script.split('input.addEventListener("keydown", function (e) {', 1)[1].split('input.addEventListener("input"', 1)[0]

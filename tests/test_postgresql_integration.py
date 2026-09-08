@@ -253,3 +253,30 @@ def test_real_postgresql_admin_health_summary_is_safe(monkeypatch):
     assert health["database"]["schema"]["version"] >= 1
     assert health["runtime_window"]["scope"] == "single_process_bounded_window"
     assert TEST_POSTGRESQL_URL not in str(health)
+
+
+def test_real_postgresql_topbar_preferences_are_owner_scoped(monkeypatch):
+    monkeypatch.setattr(database, "DATABASE_BACKEND", "postgresql")
+    monkeypatch.setattr(database, "DATABASE_URL", TEST_POSTGRESQL_URL)
+    connection = _connection()
+    try:
+        initialize_postgresql_schema(connection)
+    finally:
+        connection.close()
+    owners = []
+    try:
+        for _ in range(2):
+            email = f"topbar-pg-{uuid.uuid4().hex}@example.com"
+            database.create_user("Topbar PostgreSQL test", email, "test-only-password")
+            owners.append(database.get_user_by_email(email)["id"])
+        defaults = database.get_user_preferences(owners[1])
+        assert defaults["desktop_topbar_mode"] == "normal"
+        assert defaults["mobile_topbar_visible"] is True
+        database.update_user_preferences(owners[0], {"desktop_topbar_mode": "hidden", "mobile_topbar_visible": False})
+        changed = database.get_user_preferences(owners[0])
+        assert changed["desktop_topbar_mode"] == "hidden"
+        assert changed["mobile_topbar_visible"] is False
+        assert database.get_user_preferences(owners[1]) == defaults
+    finally:
+        for owner in owners:
+            database.delete_user(owner)

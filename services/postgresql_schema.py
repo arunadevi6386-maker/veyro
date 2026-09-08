@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 
-POSTGRESQL_SCHEMA_VERSION = 2
+POSTGRESQL_SCHEMA_VERSION = 6
 POSTGRESQL_SCHEMA_META_TABLE = "veyro_postgresql_schema_meta"
 
 
@@ -117,6 +117,25 @@ _VERSION_2_STATEMENTS = (
 POSTGRESQL_TABLE_ORDER = ("users", "conversations", "chats", "rate_limits", "assistant_message_feedback", "assistant_regeneration_locks", "message_attachments", "assistant_message_sources", "assistant_generated_files", "selected_message_contexts", "user_preferences", "user_subscriptions", "media_generation_jobs", "media_artifacts", "reminders", "tasks", "admin_schema_meta", "admin_permissions", "admin_roles", "admin_role_permissions", "admin_user_roles", "admin_audit_events", "auth_security_events", "ai_request_events", "attachment_validation_events", "admin_settings", "admin_user_notes", "content_reports", "ai_model_readiness", "ai_model_capability_readiness")
 
 
+_VERSION_3_STATEMENTS = (
+    "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS desktop_topbar_mode TEXT NOT NULL DEFAULT 'normal' CHECK (desktop_topbar_mode IN ('normal', 'compact', 'hidden'))",
+    "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS mobile_topbar_visible INTEGER NOT NULL DEFAULT 1 CHECK (mobile_topbar_visible IN (0,1))",
+)
+
+_VERSION_4_STATEMENTS = (
+    "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS desktop_topbar_height INTEGER NOT NULL DEFAULT 48 CHECK (desktop_topbar_height BETWEEN 32 AND 96)",
+)
+
+_VERSION_5_STATEMENTS = (
+    "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS desktop_sidebar_mode TEXT NOT NULL DEFAULT 'normal' CHECK (desktop_sidebar_mode IN ('normal', 'hidden'))",
+    "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS desktop_sidebar_width INTEGER NOT NULL DEFAULT 300 CHECK (desktop_sidebar_width BETWEEN 72 AND 440)",
+)
+
+_VERSION_6_STATEMENTS = (
+    "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS composer_mode TEXT NOT NULL DEFAULT 'normal' CHECK (composer_mode IN ('normal', 'compact'))",
+)
+
+
 def postgresql_schema_readiness(schema_version):
     """Return non-secret migration state after application tables exist."""
     return {
@@ -147,6 +166,26 @@ def initialize_postgresql_schema(connection):
 
         if installed_version < 2:
             for statement in _VERSION_2_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(_UPDATE_SCHEMA_VERSION, (2, 1))
+
+        if installed_version < 3:
+            for statement in _VERSION_3_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(_UPDATE_SCHEMA_VERSION, (POSTGRESQL_SCHEMA_VERSION, 1))
+
+        if installed_version < 4:
+            for statement in _VERSION_4_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(_UPDATE_SCHEMA_VERSION, (POSTGRESQL_SCHEMA_VERSION, 1))
+
+        if installed_version < 5:
+            for statement in _VERSION_5_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(_UPDATE_SCHEMA_VERSION, (POSTGRESQL_SCHEMA_VERSION, 1))
+
+        if installed_version < 6:
+            for statement in _VERSION_6_STATEMENTS:
                 connection.execute(statement)
             connection.execute(_UPDATE_SCHEMA_VERSION, (POSTGRESQL_SCHEMA_VERSION, 1))
 

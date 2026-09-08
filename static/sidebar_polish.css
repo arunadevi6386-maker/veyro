@@ -1,0 +1,286 @@
+/* Desktop sidebar direct manipulation. Phone and constrained-tablet widths
+   keep the existing drawer geometry. */
+@media (min-width: 1181px) {
+    html[data-desktop-sidebar-mode] #sidebar {
+        position: relative;
+        width: var(--veyro-desktop-sidebar-width, 300px) !important;
+        min-width: var(--veyro-desktop-sidebar-width, 300px);
+        max-width: var(--veyro-desktop-sidebar-width, 300px);
+        flex: 0 0 var(--veyro-desktop-sidebar-width, 300px);
+        transition: width 180ms ease, min-width 180ms ease, max-width 180ms ease,
+            flex-basis 180ms ease;
+    }
+
+    html[data-desktop-sidebar-mode="hidden"] #sidebar {
+        display: none !important;
+    }
+
+    html[data-desktop-sidebar-mode] #sidebar.is-resizing {
+        transition: none !important;
+    }
+
+    .sidebar-resize-edge {
+        position: absolute;
+        z-index: 60;
+        top: 0;
+        right: 0;
+        width: 8px;
+        height: 100%;
+        background: transparent;
+        cursor: ew-resize;
+        pointer-events: auto;
+        touch-action: none;
+    }
+
+    html.sidebar-resizing,
+    html.sidebar-resizing body,
+    html.sidebar-resizing #sidebar {
+        cursor: ew-resize !important;
+        user-select: none;
+    }
+
+    #sidebar :is(
+        .logo span,
+        .new-chat-btn span,
+        .menu-item span,
+        .recent-header span,
+        .recent-chat-title,
+        .sidebar-account-copy
+    ) {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        transition: max-width 150ms ease, opacity 120ms ease;
+    }
+
+    #sidebar.sidebar-width-full .logo span,
+    #sidebar.sidebar-width-full .new-chat-btn span,
+    #sidebar.sidebar-width-full .menu-item span,
+    #sidebar.sidebar-width-full .recent-header span {
+        display: inline-block;
+        max-width: 160px;
+        opacity: 1;
+    }
+
+    #sidebar.sidebar-width-full .recent-section {
+        display: flex !important;
+    }
+
+    #sidebar.sidebar-width-full .sidebar-account-copy {
+        display: grid;
+    }
+
+    #sidebar.sidebar-width-full #searchBtn {
+        display: flex !important;
+    }
+
+    #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) :is(
+        .recent-section,
+        .sidebar-search-panel,
+        #searchBtn,
+        .sidebar-account-copy,
+        .sidebar-settings-button
+    ) {
+        display: none !important;
+    }
+
+    #sidebar.sidebar-width-compact .logo,
+    #sidebar.sidebar-width-collapsed .logo {
+        display: none !important;
+    }
+
+    #sidebar.sidebar-width-full .sidebar-settings-button {
+        display: inline-grid !important;
+    }
+
+    #sidebar.sidebar-width-compact :is(.new-chat-btn span, .menu-item span) {
+        display: inline-block !important;
+        max-width: 82px;
+        opacity: 1;
+    }
+
+    #sidebar.sidebar-width-compact .sidebar-header {
+        height: 52px;
+        min-height: 52px;
+        justify-content: center !important;
+        padding-right: 0 !important;
+        padding-left: 0 !important;
+    }
+
+    #sidebar.sidebar-width-collapsed .sidebar-header {
+        justify-content: center !important;
+        padding-right: 0 !important;
+        padding-left: 0 !important;
+    }
+
+    #sidebar.sidebar-width-compact .sidebar-actions,
+    #sidebar.sidebar-width-collapsed .sidebar-actions {
+        width: 100%;
+        justify-content: center;
+    }
+
+    #sidebar.sidebar-width-compact .new-chat-btn {
+        width: calc(100% - 12px);
+        height: 42px;
+        margin: 6px auto 10px;
+        gap: 8px;
+        padding: 0 8px;
+        border-radius: 11px;
+        font-size: 12px;
+    }
+
+    #sidebar.sidebar-width-compact .sidebar-menu {
+        gap: 4px;
+        padding: 0 6px;
+    }
+
+    #sidebar.sidebar-width-compact .menu-item {
+        height: 40px;
+        gap: 8px;
+        padding: 0 8px;
+        border-radius: 10px;
+        font-size: 12px;
+    }
+
+    #sidebar.sidebar-width-compact :is(.new-chat-btn, .menu-item) > i {
+        width: 16px;
+        flex: 0 0 16px;
+        font-size: 14px;
+    }
+
+    #sidebar.sidebar-width-collapsed :is(.new-chat-btn span, .menu-item span) {
+        display: inline-block !important;
+        max-width: 0;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    #sidebar.sidebar-width-collapsed .sidebar-menu {
+        align-items: center;
+        gap: 4px;
+        padding: 0;
+    }
+
+    #sidebar.sidebar-width-collapsed :is(.new-chat-btn, .menu-item) {
+        width: 40px;
+        height: 40px;
+        justify-content: center;
+        gap: 0;
+        padding: 0;
+        border-radius: 10px;
+    }
+
+    #sidebar.sidebar-width-collapsed :is(.new-chat-btn, .menu-item) > i {
+        width: 18px;
+        flex: 0 0 18px;
+        font-size: 15px;
+    }
+
+    #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) .sidebar-footer {
+        margin-top: auto;
+        padding: 8px;
+    }
+
+    #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) .sidebar-account-row {
+        width: 100%;
+        flex-direction: row;
+        justify-content: center;
+    }
+
+    #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) .sidebar-profile-button {
+        width: 44px;
+        min-height: 44px;
+        flex: 0 0 44px;
+        justify-content: center;
+        padding: 5px;
+    }
+
+    .sidebar-restore {
+        position: absolute;
+        z-index: 22;
+        top: max(2px, calc((var(--veyro-desktop-topbar-height, 48px) - 28px) / 2));
+        left: 6px;
+        display: inline-flex;
+        width: auto;
+        min-width: 64px;
+        height: 28px;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 9px;
+        border: 1px solid var(--surface-border, var(--surface-divider, rgb(255 255 255 / 14%)));
+        border-left: 0;
+        border-radius: 0 999px 999px 0;
+        background: var(--surface-control, #252b36);
+        color: var(--surface-muted, #aeb8c8);
+        box-shadow: 0 1px 5px rgb(0 0 0 / 10%);
+        cursor: pointer;
+        transition: color 160ms ease, background-color 160ms ease,
+            border-color 160ms ease, transform 160ms ease;
+    }
+
+    .sidebar-restore.is-icon-only {
+        width: 30px;
+        min-width: 30px;
+        padding: 0;
+    }
+
+    .sidebar-restore:hover {
+        border-color: color-mix(in srgb, var(--accent-color) 32%, var(--surface-border));
+        color: var(--surface-text, #e4e8f0);
+        background: var(--surface-control-hover, #303744);
+        transform: translateX(1px);
+    }
+
+    .sidebar-restore:active { transform: translateX(0) scale(.96); }
+    .sidebar-restore:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 2px;
+    }
+    .sidebar-restore-brand {
+        color: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .01em;
+        line-height: 1;
+    }
+    .sidebar-restore-brand[hidden] { display: none !important; }
+    .sidebar-restore > i { font-size: 11px; }
+    .sidebar-restore[hidden] { display: none !important; }
+
+    html[data-desktop-sidebar-mode="hidden"] .topbar:not([hidden]) {
+        padding-left: 82px;
+    }
+
+    html[data-desktop-sidebar-mode="hidden"] .topbar:not([hidden]) #topbarBrand {
+        display: none !important;
+    }
+
+    html[data-desktop-sidebar-mode="hidden"][data-desktop-topbar-mode="hidden"] .sidebar-restore:not([hidden]) {
+        top: 12px;
+        right: auto;
+        left: 10px;
+    }
+
+    #sidebar.sidebar-width-full ~ .main .top-left h2 {
+        display: none !important;
+    }
+
+    #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) ~ .main .top-left h2 {
+        display: block !important;
+    }
+}
+
+@media (max-width: 768px) {
+    .sidebar-resize-edge,
+    .sidebar-restore {
+        display: none !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sidebar-restore { transition: none; }
+    .sidebar-restore:hover,
+    .sidebar-restore:active { transform: none; }
+}

@@ -86,6 +86,13 @@ from services.prompt_generation import (
     PromptGenerationValidationError,
     build_prompt_generation_messages,
 )
+from services.speech_transcription import (
+    MAX_SPEECH_AUDIO_BYTES,
+    SpeechTranscriptionError,
+    create_speech_live_token,
+    speech_transcription_capabilities,
+    transcribe_speech,
+)
 from services.utilities import (
     UtilityError,
     calculate,
@@ -1146,6 +1153,12 @@ SETTINGS_PREFERENCE_FIELDS = {
     "text_size",
     "icon_size",
     "response_style",
+    "desktop_topbar_mode",
+    "mobile_topbar_visible",
+    "desktop_topbar_height",
+    "desktop_sidebar_mode",
+    "desktop_sidebar_width",
+    "composer_mode",
 }
 
 SETTINGS_SIZE_VALUES = {"small", "default", "large"}
@@ -1374,6 +1387,21 @@ def user_settings():
         if key in {"text_size", "icon_size"}:
             if not isinstance(value, str) or value not in SETTINGS_SIZE_VALUES:
                 return jsonify({"error": "Size settings must be Small, Default, or Large."}), 400
+        elif key == "desktop_topbar_mode":
+            if not isinstance(value, str) or value not in {"normal", "compact", "hidden"}:
+                return jsonify({"error": "Top bar mode must be Normal, Compact, or Hidden."}), 400
+        elif key == "desktop_topbar_height":
+            if type(value) is not int or not 32 <= value <= 96:
+                return jsonify({"error": "Top bar height must be an integer from 32 to 96."}), 400
+        elif key == "desktop_sidebar_mode":
+            if not isinstance(value, str) or value not in {"normal", "hidden"}:
+                return jsonify({"error": "Sidebar mode must be Normal or Hidden."}), 400
+        elif key == "desktop_sidebar_width":
+            if type(value) is not int or not 72 <= value <= 440:
+                return jsonify({"error": "Sidebar width must be an integer from 72 to 440."}), 400
+        elif key == "composer_mode":
+            if not isinstance(value, str) or value not in {"normal", "compact"}:
+                return jsonify({"error": "Composer mode must be Normal or Compact."}), 400
         elif key == "response_style":
             if not isinstance(value, str) or value not in SETTINGS_RESPONSE_STYLES:
                 return jsonify({"error": "Unsupported response style."}), 400
@@ -1693,6 +1721,7 @@ def home():
         "index_v2.html",
         announcement=public_runtime_settings(),
         account_profile=account_profile,
+        user_preferences=get_user_preferences(session["user_id"]),
         subscription_plan_name=subscription_plan["name"],
         subscription_top_action=get_subscription_action_state(subscription_plan["code"]),
         # Temporary viewport diagnostics remain available for local device
@@ -2214,6 +2243,99 @@ def regenerate_response():
 # =====================================
 # ASK AI
 # =====================================
+
+@app.route("/api/speech/capabilities")
+def speech_capabilities():
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    return jsonify({"capabilities": speech_transcription_capabilities()})
+
+
+@app.route("/api/speech/live-token", methods=["POST"])
+def create_speech_live_session_token():
+    """Return a one-use credential for a direct Gemini Live WebSocket."""
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    limited = enforce_limit("speech_live_token_user", user_id)
+    if limited:
+        return limited
+    try:
+        response = jsonify(create_speech_live_token())
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except SpeechTranscriptionError as error:
+        return jsonify({
+            "error": error.message,
+            "error_code": error.code,
+            "retryable": error.retryable,
+        }), error.status
+
+
+@app.route("/api/speech/transcriptions", methods=["POST"])
+def create_speech_transcription():
+    """Transcribe one explicit recording; never persist or send chat text."""
+    user_id, auth_error = require_login()
+    if auth_error:
+        return auth_error
+    limited = enforce_limit("speech_transcription_user", user_id)
+    if limited:
+        return limited
+    if (
+        request.content_length is not None
+        and request.content_length > MAX_SPEECH_AUDIO_BYTES + (512 * 1024)
+    ):
+        error = SpeechTranscriptionError(
+            "audio_too_large",
+            "The recording is too long. Please record a shorter message.",
+            413,
+        )
+        return jsonify({
+            "error": error.message,
+            "error_code": error.code,
+            "retryable": error.retryable,
+        }), error.status
+
+    audio = request.files.get("audio")
+    if audio is None:
+        return jsonify({
+            "error": "A speech recording is required.",
+            "error_code": "missing_audio",
+            "retryable": False,
+        }), 400
+    if not isinstance(audio.filename, str) or not audio.filename.strip():
+        return jsonify({
+            "error": "The speech recording filename is missing.",
+            "error_code": "missing_audio_filename",
+            "retryable": False,
+        }), 400
+    audio_bytes = audio.stream.read(MAX_SPEECH_AUDIO_BYTES + 1)
+    audio_content_type = audio.content_type or audio.mimetype
+    safe_mime_type = str(audio_content_type or "").split(";", 1)[0].strip().lower()[:100]
+    if not audio_bytes:
+        return jsonify({
+            "error": "No speech audio was recorded. Please try again.",
+            "error_code": "empty_audio",
+            "retryable": False,
+            "mime_type": safe_mime_type,
+            "audio_bytes": 0,
+        }), 400
+    try:
+        transcript = transcribe_speech(audio_bytes, audio_content_type)
+        return jsonify({
+            "transcript": transcript,
+            "engine": "gemini_multilingual_transcription",
+            "language_mode": "auto",
+        })
+    except SpeechTranscriptionError as error:
+        return jsonify({
+            "error": error.message,
+            "error_code": error.code,
+            "retryable": error.retryable,
+            "mime_type": safe_mime_type,
+            "audio_bytes": len(audio_bytes),
+        }), error.status
 
 @app.route("/generate_prompt", methods=["POST"])
 def generate_prompt():

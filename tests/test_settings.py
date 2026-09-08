@@ -57,6 +57,12 @@ class SettingsApiTests(unittest.TestCase):
             "text_size": "default",
             "icon_size": "default",
             "response_style": "default",
+            "desktop_topbar_mode": "normal",
+            "mobile_topbar_visible": True,
+            "desktop_topbar_height": 48,
+            "desktop_sidebar_mode": "normal",
+            "desktop_sidebar_width": 300,
+            "composer_mode": "normal",
         })
         second = self.client.get("/api/settings")
         self.assertEqual(second.status_code, 200)
@@ -85,6 +91,12 @@ class SettingsApiTests(unittest.TestCase):
             "text_size": "default",
             "icon_size": "default",
             "response_style": "default",
+            "desktop_topbar_mode": "normal",
+            "mobile_topbar_visible": True,
+            "desktop_topbar_height": 48,
+            "desktop_sidebar_mode": "normal",
+            "desktop_sidebar_width": 300,
+            "composer_mode": "normal",
         })
         self.assertEqual(
             self.client.get("/api/settings").get_json()["preferences"],
@@ -101,6 +113,12 @@ class SettingsApiTests(unittest.TestCase):
             "text_size": "default",
             "icon_size": "default",
             "response_style": "default",
+            "desktop_topbar_mode": "normal",
+            "mobile_topbar_visible": True,
+            "desktop_topbar_height": 48,
+            "desktop_sidebar_mode": "normal",
+            "desktop_sidebar_width": 300,
+            "composer_mode": "normal",
         })
 
     def test_settings_rejects_unknown_fields_wrong_types_and_client_user_ids(self):
@@ -145,7 +163,7 @@ class SettingsFrontendContractTests(unittest.TestCase):
         template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
 
         self.assertIn('class="settings-nav"', template)
-        for section in ("general", "appearance", "account", "privacy"):
+        for section in ("general", "appearance", "interface", "account", "privacy"):
             self.assertIn(f'data-settings-section="{section}"', template)
             self.assertIn(f'data-settings-panel="{section}"', template)
         self.assertGreater(

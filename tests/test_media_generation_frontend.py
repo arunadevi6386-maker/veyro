@@ -41,11 +41,13 @@ class MediaGenerationFrontendTests(unittest.TestCase):
         panel = self.html.split('id="mediaGenerationPanel"', 1)[1].split('id="imageLightbox"', 1)[0]
         self.assertNotIn("Voice chat", panel)
 
-    def test_unimplemented_voice_chat_control_is_explicitly_unavailable(self):
+    def test_mic_is_speech_to_text_only_not_voice_chat(self):
         microphone = self.html.split('id="micBtn"', 1)[1].split("</button>", 1)[0]
-        self.assertIn("disabled", microphone)
-        self.assertIn('aria-disabled="true"', microphone)
-        self.assertIn("Voice chat is not available yet", microphone)
+        self.assertNotIn("disabled", microphone)
+        self.assertIn('data-composer-quick-action-source="speech"', microphone)
+        self.assertIn('data-speech-state="idle"', microphone)
+        self.assertIn('title="Start voice input"', microphone)
+        self.assertIn('aria-label="Start voice input"', microphone)
         self.assertNotIn("voiceMode", self.script)
 
     def test_frontend_uses_only_neutral_media_endpoints_and_safe_rendering(self):

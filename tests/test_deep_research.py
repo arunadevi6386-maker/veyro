@@ -103,7 +103,7 @@ class DeepResearchFrontendTests(unittest.TestCase):
         self.assertIn("Preparing answer", self.script)
 
     def test_popup_uses_shared_theme_and_accent_tokens_without_fixed_active_color(self):
-        scope = self.css.split(".response-mode-capabilities", 1)[1].split(".message.sidebar-search-match-highlight", 1)[0]
+        scope = self.css.split(".response-mode-capabilities", 1)[1].split("@media", 1)[0]
         self.assertIn("var(--surface-text)", scope)
         self.assertIn("var(--surface-control", scope)
         self.assertIn("var(--accent-color)", scope)

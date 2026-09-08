@@ -75,6 +75,7 @@ textarea{
     width:100vw;
 
     height:100vh;
+    height:100dvh;
 
     background:#212121;
 }
@@ -85,7 +86,9 @@ textarea{
 
 .sidebar{
 
-    width:300px;
+    width:var(--veyro-desktop-sidebar-width, 300px);
+    min-width:var(--veyro-desktop-sidebar-width, 300px);
+    flex-basis:var(--veyro-desktop-sidebar-width, 300px);
 
     background:#171717;
 
@@ -102,7 +105,7 @@ textarea{
 
 .sidebar.collapsed{
 
-    width:72px;
+    width:var(--veyro-desktop-sidebar-width, 72px);
 }
 
 /* =====================================================
@@ -824,7 +827,10 @@ textarea{
 
 .topbar{
 
-    height:48px;
+    position:relative;
+    height:var(--veyro-desktop-topbar-height, 48px);
+    min-height:var(--veyro-desktop-topbar-height, 48px);
+    flex-basis:var(--veyro-desktop-topbar-height, 48px);
 
     padding:0 24px;
 
@@ -1506,7 +1512,7 @@ textarea{
 
     .sidebar{
 
-        width:78px;
+        width:var(--veyro-desktop-sidebar-width, 78px);
     }
 
     .logo span,
@@ -5276,7 +5282,7 @@ body.chat-delete-modal-open {
     --------------------------------- */
 
     .sidebar.collapsed {
-        width: 72px;
+        width: var(--veyro-desktop-sidebar-width, 72px);
     }
 
     /* Sidebar ke andar Veyro hide */
@@ -5389,7 +5395,7 @@ body.chat-delete-modal-open {
 
     /* Keep collapsed width */
     #sidebar.collapsed {
-        width: 72px !important;
+        width: var(--veyro-desktop-sidebar-width, 72px) !important;
     }
 
     /* Center remaining controls */
@@ -6330,6 +6336,16 @@ html[data-theme="glass"] .mobile-menu-btn:active {
     align-items: flex-end;
 }
 
+/* Speech preview is a temporary user row. It reuses the sent-message surfaces
+   but has no persisted identity, controls, or live-region announcements. */
+.chat.has-speech-preview .welcome-screen {
+    display: none;
+}
+
+.message.user.speech-preview-message .bubble.user-message-shell {
+    pointer-events: none;
+}
+
 .user-message-actions,
 .assistant-response-actions {
     display: flex;
@@ -6376,7 +6392,7 @@ html[data-theme="glass"] .mobile-menu-btn:active {
 .message-action-button:hover,
 .message-action-button:focus-visible,
 .edit-resend-notice button:focus-visible,
-.message-action-menu button:focus-visible {
+.message-action-menu-item:focus-visible {
     outline: 2px solid var(--accent-color);
     outline-offset: 2px;
     background: color-mix(in srgb, var(--accent-color) 13%, transparent);
@@ -6391,7 +6407,7 @@ html[data-theme="glass"] .mobile-menu-btn:active {
     animation: veyro-copy-success 220ms ease-out;
 }
 
-.message-action-menu button.is-copied {
+.message-action-menu-item.is-copied {
     animation: veyro-copy-success 220ms ease-out;
 }
 
@@ -6420,17 +6436,44 @@ html[data-theme="glass"] .mobile-menu-btn:active {
 .message-action-menu {
     position: fixed;
     z-index: 30050;
-    display: flex;
-    flex-direction: column;
+    display: block;
     width: min(220px, calc(100vw - 16px));
     max-width: calc(100vw - 16px);
     max-height: calc(100dvh - 16px);
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 6px;
     border: 1px solid var(--surface-divider, #454545);
     border-radius: 12px;
-    background: var(--surface-control, #2b2b2b);
+    background: var(--response-dialog-surface, #1b2638);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+
+.message-action-menu-list {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.message-action-menu-row {
+    position: static;
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 12px;
+    align-items: center;
+    justify-content: flex-start;
+    border: 1px solid transparent;
+    border-radius: 8px;
+}
+
+.message-action-menu-row + .message-action-menu-row {
+    margin-top: 2px;
 }
 
 .message-action-menu-scrim {
@@ -6441,13 +6484,15 @@ html[data-theme="glass"] .mobile-menu-btn:active {
     background: transparent;
 }
 
-.message-action-menu button {
-    min-height: 44px;
-    padding: 10px 12px;
-    border: 1px solid transparent;
-    border-radius: 8px;
+.message-action-menu-item {
     color: var(--surface-text, #f4f4f4);
+    background: transparent;
+    cursor: pointer;
+    line-height: 1.3;
     text-align: left;
+    user-select: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 /* The response-action portal is appended to body, so it must explicitly use
@@ -6458,27 +6503,27 @@ html[data-theme="glass"] .message-action-menu {
     color: var(--surface-text, #f4f4f4);
 }
 
-html[data-theme="light"] .message-action-menu button,
-html[data-theme="dark"] .message-action-menu button,
-html[data-theme="glass"] .message-action-menu button {
+html[data-theme="light"] .message-action-menu-item,
+html[data-theme="dark"] .message-action-menu-item,
+html[data-theme="glass"] .message-action-menu-item {
     color: inherit;
 }
 
-html[data-theme="light"] .message-action-menu button:hover,
-html[data-theme="light"] .message-action-menu button:active,
-html[data-theme="light"] .message-action-menu button:focus-visible,
-html[data-theme="dark"] .message-action-menu button:hover,
-html[data-theme="dark"] .message-action-menu button:active,
-html[data-theme="dark"] .message-action-menu button:focus-visible,
-html[data-theme="glass"] .message-action-menu button:hover,
-html[data-theme="glass"] .message-action-menu button:active,
-html[data-theme="glass"] .message-action-menu button:focus-visible {
+html[data-theme="light"] .message-action-menu-item:hover,
+html[data-theme="light"] .message-action-menu-item:active,
+html[data-theme="light"] .message-action-menu-item:focus-visible,
+html[data-theme="dark"] .message-action-menu-item:hover,
+html[data-theme="dark"] .message-action-menu-item:active,
+html[data-theme="dark"] .message-action-menu-item:focus-visible,
+html[data-theme="glass"] .message-action-menu-item:hover,
+html[data-theme="glass"] .message-action-menu-item:active,
+html[data-theme="glass"] .message-action-menu-item:focus-visible {
     background: var(--surface-control-hover, color-mix(in srgb, var(--accent-color) 13%, transparent));
     color: inherit;
 }
 
 html[data-theme="glass"] .message-action-menu {
-    background: rgba(245, 249, 255, var(--glass-alpha));
+    background: var(--response-dialog-surface, #f6faff);
     border-color: var(--glass-border);
     box-shadow: var(--glass-shadow);
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
@@ -8441,27 +8486,24 @@ html[data-theme="glass"] .veyro-code-block {
 
 @media (max-width: 767px) {
 html[data-theme="light"] .message-action-menu {
-    background: #f5f7f9;
+    background: var(--response-dialog-surface, #f8fbff);
     border-color: #c5ced8;
 }
 
 html[data-theme="glass"] .message-action-menu {
-    background: rgba(245, 249, 255, 0.94);
+    background: var(--response-dialog-surface, #f6faff);
     border-color: rgba(137, 153, 173, 0.45);
 }
 
-/* Dark phone menus are a fixed body-level portal. Their material is
-   deliberately independent from the appearance transparency control so reply
-   text cannot show through and visually merge with the action labels. */
+/* Dark phone menus are a fixed body-level portal. Their opaque dialog surface
+   prevents reply text from showing through while retaining the menu border,
+   highlight, and shadow language. */
 html[data-theme="dark"] .message-action-menu {
     isolation: isolate;
     overflow-x: hidden;
     overflow-y: auto;
     border-color: rgba(188, 209, 255, 0.27);
-    background:
-        linear-gradient(145deg, rgba(112, 150, 230, 0.18), transparent 56%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.10), transparent 72%),
-        rgba(12, 20, 36, 0.97);
+    background: var(--response-dialog-surface, #182337);
     box-shadow:
         inset 0 1px 0 rgba(255, 255, 255, 0.16),
         0 18px 44px rgba(0, 0, 0, 0.48);
@@ -8473,30 +8515,21 @@ html[data-theme="dark"] .message-action-menu-scrim {
     background: rgba(3, 8, 20, 0.38);
 }
 
-html[data-theme="dark"] .message-action-menu > button {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    flex: 0 0 auto;
-    width: 100%;
+html[data-theme="dark"] .message-action-menu-item {
     min-height: 48px;
-    box-sizing: border-box;
     line-height: normal;
-    white-space: normal;
 }
 
-html[data-theme="dark"] .message-action-menu > button:hover,
-html[data-theme="dark"] .message-action-menu > button:active,
-html[data-theme="dark"] .message-action-menu > button:focus-visible {
+html[data-theme="dark"] .message-action-menu-item:hover,
+html[data-theme="dark"] .message-action-menu-item:active,
+html[data-theme="dark"] .message-action-menu-item:focus-visible {
     background: rgba(166, 191, 255, 0.16);
     color: #ffffff;
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     html[data-theme="dark"] .message-action-menu {
-        background: rgba(12, 20, 36, 0.98);
+        background: var(--response-dialog-surface, #182337);
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
     }
@@ -9503,8 +9536,8 @@ html[data-theme="glass"] .message.user .bubble {
 
 /* Compact internal app header: a thin liquid-glass bar rather than a card. */
 html[data-theme] .topbar {
-    height: 60px;
-    min-height: 60px;
+    height: var(--veyro-desktop-topbar-height, 48px);
+    min-height: var(--veyro-desktop-topbar-height, 48px);
     margin: 0;
     padding: 0 clamp(20px, 2.78vw, 40px);
     border: 0;
@@ -9888,10 +9921,7 @@ html[data-theme="dark"] .recent-chat.active {
 
 @media (max-width: 767px) {
 html[data-theme="light"] .message-action-menu {
-    background:
-        linear-gradient(135deg, var(--glass-highlight), transparent 58%),
-        linear-gradient(118deg, var(--glass-tint), transparent 70%),
-        rgba(255, 255, 255, var(--glass-alpha, 0.45));
+    background: var(--response-dialog-surface, #f8fbff);
     border-color: var(--glass-border);
     box-shadow:
         inset 1px 1px 0 var(--glass-highlight),
@@ -9901,22 +9931,22 @@ html[data-theme="light"] .message-action-menu {
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 }
 
-html[data-theme="light"] .message-action-menu button {
+html[data-theme="light"] .message-action-menu-item {
     background: transparent;
     border-color: transparent;
     color: var(--surface-text, #172235);
 }
 
-html[data-theme="light"] .message-action-menu button:hover,
-html[data-theme="light"] .message-action-menu button:active,
-html[data-theme="light"] .message-action-menu button:focus-visible {
+html[data-theme="light"] .message-action-menu-item:hover,
+html[data-theme="light"] .message-action-menu-item:active,
+html[data-theme="light"] .message-action-menu-item:focus-visible {
     background: rgba(23, 34, 53, 0.08);
     color: var(--surface-text, #172235);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     html[data-theme="light"] .message-action-menu {
-        background: rgba(245, 249, 255, 0.96);
+        background: var(--response-dialog-surface, #f8fbff);
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
     }
@@ -12565,7 +12595,7 @@ html[data-theme] .appearance-panel {
 }
 
 .settings-content .appearance-theme-options {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .settings-content .appearance-theme-option {
@@ -12771,7 +12801,7 @@ html[data-theme="glass"] .sidebar .recent-chat.active {
 }
 
 .appearance-panel-content .appearance-theme-options {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .appearance-panel-content .appearance-theme-option {
@@ -12852,4 +12882,405 @@ html[data-theme] .welcome-logo,
 html[data-theme="glass"] .welcome-logo {
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+/* Phase 5 motion language: entrance motion is limited to paint-only properties
+   so message and panel geometry remain stable while content is generated. */
+@keyframes veyro-message-in {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 8px, 0) scale(.995);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@keyframes veyro-welcome-in {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 10px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+.message {
+    animation: veyro-message-in 280ms cubic-bezier(.22, 1, .36, 1) both;
+    will-change: opacity, transform;
+}
+
+.message.user { animation-delay: 20ms; }
+.message.ai { animation-delay: 35ms; }
+
+.welcome-screen {
+    animation: veyro-welcome-in 360ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.quick-card,
+.suggestion-chip,
+.recent-chat,
+.menu-item,
+.attach-item,
+.workspace-panel-close,
+.history-header-button,
+.history-row-action,
+.history-load-more {
+    transition:
+        color 180ms ease,
+        background-color 180ms ease,
+        border-color 180ms ease,
+        box-shadow 220ms ease,
+        transform 220ms cubic-bezier(.22, 1, .36, 1),
+        opacity 180ms ease;
+}
+
+.quick-card:hover,
+.suggestion-chip:hover,
+.recent-chat:hover,
+.menu-item:hover,
+.attach-item:hover,
+.workspace-panel-close:hover,
+.history-header-button:hover,
+.history-row-action:hover,
+.history-load-more:hover {
+    transform: translateY(-1px);
+}
+
+.quick-card:active,
+.suggestion-chip:active,
+.recent-chat:active,
+.menu-item:active,
+.attach-item:active,
+.workspace-panel-close:active,
+.history-header-button:active,
+.history-row-action:active,
+.history-load-more:active {
+    transform: translateY(0) scale(.985);
+}
+
+.workspace-panel-card,
+.response-mode-popover,
+.skills-menu,
+.attach-menu,
+.model-menu {
+    transform-origin: center bottom;
+    animation: veyro-panel-in 220ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+@keyframes veyro-panel-in {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 6px, 0) scale(.985);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .message,
+    .welcome-screen,
+    .workspace-panel-card,
+    .response-mode-popover,
+    .skills-menu,
+    .attach-menu,
+    .model-menu {
+        animation: none !important;
+        transform: none !important;
+    }
+
+    .quick-card,
+    .suggestion-chip,
+    .recent-chat,
+    .menu-item,
+    .attach-item,
+    .workspace-panel-close,
+    .history-header-button,
+    .history-row-action,
+    .history-load-more {
+        transition: none !important;
+        transform: none !important;
+    }
+}
+/* Normal Composer speech controls. Compact Composer owns its own interaction. */
+html[data-composer-mode="normal"] .bottom #visionBtn[data-speech-control="cancel"] {
+    color: color-mix(in srgb, #ef6b73 82%, var(--surface-text, #fff));
+}
+
+html[data-composer-mode="normal"] .speech-input-feedback[data-state="paused"] {
+    color: color-mix(in srgb, var(--surface-muted, #aeb9c8) 82%, transparent);
+}
+
+html[data-composer-mode="normal"] .speech-input-feedback[data-state="paused"] .speech-waveform-bar {
+    opacity: .38;
+    transform: scaleY(.28);
+}
+
+/* =====================================================
+   CONSTRAINED TABLET SHELL
+
+   A persistent 300-440px desktop sidebar leaves too little viable chat width
+   below 1181px. Reuse the existing off-canvas sidebar while retaining the
+   desktop/Normal or desktop/Compact composer presentation. The app height is
+   owned by dynamic viewport units above, so browser chrome cannot hide the
+   composer and rotation is resolved by the media query itself.
+===================================================== */
+@media (min-width: 769px) and (max-width: 1180px) {
+    html,
+    body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+    }
+
+    .app {
+        width: 100%;
+        height: 100dvh !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+    }
+
+    .main {
+        width: 100%;
+        min-width: 0;
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    html[data-theme] #sidebar {
+        position: fixed;
+        z-index: 100000;
+        top: 0;
+        left: 0;
+        display: flex !important;
+        width: min(86vw, 320px) !important;
+        min-width: min(86vw, 320px) !important;
+        max-width: min(86vw, 320px) !important;
+        height: 100dvh;
+        max-height: 100dvh;
+        flex: 0 0 auto;
+        overflow: hidden;
+        visibility: hidden;
+        pointer-events: none;
+        transform: translate3d(-100%, 0, 0);
+        transition: transform .25s ease, visibility 0s linear .25s;
+    }
+
+    html[data-theme] #sidebar.mobile-open {
+        visibility: visible;
+        pointer-events: auto;
+        transform: translate3d(0, 0, 0);
+        transition: transform .25s ease, visibility 0s;
+    }
+
+    html[data-theme] #sidebar[hidden] {
+        display: none !important;
+    }
+
+    html[data-theme] #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) {
+        width: 72px !important;
+        min-width: 72px !important;
+        max-width: 72px !important;
+    }
+
+    html[data-theme] #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) :is(
+        .logo,
+        .recent-section,
+        .sidebar-search-panel,
+        #searchBtn,
+        .sidebar-account-copy,
+        .sidebar-settings-button,
+        .new-chat-btn span,
+        .menu-item span
+    ) {
+        display: none !important;
+    }
+
+    html[data-theme] #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) :is(
+        .sidebar-header,
+        .sidebar-actions,
+        .sidebar-menu,
+        .sidebar-footer,
+        .sidebar-account-row
+    ) {
+        align-items: center;
+        justify-content: center !important;
+        padding-right: 0 !important;
+        padding-left: 0 !important;
+    }
+
+    html[data-theme] #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) :is(
+        .new-chat-btn,
+        .menu-item,
+        .sidebar-profile-button
+    ) {
+        width: 44px;
+        min-width: 44px;
+        justify-content: center;
+        gap: 0;
+        padding-right: 0;
+        padding-left: 0;
+    }
+
+    html[data-theme] #sidebar .logo span,
+    html[data-theme] #sidebar .menu-item span,
+    html[data-theme] #sidebar .recent-header span,
+    html[data-theme] #sidebar .profile-btn span {
+        display: inline-block;
+    }
+
+    html[data-theme] #sidebar .menu-item,
+    html[data-theme] #sidebar .profile-btn,
+    html[data-theme] #sidebar .new-chat-btn {
+        justify-content: flex-start;
+    }
+
+    html[data-theme] #sidebar .recent-section {
+        display: flex;
+    }
+
+    html[data-theme] .sidebar-overlay {
+        position: fixed;
+        z-index: 99999;
+        inset: 0;
+        display: block;
+        visibility: hidden;
+        opacity: 0;
+        pointer-events: none;
+        background: rgba(5, 10, 22, .48);
+        transition: opacity .22s ease, visibility 0s linear .22s;
+    }
+
+    html[data-theme] .sidebar-overlay.active {
+        visibility: visible;
+        opacity: 1;
+        pointer-events: auto;
+        transition: opacity .22s ease;
+    }
+
+    .mobile-menu-btn {
+        display: flex;
+        width: 38px;
+        min-width: 38px;
+        height: 38px;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+    }
+
+    .sidebar-resize-edge {
+        display: none !important;
+    }
+
+    #chat {
+        min-width: 0;
+        min-height: 0;
+        overflow-x: hidden;
+    }
+
+    .composer-region,
+    .bottom,
+    .bottom .input-box {
+        max-width: 100%;
+        min-width: 0;
+    }
+}
+
+/* One dismiss treatment is shared by transient settings, topbar, composer,
+   subscription, and skills notices; placement remains owned by each surface. */
+.veyro-notice-surface {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.veyro-notice-content {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.veyro-notice-surface[data-notice-reload-required="true"] {
+    align-items: center;
+}
+
+.veyro-notice-surface .veyro-notice-action {
+    display: inline-flex;
+    min-height: 30px;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 10px;
+    border: 1px solid color-mix(in srgb, var(--accent-color) 58%, var(--surface-divider, #454545));
+    border-radius: 8px;
+    color: var(--surface-text, #fff);
+    background: color-mix(in srgb, var(--accent-color) 20%, var(--surface-control, #2b2b2b));
+    font: inherit;
+    font-weight: 700;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+.veyro-notice-surface .veyro-notice-action:hover {
+    background: color-mix(in srgb, var(--accent-color) 30%, var(--surface-control-hover, var(--surface-control, #2b2b2b)));
+}
+
+.veyro-notice-surface .veyro-notice-action:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 1px;
+}
+
+.veyro-notice-surface .veyro-notice-dismiss,
+.skills-panel-dismiss {
+    display: inline-grid;
+    width: 26px;
+    min-width: 26px;
+    height: 26px;
+    min-height: 26px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    color: var(--surface-muted, #aeb9c8);
+    background: transparent;
+    font: inherit;
+    font-size: 19px;
+    font-weight: 400;
+    line-height: 1;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.veyro-notice-surface .veyro-notice-dismiss:hover,
+.skills-panel-dismiss:hover {
+    color: var(--surface-text, #fff);
+    background: var(--surface-control-hover, rgba(255, 255, 255, .1));
+}
+
+.veyro-notice-surface .veyro-notice-dismiss:focus-visible,
+.skills-panel-dismiss:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 1px;
+}
+
+.subscription-limit-notice.veyro-notice-surface {
+    align-items: center;
+    padding: 8px 8px 8px 13px;
+}
+
+.skills-menu {
+    padding-right: 38px;
+}
+
+.skills-panel-dismiss {
+    position: absolute;
+    z-index: 2;
+    top: 7px;
+    right: 7px;
 }

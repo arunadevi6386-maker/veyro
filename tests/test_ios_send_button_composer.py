@@ -45,11 +45,13 @@ class IosSendButtonComposerTests(unittest.TestCase):
         self.assertIn("event.detail !== 0", click_handler)
 
     def test_touch_send_rejects_empty_or_invalid_drafts_before_dismissing(self):
+        sendability = self.script.split("function composerHasSendableContent()", 1)[1].split("function hasValidComposerSendDraft()", 1)[0]
         validation = self.script.split("function hasValidComposerSendDraft()", 1)[1].split("function handleSendButtonPointerDown(event)", 1)[0]
-        self.assertIn("if (message === \"\" && !composerAttachments.length) return false", validation)
-        self.assertIn("composerSelectedContext && message === \"\"", validation)
-        self.assertIn("attachmentKind(attachment.file)", validation)
-        self.assertIn("attachment.file.size === 0", validation)
+        self.assertIn("if (message === \"\" && !composerAttachments.length) return false", sendability)
+        self.assertIn("composerSelectedContext && message === \"\"", sendability)
+        self.assertIn("attachmentKind(attachment.file)", sendability)
+        self.assertIn("attachment.file.size === 0", sendability)
+        self.assertIn("!askInFlight && composerHasSendableContent()", validation)
 
     def test_touch_send_uses_the_existing_snapshot_path_before_dismissal(self):
         pointer_handler = self.script.split("function handleSendButtonPointerDown(event)", 1)[1].split("function handleSendButtonClick(event)", 1)[0]
@@ -80,14 +82,15 @@ class IosSendButtonComposerTests(unittest.TestCase):
         self.assertEqual(listeners.count('scheduleMobileViewportSync("VV_RESIZE");'), 1)
         self.assertEqual(listeners.count('scheduleMobileViewportSync("VV_SCROLL");'), 1)
         self.assertNotIn("syncMobileVisualViewportPan", listeners)
-        self.assertIn("syncMobileVisibleFrame(", scheduler)
+        self.assertIn("scheduleMobileVisibleFrameWrite(pendingMobileViewportSample);", scheduler)
+        self.assertIn("function scheduleMobileVisibleFrameWrite(sample)", self.script)
 
     def test_transition_generation_and_dismissal_reject_stale_state_after_raw_frame_writing(self):
         scheduler = self.script.split('function scheduleMobileViewportSync(eventName = "SYNC")', 1)[1].split("function beginSendButtonKeyboardDismissal()", 1)[0]
         viewport = self.script.split("function syncMobileViewportHeight(sample = null)", 1)[1].split("if (window.visualViewport)", 1)[0]
         self.assertIn("let mobileViewportGeneration = 0", self.script)
         self.assertIn("mobileViewportSampleDecision(sample)", scheduler)
-        self.assertIn("syncMobileVisibleFrame(", scheduler)
+        self.assertIn("scheduleMobileVisibleFrameWrite(pendingMobileViewportSample);", scheduler)
         self.assertIn("STALE_VIEWPORT_SAMPLE", scheduler)
         self.assertLess(
             self.script.index("function mobileViewportSampleDecision(sample)"),
@@ -106,7 +109,7 @@ class IosSendButtonComposerTests(unittest.TestCase):
         self.assertIn("syncMobileViewportHeight(sample);", scheduler)
         self.assertIn("STALE_OPENING_CLOSE_SAMPLE", viewport)
         self.assertIn("visibleFrameHeightChanged", viewport)
-        self.assertLess(scheduler.index("syncMobileVisibleFrame("), scheduler.index("mobileViewportSampleDecision(sample)"))
+        self.assertLess(scheduler.index("scheduleMobileVisibleFrameWrite("), scheduler.index("mobileViewportSampleDecision(sample)"))
 
     def test_progressive_fallback_and_safe_area_composer_rules_remain_intact(self):
         self.assertIn("if (window.visualViewport)", self.script)

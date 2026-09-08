@@ -1,5 +1,12 @@
 <!DOCTYPE html>
-<html lang="en" data-viewport-diagnostics-enabled="{{ 'true' if viewport_diagnostics_enabled else 'false' }}">
+<html lang="en" data-viewport-diagnostics-enabled="{{ 'true' if viewport_diagnostics_enabled else 'false' }}"
+      data-desktop-topbar-mode="{{ user_preferences.desktop_topbar_mode }}"
+      data-desktop-topbar-height="{{ user_preferences.desktop_topbar_height }}"
+      data-mobile-topbar-visible="{{ 'true' if user_preferences.mobile_topbar_visible else 'false' }}"
+      data-desktop-sidebar-mode="{{ user_preferences.desktop_sidebar_mode }}"
+      data-desktop-sidebar-width="{{ user_preferences.desktop_sidebar_width }}"
+      data-composer-mode="{{ user_preferences.composer_mode }}"
+      style="--veyro-desktop-sidebar-width: {{ user_preferences.desktop_sidebar_width }}px;">
 
 <head>
 
@@ -19,10 +26,15 @@
             const accent = localStorage.getItem("veyro-accent");
             const glassOpacity = Number(localStorage.getItem("veyro-glass-opacity"));
             const root = document.documentElement;
-
-            root.dataset.theme = ["light", "glass"].includes(theme)
+            const themePreference = ["dark", "light", "glass", "system"].includes(theme)
                 ? theme
                 : "dark";
+            const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches !== false;
+
+            root.dataset.themePreference = themePreference;
+            root.dataset.theme = themePreference === "system"
+                ? (systemDark ? "dark" : "light")
+                : themePreference;
 
             if (Number.isFinite(glassOpacity) && glassOpacity >= 0 && glassOpacity <= 80) {
                 root.style.setProperty("--glass-opacity", String(glassOpacity / 100));
@@ -39,10 +51,13 @@
           href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='style_v2.css', v='stable-visible-frame-v1') }}">
+          href="{{ url_for('static', filename='style_v2.css', v='final-ui-v5') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='topbar_polish.css', v='topbar-v2') }}">
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='scrollbars.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='sidebar_polish.css', v='sidebar-v2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='composer_compact.css', v='composer-islands-v20') }}">
 
 </head>
 
@@ -83,7 +98,9 @@
             <button
                 id="sidebarToggle"
                 class="icon-btn"
-                type="button">
+                type="button"
+                aria-label="Collapse or expand sidebar"
+                title="Collapse or expand sidebar">
 
                 <i class="fa-solid fa-bars"></i>
 
@@ -109,7 +126,9 @@
     <button
         id="newChatBtn"
         class="new-chat-btn"
-        type="button">
+        type="button"
+        aria-label="New Chat"
+        title="New Chat">
 
         <i class="fa-solid fa-plus"></i>
 
@@ -126,6 +145,8 @@
             id="skillsNav"
             class="menu-item active"
             type="button"
+            aria-label="Skills"
+            title="Skills"
             aria-haspopup="menu"
             aria-expanded="false">
 
@@ -139,6 +160,8 @@
             id="appearanceBtn"
             class="menu-item appearance-menu-item"
             type="button"
+            aria-label="Appearance"
+            title="Appearance"
             aria-haspopup="dialog"
             aria-expanded="false">
 
@@ -152,6 +175,8 @@
             id="historyNav"
             class="menu-item"
             type="button"
+            aria-label="History"
+            title="History"
             aria-haspopup="dialog"
             aria-expanded="false">
 
@@ -219,6 +244,8 @@
 
     </div>
 
+    <div class="sidebar-resize-edge" aria-hidden="true"></div>
+
 </aside>
 
 
@@ -258,7 +285,7 @@
 
             <div class="top-right">
 
-                <button
+                        <button
                     id="subscriptionButton"
                     class="status status-subscription"
                     type="button"
@@ -287,7 +314,26 @@
 
             </div>
 
+            <div class="topbar-resize-edge" aria-hidden="true"></div>
         </header>
+
+        <button id="sidebarRestoreBtn" class="sidebar-restore" type="button"
+            aria-label="Open sidebar" title="Open sidebar" hidden>
+            <span class="sidebar-restore-brand" aria-hidden="true">Veyro</span>
+            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+        </button>
+
+        <button id="topbarRestoreBtn" class="topbar-access topbar-restore" type="button"
+            aria-label="Open top bar" title="Open top bar" hidden>
+            <span class="topbar-hidden-brand" aria-hidden="true">Veyro</span>
+            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </button>
+        <button id="hiddenTopbarMenuBtn" class="topbar-access topbar-mobile-menu" type="button"
+            aria-label="Open sidebar" title="Open sidebar" aria-expanded="false" hidden>
+            <i class="fa-solid fa-bars" aria-hidden="true"></i>
+            <span class="topbar-mobile-brand" aria-hidden="true">Veyro</span>
+        </button>
+        <p id="topbarSaveError" class="topbar-save-error" role="status" hidden></p>
 
         {% if announcement and announcement.announcement_enabled %}
         <div
@@ -430,19 +476,24 @@
 
             <footer class="bottom">
 
-            <div id="promptGenerationUtility" class="prompt-generation-utility" hidden>
-                <button
-                    id="generatePromptBtn"
-                    class="generate-prompt-btn"
-                    type="button"
-                    aria-label="Generate a stronger prompt from your draft"
-                    aria-describedby="promptGenerationHint"
-                    disabled>
-                    <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-                    <span>Generate Prompt</span>
-                </button>
-            </div>
-            <div id="promptGenerationHint" class="prompt-generation-hint" role="status" aria-live="polite" hidden></div>
+                <div id="compactComposerAuxStack" class="compact-composer-aux-stack">
+                    <div id="promptGenerationUtility" class="prompt-generation-utility" hidden>
+                        <button
+                            id="generatePromptBtn"
+                            class="generate-prompt-btn"
+                            type="button"
+                            aria-label="Generate a stronger prompt from your draft"
+                            aria-describedby="promptGenerationHint"
+                            disabled>
+                            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                            <span>Generate Prompt</span>
+                        </button>
+                    </div>
+                    <div id="promptGenerationHint" class="prompt-generation-hint" role="status" aria-live="polite" hidden></div>
+                    <div id="composerAttachmentLane" class="composer-attachment-lane" hidden></div>
+                    <div id="composerNoticeLane" class="composer-notice-lane" aria-live="polite"></div>
+                    <div id="composerStateLane" class="composer-state-lane"></div>
+                </div>
 
             <div class="input-box">
 
@@ -493,6 +544,30 @@
                     placeholder="Message Veyro..."
                     rows="1"
                 ></textarea>
+                <div
+                    id="speechInputFeedback"
+                    class="speech-input-feedback"
+                    data-state="idle"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    hidden>
+                    <span class="speech-waveform" aria-hidden="true">
+                        <span class="speech-waveform-bar"></span>
+                        <span class="speech-waveform-bar"></span>
+                        <span class="speech-waveform-bar"></span>
+                        <span class="speech-waveform-bar"></span>
+                        <span class="speech-waveform-bar"></span>
+                        <span class="speech-waveform-bar"></span>
+                        <span class="speech-waveform-bar"></span>
+                    </span>
+                    <span class="speech-processing-dots" aria-hidden="true">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </span>
+                    <span id="speechInputFeedbackLabel" class="speech-input-feedback-label"></span>
+                </div>
 
                 <!-- Hidden Image -->
 
@@ -517,6 +592,7 @@
                     aria-label="Selected attachments"
                 ></div>
                 <div id="attachmentError" class="attachment-error" role="alert" hidden></div>
+                <div id="speechStatus" class="speech-status" role="status" aria-live="polite" hidden></div>
                 <div id="composerDropOverlay" class="composer-drop-overlay" aria-hidden="true">
                     <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
                     <span>Drop files here</span>
@@ -528,14 +604,72 @@
 
                     <div class="left-tools">
 
-                        <button
+<div class="composer-tools-anchor">
+<button
     id="attachBtn"
     class="tool-btn"
-    title="Attachments">
+    type="button"
+    title="Tools"
+    aria-label="Open tools"
+    aria-haspopup="menu"
+    aria-controls="attachMenu"
+    aria-expanded="false"
+    data-icon-motion="off">
 
-    <i class="fa-regular fa-image"></i>
+    <i class="fa-regular fa-image" aria-hidden="true"></i>
+    <span class="composer-tools-glyph" aria-hidden="true">
+        <span class="composer-tools-glyph-h"></span>
+        <span class="composer-tools-glyph-v"></span>
+    </span>
 
 </button>
+
+<div id="attachMenu" class="attach-menu" role="menu" aria-label="Composer tools" aria-hidden="true">
+    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuAttachLabel">
+        <div id="attachMenuAttachLabel" class="attach-menu-section-label">Attach</div>
+        <button id="attachImage" class="attach-item" type="button" role="menuitem">
+            <i class="fa-regular fa-image" aria-hidden="true"></i>
+            <span>Image</span>
+        </button>
+        <button id="attachDocument" class="attach-item" type="button" role="menuitem">
+            <i class="fa-regular fa-file-lines" aria-hidden="true"></i>
+            <span>Document</span>
+        </button>
+        <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+        <button id="attachCamera" class="attach-item" type="button" role="menuitem">
+            <i class="fa-solid fa-camera" aria-hidden="true"></i>
+            <span>Camera</span>
+        </button>
+    </div>
+
+    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuCreateLabel">
+        <div id="attachMenuCreateLabel" class="attach-menu-section-label">Create</div>
+        <button id="generateImage" class="attach-item media-generate-action" type="button" role="menuitem">
+            <span class="media-generate-image-icon" aria-hidden="true">
+                <i class="fa-solid fa-image"></i>
+                <i class="fa-solid fa-sparkles"></i>
+            </span>
+            <span>Generate image</span>
+        </button>
+        <button id="generateVideo" class="attach-item media-generate-action" type="button" role="menuitem">
+            <i class="fa-solid fa-film" aria-hidden="true"></i>
+            <span>Generate video</span>
+        </button>
+        <button id="generateVideoWithVoice" class="attach-item media-generate-action" type="button" role="menuitem">
+            <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
+            <span>Video + Voice</span>
+        </button>
+    </div>
+
+    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuPluginsLabel">
+        <div id="attachMenuPluginsLabel" class="attach-menu-section-label">Tools &amp; Plugins</div>
+        <button id="attachPlugins" class="attach-item" type="button" role="menuitem" aria-label="Open Plugins and Skills">
+            <i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i>
+            <span>Plugins &amp; Skills</span>
+        </button>
+    </div>
+</div>
+</div>
 
 <button
     id="pluginBtn"
@@ -598,6 +732,7 @@
                             id="visionBtn"
                             class="tool-btn"
                             type="button"
+                            data-composer-quick-action-source="vision"
                             title="Veyro Vision is coming soon"
                             aria-label="Veyro Vision is coming soon">
 
@@ -609,25 +744,65 @@
                             id="micBtn"
                             class="tool-btn"
                             type="button"
-                            title="Voice chat is not available yet"
-                            aria-label="Voice chat is not available yet"
-                            aria-disabled="true"
-                            disabled>
+                            data-composer-quick-action-source="speech"
+                            data-speech-state="idle"
+                            title="Start voice input"
+                            aria-label="Start voice input"
+                            aria-pressed="false">
 
-                            <i class="fa-solid fa-microphone"></i>
-
-                        </button>
-
-                        <button
-                            id="sendBtn"
-                            class="send-btn"
-                            type="button"
-                            title="Send"
-                            aria-label="Send">
-
-                            <i class="fa-solid fa-paper-plane"></i>
+                            <i class="fa-solid fa-microphone" aria-hidden="true"></i>
 
                         </button>
+
+                        <div
+                            id="mobileCompactActionCluster"
+                            class="mobile-compact-action-cluster"
+                            data-gesture-state="idle">
+                            <span class="mobile-compact-gesture-hint" aria-hidden="true">
+                                <i class="fa-solid fa-chevron-up"></i>
+                                <i class="fa-solid fa-chevron-up"></i>
+                            </span>
+                            <div
+                                id="mobileCompactActionRail"
+                                class="mobile-compact-action-rail"
+                                role="toolbar"
+                                aria-label="Vision and speech quick actions"
+                                aria-hidden="true">
+                                <button
+                                    class="mobile-compact-quick-action"
+                                    type="button"
+                                    data-mobile-compact-quick-action="vision"
+                                    title="Veyro Vision is coming soon"
+                                    aria-label="Veyro Vision is coming soon"
+                                    tabindex="-1">
+                                    <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                                </button>
+                                <button
+                                    class="mobile-compact-quick-action"
+                                    type="button"
+                                    data-mobile-compact-quick-action="speech"
+                                    data-speech-state="idle"
+                                    title="Start voice input"
+                                    aria-label="Start voice input"
+                                    aria-pressed="false"
+                                    tabindex="-1">
+                                    <i class="fa-solid fa-microphone" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <button
+                                id="sendBtn"
+                                class="send-btn"
+                                type="button"
+                                data-primary-action="idle"
+                                aria-controls="mobileCompactActionRail"
+                                aria-expanded="false"
+                                title="Send message"
+                                aria-label="Send message">
+
+                                <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+
+                            </button>
+                        </div>
 
                     </div>
 
@@ -636,64 +811,6 @@
             </div>
 
             </footer>
-
-        </div>
-                <!-- ================= Attach Menu ================= -->
-
-        <div id="attachMenu" class="attach-menu">
-
-    <button id="attachImage" class="attach-item">
-
-        <i class="fa-regular fa-image"></i>
-
-        <span>Image</span>
-
-    </button>
-
-    <button id="attachDocument" class="attach-item">
-
-        <i class="fa-regular fa-file-lines"></i>
-
-        <span>Document</span>
-
-    </button>
-   <input
-    type="file"
-    id="cameraInput"
-    accept="image/*"
-    capture="environment"
-    hidden
->
-
-<button id="attachCamera" class="attach-item">
-
-        <i class="fa-solid fa-camera"></i>
-
-        <span>Camera</span>
-
-    </button>
-
-    <div class="attach-menu-divider" role="separator"></div>
-
-    <button id="generateImage" class="attach-item media-generate-action" type="button">
-        <span class="media-generate-image-icon" aria-hidden="true">
-            <i class="fa-solid fa-image"></i>
-            <i class="fa-solid fa-sparkles"></i>
-        </span>
-        <span>Generate image</span>
-    </button>
-
-    <button id="generateVideo" class="attach-item media-generate-action" type="button">
-        <i class="fa-solid fa-film" aria-hidden="true"></i>
-        <span>Generate video</span>
-    </button>
-
-    <button id="generateVideoWithVoice" class="attach-item media-generate-action" type="button">
-        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
-        <span>Video + Voice</span>
-    </button>
-
-</div>
 
         </div>
 
@@ -722,6 +839,7 @@
         <nav class="settings-nav" aria-label="Settings sections" role="tablist">
             <button class="settings-nav-item is-active" type="button" role="tab" aria-selected="true" aria-controls="settingsGeneralSection" id="settingsGeneralTab" data-settings-section="general"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>General</span></button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsAppearanceSection" id="settingsAppearanceTab" data-settings-section="appearance"><i class="fa-solid fa-palette" aria-hidden="true"></i><span>Appearance</span></button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsInterfaceSection" id="settingsInterfaceTab" data-settings-section="interface"><i class="fa-solid fa-window-maximize" aria-hidden="true"></i><span>Interface</span></button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsAccountSection" id="settingsAccountTab" data-settings-section="account"><i class="fa-solid fa-user" aria-hidden="true"></i><span>Account</span></button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPrivacySection" id="settingsPrivacyTab" data-settings-section="privacy"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>Privacy</span></button>
         </nav>
@@ -771,6 +889,7 @@
             <div class="appearance-theme-options" role="group" aria-label="Theme">
                 <button class="appearance-theme-option" type="button" data-theme-choice="dark"><i class="fa-solid fa-moon" aria-hidden="true"></i><span>Dark</span></button>
                 <button class="appearance-theme-option" type="button" data-theme-choice="light"><i class="fa-solid fa-sun" aria-hidden="true"></i><span>Light</span></button>
+                <button class="appearance-theme-option" type="button" data-theme-choice="system"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i><span>System</span></button>
                 <button class="appearance-theme-option" type="button" data-theme-choice="glass"><i class="fa-solid fa-gem" aria-hidden="true"></i><span>Frosted Glass</span></button>
             </div>
         </div>
@@ -802,6 +921,62 @@
                 <button type="button" class="accent-swatch" data-accent="#4f8cff" aria-label="Ocean blue" title="Ocean blue"></button><button type="button" class="accent-swatch" data-accent="#16a085" aria-label="Teal" title="Teal"></button><button type="button" class="accent-swatch" data-accent="#d9903d" aria-label="Amber" title="Amber"></button><button type="button" class="accent-swatch" data-accent="#cf6475" aria-label="Rose" title="Rose"></button><button type="button" class="accent-swatch" data-accent="#718096" aria-label="Graphite" title="Graphite"></button>
             </div>
             <button id="resetAppearance" class="appearance-reset" type="button">Reset Default</button>
+        </div>
+    </section>
+
+    <section id="settingsInterfaceSection" class="settings-section settings-tab-panel settings-interface-section" role="tabpanel" aria-labelledby="settingsInterfaceTab" data-settings-panel="interface" hidden>
+        <h3>Interface</h3>
+        <p class="settings-section-intro">Choose how the main Veyro workspace is arranged.</p>
+        <div class="interface-settings-grid">
+            <section class="interface-settings-card" aria-labelledby="interfaceTopbarTitle">
+                <div class="interface-settings-copy">
+                    <h4 id="interfaceTopbarTitle">Top Bar</h4>
+                    <p>Desktop resizing keeps your custom height. Phone visibility applies only on mobile.</p>
+                </div>
+                <div class="interface-setting-row interface-desktop-only">
+                    <span>Desktop</span>
+                    <div class="interface-segmented" role="group" aria-label="Desktop top bar visibility">
+                        <button type="button" data-interface-setting="desktop_topbar_mode" data-interface-value="visible" aria-pressed="{{ 'true' if user_preferences.desktop_topbar_mode != 'hidden' else 'false' }}">Visible</button>
+                        <button type="button" data-interface-setting="desktop_topbar_mode" data-interface-value="hidden" aria-pressed="{{ 'true' if user_preferences.desktop_topbar_mode == 'hidden' else 'false' }}">Hidden</button>
+                    </div>
+                </div>
+                <div class="interface-setting-row interface-mobile-only">
+                    <span>Phone</span>
+                    <div class="interface-segmented" role="group" aria-label="Mobile top bar visibility">
+                        <button type="button" data-interface-setting="mobile_topbar_visible" data-interface-value="true" aria-pressed="{{ 'true' if user_preferences.mobile_topbar_visible else 'false' }}">Visible</button>
+                        <button type="button" data-interface-setting="mobile_topbar_visible" data-interface-value="false" aria-pressed="{{ 'false' if user_preferences.mobile_topbar_visible else 'true' }}">Hidden</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="interface-settings-card" aria-labelledby="interfaceSidebarTitle">
+                <div class="interface-settings-copy">
+                    <h4 id="interfaceSidebarTitle">Sidebar</h4>
+                    <p>Showing the desktop sidebar restores its last custom width.</p>
+                </div>
+                <div class="interface-setting-row interface-desktop-only">
+                    <span>Desktop</span>
+                    <div class="interface-segmented" role="group" aria-label="Desktop sidebar visibility">
+                        <button type="button" data-interface-setting="desktop_sidebar_mode" data-interface-value="visible" aria-pressed="{{ 'true' if user_preferences.desktop_sidebar_mode != 'hidden' else 'false' }}">Visible</button>
+                        <button type="button" data-interface-setting="desktop_sidebar_mode" data-interface-value="hidden" aria-pressed="{{ 'true' if user_preferences.desktop_sidebar_mode == 'hidden' else 'false' }}">Hidden</button>
+                    </div>
+                </div>
+                <p class="interface-mobile-note interface-mobile-only">Use the menu button to open the phone sidebar.</p>
+            </section>
+
+            <section class="interface-settings-card" aria-labelledby="interfaceComposerTitle">
+                <div class="interface-settings-copy">
+                    <h4 id="interfaceComposerTitle">Composer</h4>
+                    <p>Choose one composer style for desktop and phone.</p>
+                </div>
+                <div class="interface-setting-row">
+                    <span>Composer style</span>
+                    <div class="interface-segmented" role="group" aria-label="Composer style">
+                        <button type="button" data-interface-setting="composer_mode" data-interface-value="normal" aria-pressed="{{ 'true' if user_preferences.composer_mode == 'normal' else 'false' }}">Normal</button>
+                        <button type="button" data-interface-setting="composer_mode" data-interface-value="compact" aria-pressed="{{ 'true' if user_preferences.composer_mode == 'compact' else 'false' }}">Compact</button>
+                    </div>
+                </div>
+            </section>
         </div>
     </section>
 
@@ -855,6 +1030,9 @@
 </div>
 
 <div id="skillsPanel" class="skills-menu" role="menu" aria-label="Skills" tabindex="-1" hidden>
+    <button id="skillsPanelDismiss" class="skills-panel-dismiss" type="button" aria-label="Close Skills notice" title="Close">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+    </button>
     <p id="skillsPanelMessage" class="skills-empty" role="status" aria-live="polite">No additional skills are available yet.</p>
 </div>
 
@@ -1177,7 +1355,10 @@
 
 </div>
 
-<script src="{{ url_for('static', filename='script_v2.js', v='stable-visible-frame-v1') }}"></script>
+<script src="{{ url_for('static', filename='notice_lifetime.js', v='notice-v3') }}"></script>
+<script src="{{ url_for('static', filename='script_v2.js', v='final-ui-v6') }}"></script>
+<script src="{{ url_for('static', filename='speech_to_text.js', v='live-transcription-v9') }}"></script>
+<script src="{{ url_for('static', filename='icon_motion.js', v='one-shot-v2') }}"></script>
 
 </body>
 

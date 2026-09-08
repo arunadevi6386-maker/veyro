@@ -20,7 +20,7 @@
             }
         }());
     </script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v='notice-v1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='scrollbars.css') }}">
 </head>
 <body>
@@ -190,6 +190,7 @@
 </dialog>
 
 <div class="toast-region" id="toastRegion" role="status" aria-live="polite" aria-atomic="true"></div>
-<script src="{{ url_for('static', filename='admin.js') }}" defer></script>
+<script src="{{ url_for('static', filename='notice_lifetime.js', v='notice-v3') }}" defer></script>
+<script src="{{ url_for('static', filename='admin.js', v='notice-v1') }}" defer></script>
 </body>
 </html>

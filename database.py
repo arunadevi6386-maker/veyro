@@ -379,6 +379,18 @@ def _migrate_user_preferences(cursor, conn):
                 CHECK (icon_size IN ('small', 'default', 'large')),
             response_style TEXT NOT NULL DEFAULT 'default'
                 CHECK (response_style IN ('default', 'concise', 'professional', 'friendly', 'technical')),
+            desktop_topbar_mode TEXT NOT NULL DEFAULT 'normal'
+                CHECK (desktop_topbar_mode IN ('normal', 'compact', 'hidden')),
+            mobile_topbar_visible INTEGER NOT NULL DEFAULT 1
+                CHECK (mobile_topbar_visible IN (0, 1)),
+            desktop_topbar_height INTEGER NOT NULL DEFAULT 48
+                CHECK (desktop_topbar_height BETWEEN 32 AND 96),
+            desktop_sidebar_mode TEXT NOT NULL DEFAULT 'normal'
+                CHECK (desktop_sidebar_mode IN ('normal', 'hidden')),
+            desktop_sidebar_width INTEGER NOT NULL DEFAULT 300
+                CHECK (desktop_sidebar_width BETWEEN 72 AND 440),
+            composer_mode TEXT NOT NULL DEFAULT 'normal'
+                CHECK (composer_mode IN ('normal', 'compact')),
             updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )
@@ -402,6 +414,36 @@ def _migrate_user_preferences(cursor, conn):
     if not _table_has_column(cursor, "user_preferences", "response_style"):
         cursor.execute(
             "ALTER TABLE user_preferences ADD COLUMN response_style TEXT NOT NULL DEFAULT 'default'"
+        )
+    if not _table_has_column(cursor, "user_preferences", "desktop_topbar_mode"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN desktop_topbar_mode TEXT NOT NULL DEFAULT 'normal' "
+            "CHECK (desktop_topbar_mode IN ('normal', 'compact', 'hidden'))"
+        )
+    if not _table_has_column(cursor, "user_preferences", "mobile_topbar_visible"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN mobile_topbar_visible INTEGER NOT NULL DEFAULT 1 "
+            "CHECK (mobile_topbar_visible IN (0, 1))"
+        )
+    if not _table_has_column(cursor, "user_preferences", "desktop_topbar_height"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN desktop_topbar_height INTEGER NOT NULL DEFAULT 48 "
+            "CHECK (desktop_topbar_height BETWEEN 32 AND 96)"
+        )
+    if not _table_has_column(cursor, "user_preferences", "desktop_sidebar_mode"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN desktop_sidebar_mode TEXT NOT NULL DEFAULT 'normal' "
+            "CHECK (desktop_sidebar_mode IN ('normal', 'hidden'))"
+        )
+    if not _table_has_column(cursor, "user_preferences", "desktop_sidebar_width"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN desktop_sidebar_width INTEGER NOT NULL DEFAULT 300 "
+            "CHECK (desktop_sidebar_width BETWEEN 72 AND 440)"
+        )
+    if not _table_has_column(cursor, "user_preferences", "composer_mode"):
+        cursor.execute(
+            "ALTER TABLE user_preferences ADD COLUMN composer_mode TEXT NOT NULL DEFAULT 'normal' "
+            "CHECK (composer_mode IN ('normal', 'compact'))"
         )
     conn.commit()
 
@@ -2252,9 +2294,18 @@ USER_PREFERENCE_DEFAULTS = {
     "text_size": "default",
     "icon_size": "default",
     "response_style": "default",
+    "desktop_topbar_mode": "normal",
+    "mobile_topbar_visible": True,
+    "desktop_topbar_height": 48,
+    "desktop_sidebar_mode": "normal",
+    "desktop_sidebar_width": 300,
+    "composer_mode": "normal",
 }
 
 USER_PREFERENCE_SIZE_VALUES = frozenset({"small", "default", "large"})
+USER_PREFERENCE_TOPBAR_MODES = frozenset({"normal", "compact", "hidden"})
+USER_PREFERENCE_SIDEBAR_MODES = frozenset({"normal", "hidden"})
+USER_PREFERENCE_COMPOSER_MODES = frozenset({"normal", "compact"})
 USER_PREFERENCE_RESPONSE_STYLES = frozenset({"default", "concise", "professional", "friendly", "technical"})
 
 
@@ -2273,7 +2324,10 @@ def get_user_preferences(user_id):
         row = conn.execute(
             """
             SELECT send_with_enter, confirm_chat_delete, auto_scroll_latest, think_enabled,
-                   deep_research_enabled, text_size, icon_size, response_style
+                   deep_research_enabled, text_size, icon_size, response_style,
+                   desktop_topbar_mode, mobile_topbar_visible
+                   , desktop_topbar_height, desktop_sidebar_mode, desktop_sidebar_width,
+                   composer_mode
             FROM user_preferences
             WHERE user_id = ?
             """,
@@ -2290,6 +2344,28 @@ def get_user_preferences(user_id):
             "text_size": row["text_size"] if row["text_size"] in USER_PREFERENCE_SIZE_VALUES else "default",
             "icon_size": row["icon_size"] if row["icon_size"] in USER_PREFERENCE_SIZE_VALUES else "default",
             "response_style": row["response_style"] if row["response_style"] in USER_PREFERENCE_RESPONSE_STYLES else "default",
+            "desktop_topbar_mode": row["desktop_topbar_mode"] if row["desktop_topbar_mode"] in USER_PREFERENCE_TOPBAR_MODES else "normal",
+            "mobile_topbar_visible": bool(row["mobile_topbar_visible"]),
+            "desktop_topbar_height": (
+                int(row["desktop_topbar_height"])
+                if 32 <= int(row["desktop_topbar_height"]) <= 96
+                else 48
+            ),
+            "desktop_sidebar_mode": (
+                row["desktop_sidebar_mode"]
+                if row["desktop_sidebar_mode"] in USER_PREFERENCE_SIDEBAR_MODES
+                else "normal"
+            ),
+            "desktop_sidebar_width": (
+                int(row["desktop_sidebar_width"])
+                if 72 <= int(row["desktop_sidebar_width"]) <= 440
+                else 300
+            ),
+            "composer_mode": (
+                row["composer_mode"]
+                if row["composer_mode"] in USER_PREFERENCE_COMPOSER_MODES
+                else "normal"
+            ),
         }
     finally:
         conn.close()

@@ -112,7 +112,7 @@ class HistoryManagementFrontendTests(unittest.TestCase):
         sidebar_nav = template.split('<nav class="sidebar-menu">', 1)[1].split("</nav>", 1)[0]
         history_open_scope = script.split("function openHistoryPanel()", 1)[1].split("function closeHistoryPanel()", 1)[0]
         history_close_scope = script.split("function closeHistoryPanel()", 1)[1].split("function positionSkillsPanel", 1)[0]
-        skills_open_scope = script.split("function openSkillsPanel(trigger)", 1)[1].split("function closeSkillsPanel", 1)[0]
+        skills_open_scope = script.split("function openSkillsPanel(trigger,", 1)[1].split("function closeSkillsPanel", 1)[0]
         skills_close_scope = script.split("function closeSkillsPanel", 1)[1].split("function showHistoryRowMenu", 1)[0]
 
         self.assertIn('id="skillsNav"', template)

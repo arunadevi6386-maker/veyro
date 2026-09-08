@@ -135,11 +135,19 @@ function setStatus(message) {
 
 function toast(message, kind = "success") {
     if (!toastRegion) return;
-    const item = element("div", { className: `toast ${kind}`, text: message });
+    const item = element("div", { className: `toast ${kind}` });
     toastRegion.appendChild(item);
-    window.setTimeout(function () {
-        item.remove();
-    }, 4200);
+    if (window.VeyroNoticeLifetime?.show) {
+        window.VeyroNoticeLifetime.show({
+            surface: item,
+            message,
+            type: kind,
+            removeOnDismiss: true,
+            dismissLabel: "Dismiss notification",
+        });
+        return;
+    }
+    item.textContent = message;
 }
 
 
