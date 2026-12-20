@@ -13,6 +13,7 @@ from services.model_router import (
     TEXT_GENERAL,
     TEXT_REASONING,
     VISION,
+    ModelCandidate,
     ProviderCooldown,
     VeyroModelRouter,
 )
@@ -77,7 +78,7 @@ class ProviderRouterFoundationTests(unittest.TestCase):
             "services.ai.cloudflare_text"
         ) as cloudflare_call, patch(
             "services.ai.openrouter_client.chat.completions.create",
-            return_value=MagicMock(choices=[MagicMock(message=MagicMock(content="VEYRO_OK"))]),
+            return_value=MagicMock(choices=[MagicMock(finish_reason="stop", message=MagicMock(content="VEYRO_OK"))]),
         ):
             answer = ai.complete_text(
                 [{"role": "user", "content": "Reply with exactly: VEYRO_OK"}],
@@ -96,6 +97,49 @@ class ProviderRouterFoundationTests(unittest.TestCase):
                 ai.complete_text([], request_class=TEXT_FAST)
 
         completion.assert_called_once()
+
+    def test_authentication_failure_quarantines_provider_aliases_and_uses_independent_fallback(self):
+        cooldown = ProviderCooldown()
+        candidates = (
+            ModelCandidate("openrouter", "alias-a", TEXT_GENERAL, "test", "test", True, True, True),
+            ModelCandidate("openrouter", "alias-b", TEXT_GENERAL, "test", "test", True, True, True),
+            ModelCandidate("nvidia", "independent", TEXT_GENERAL, "test", "test", True, True, True),
+        )
+
+        class StubRouter:
+            def __init__(self):
+                self.cooldown = cooldown
+
+            def route(self, _task):
+                return tuple(
+                    item for item in candidates
+                    if self.cooldown.is_available(item.provider, item.model)
+                )
+
+            def candidates(self, _task):
+                return candidates
+
+        def dispatch(provider, model, *_args):
+            if provider == "openrouter":
+                raise ai.ProviderAuthenticationError(provider, TEXT_GENERAL)
+            return "independent fallback"
+
+        router = StubRouter()
+        with patch.object(ai, "_MODEL_ROUTER", router), patch(
+            "services.ai._run_text_provider", side_effect=dispatch,
+        ) as provider_call:
+            self.assertEqual(
+                ai.complete_text([], request_class=TEXT_GENERAL),
+                "independent fallback",
+            )
+
+        self.assertEqual(
+            [(call.args[0], call.args[1]) for call in provider_call.call_args_list],
+            [("openrouter", "alias-a"), ("nvidia", "independent")],
+        )
+        self.assertTrue(cooldown.authentication_quarantined("openrouter"))
+        self.assertFalse(cooldown.is_available("openrouter", "alias-b"))
+        self.assertTrue(cooldown.is_available("nvidia", "independent"))
 
     def test_duplicate_fast_candidate_is_not_retried_after_a_429(self):
         router = self._router(
@@ -123,11 +167,96 @@ class ProviderRouterFoundationTests(unittest.TestCase):
         self.assertEqual(caught.exception.retry_after, 3)
         completion.assert_called_once()
 
+    def test_reasoning_429_cools_only_failed_model_and_uses_next_eligible_provider(self):
+        cooldown = ProviderCooldown(1, 30)
+        candidates = (
+            ModelCandidate(
+                "openrouter", "openrouter/free", TEXT_REASONING,
+                "primary", "free_allocation", True, True, True,
+            ),
+            ModelCandidate(
+                "nvidia", "verified/reasoner", TEXT_REASONING,
+                "fallback", "paid_or_unknown", True, True, True,
+            ),
+        )
+
+        class StubRouter:
+            def __init__(self):
+                self.cooldown = cooldown
+
+            def candidates(self, _task):
+                return candidates
+
+            def route(self, _task):
+                return tuple(
+                    item for item in candidates
+                    if self.cooldown.is_available(item.provider, item.model)
+                )
+
+        def dispatch(provider, model, *_args):
+            if provider == "openrouter":
+                raise ai.ProviderRateLimitError(provider, TEXT_REASONING)
+            return "reasoning fallback"
+
+        with patch.object(ai, "_MODEL_ROUTER", StubRouter()), patch(
+            "services.ai._run_text_provider", side_effect=dispatch,
+        ) as provider_call:
+            self.assertEqual(
+                ai.complete_text([], request_class=TEXT_REASONING),
+                "reasoning fallback",
+            )
+
+        self.assertEqual(
+            [(call.args[0], call.args[1]) for call in provider_call.call_args_list],
+            [("openrouter", "openrouter/free"), ("nvidia", "verified/reasoner")],
+        )
+        self.assertFalse(cooldown.is_available("openrouter", "openrouter/free"))
+        self.assertTrue(cooldown.is_available("nvidia", "verified/reasoner"))
+
+    def test_reasoning_cooldown_does_not_remove_fast_gemini_or_other_models(self):
+        cooldown = ProviderCooldown(1, 30)
+        router = VeyroModelRouter({
+            "GEMINI_API_KEY": "gemini-test-key",
+            "OPENROUTER_API_KEY": "openrouter-test-key",
+        }, cooldown=cooldown)
+        cooldown.record_transient_failure("openrouter", "openrouter/free")
+
+        self.assertEqual(
+            [(item.provider, item.model) for item in router.route(TEXT_REASONING)],
+            [("gemini", ai.DEFAULT_GEMINI_CHAT_MODEL)],
+        )
+        self.assertEqual(
+            [(item.provider, item.model) for item in router.route(TEXT_FAST)],
+            [
+                ("gemini", "gemini-flash-lite-latest"),
+                ("openrouter", "dots-studio/dots-3-note-preview:free"),
+            ],
+        )
+
+    def test_empty_reasoning_route_returns_retryable_unavailable_error(self):
+        class EmptyRouter:
+            cooldown = ProviderCooldown()
+
+            @staticmethod
+            def candidates(_task):
+                return ()
+
+            @staticmethod
+            def route(_task):
+                return ()
+
+        with patch.object(ai, "_MODEL_ROUTER", EmptyRouter()):
+            with self.assertRaises(ai.ProviderUnavailableError) as caught:
+                ai.complete_text([], request_class=TEXT_REASONING)
+
+        self.assertEqual(caught.exception.status_code, 503)
+        self.assertEqual(caught.exception.stage, TEXT_REASONING)
+
     def test_normal_and_smart_keep_their_existing_request_classes(self):
         router = self._router()
         with patch.object(ai, "_MODEL_ROUTER", router), patch(
             "services.ai._openrouter_completion",
-            return_value=MagicMock(choices=[MagicMock(message=MagicMock(content="ok"))]),
+            return_value=MagicMock(choices=[MagicMock(finish_reason="stop", message=MagicMock(content="ok"))]),
         ) as completion:
             self.assertEqual(ai.complete_text([], request_class=TEXT_GENERAL), "ok")
             self.assertEqual(ai.complete_text([], request_class=TEXT_REASONING), "ok")
@@ -182,7 +311,7 @@ class ProviderRouterFoundationTests(unittest.TestCase):
         self.assertTrue(ai.last_result_metadata()["fallback_used"])
 
     def test_dynamic_openrouter_free_omits_incompatible_reasoning_extension(self):
-        response = MagicMock(choices=[MagicMock(message=MagicMock(content="ok"))])
+        response = MagicMock(choices=[MagicMock(finish_reason="stop", message=MagicMock(content="ok"))])
         with patch("services.ai._openrouter_completion", return_value=response) as completion:
             self.assertEqual(
                 ai._openrouter_text([], 0, 8, "openrouter/free", TEXT_FAST).final_text,
@@ -248,7 +377,7 @@ class ProviderRouterFoundationTests(unittest.TestCase):
     @patch("services.ai.requests.post")
     def test_cloudflare_errors_are_sanitized(self, post):
         post.return_value = MagicMock(status_code=401, headers={})
-        with self.assertRaises(ai.ProviderUnavailableError) as caught:
+        with self.assertRaises(ai.ProviderAuthenticationError) as caught:
             ai.cloudflare_text([], 0.1, 10, model="@cf/zai-org/glm-4.7-flash")
         self.assertNotIn("token", str(caught.exception).lower())
 

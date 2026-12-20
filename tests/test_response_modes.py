@@ -8,8 +8,16 @@ from tests._database_isolation import activate_test_database
 activate_test_database()
 
 from app import app
-from database import create_conversation, create_user, delete_user, get_user_by_email, load_message_records
-from services.ai import MAX_TOKENS, NORMAL_CHAT_MAX_TOKENS
+from database import (
+    create_conversation,
+    create_user,
+    delete_user,
+    get_user_by_email,
+    load_message_records,
+    save_message,
+    update_user_preferences,
+)
+from services.ai import MAX_TOKENS, NORMAL_CHAT_MAX_TOKENS, ProviderUnavailableError
 from services.model_router import (
     RESPONSE_MODE_FAST,
     RESPONSE_MODE_NORMAL,
@@ -18,6 +26,8 @@ from services.model_router import (
     TEXT_GENERAL,
     TEXT_REASONING,
     normalize_response_mode,
+    resolve_effective_text_mode,
+    text_request_class_for_effective_mode,
     text_request_class_for_mode,
 )
 
@@ -38,6 +48,24 @@ class ResponseModePolicyTests(unittest.TestCase):
         self.assertEqual(text_request_class_for_mode("normal"), TEXT_GENERAL)
         self.assertEqual(text_request_class_for_mode("smart"), TEXT_REASONING)
         self.assertEqual(text_request_class_for_mode("unexpected"), TEXT_GENERAL)
+
+    def test_effective_mode_is_authoritative_with_legacy_flag_compatibility(self):
+        self.assertEqual(
+            resolve_effective_text_mode(
+                "fast", response_mode="fast", think_enabled=True,
+            ),
+            "fast",
+        )
+        self.assertEqual(
+            resolve_effective_text_mode(
+                None, response_mode="fast", think_enabled=True,
+            ),
+            "think",
+        )
+        self.assertEqual(text_request_class_for_effective_mode("fast"), TEXT_FAST)
+        self.assertEqual(text_request_class_for_effective_mode("normal"), TEXT_GENERAL)
+        for mode in ("smart", "think", "deep_think", "deep_research"):
+            self.assertEqual(text_request_class_for_effective_mode(mode), TEXT_REASONING)
 
 
 class ResponseModeRouteTests(unittest.TestCase):
@@ -67,10 +95,63 @@ class ResponseModeRouteTests(unittest.TestCase):
             response = self.client.post("/ask", data={
                 "message": f"Message for {mode}",
                 "response_mode": mode,
+                "effective_mode": mode,
             })
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.get_json()["response_mode"], mode)
+            self.assertEqual(response.get_json()["effective_mode"], mode)
             self.assertEqual(complete.call_args.kwargs["request_class"], request_class)
+
+    @patch("app.enforce_limit", return_value=None)
+    @patch("app.complete_text", return_value="Fast response")
+    def test_explicit_fast_current_turn_wins_over_stale_think_flag(self, complete, _limited):
+        response = self.client.post("/ask", data={
+            "message": "hlo",
+            "response_mode": "fast",
+            "effective_mode": "fast",
+            "think_enabled": "true",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["effective_mode"], "fast")
+        self.assertFalse(response.get_json()["think_enabled"])
+        self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_FAST)
+        self.assertEqual(complete.call_args.kwargs["max_tokens"], NORMAL_CHAT_MAX_TOKENS)
+        self.assertNotIn("Think capability: Enabled", complete.call_args.args[0][0]["content"])
+
+    @patch("app.enforce_limit", return_value=None)
+    @patch("app.complete_text", return_value="Regenerated fast response")
+    def test_regenerate_preserves_its_intended_fast_policy_with_stale_think_setting(self, complete, _limited):
+        save_message(self.conversation, "user", "Original question")
+        assistant_id = save_message(self.conversation, "assistant", "Original response")
+        update_user_preferences(self.user["id"], {"think_enabled": True})
+
+        response = self.client.post("/regenerate_response", json={
+            "conversation_id": self.conversation,
+            "assistant_message_id": assistant_id,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_FAST)
+
+    @patch("app.enforce_limit", return_value=None)
+    @patch(
+        "app.complete_text",
+        side_effect=ProviderUnavailableError("configured", TEXT_REASONING, 503),
+    )
+    def test_empty_reasoning_route_maps_to_clear_retryable_503(self, _complete, _limited):
+        response = self.client.post("/ask", data={
+            "message": "Reason about this",
+            "response_mode": "smart",
+            "effective_mode": "smart",
+        })
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json(), {
+            "error": "AI service timed out or is unavailable. Please try again.",
+            "error_code": "ai_service_unavailable",
+            "retryable": True,
+        })
 
     @patch("app.enforce_limit", return_value=None)
     @patch("app.complete_text", return_value="Normal response")
@@ -163,8 +244,11 @@ class ResponseModeFrontendTests(unittest.TestCase):
         self.assertNotIn('responseModeMenu', control_scope)
         self.assertIn('id="responseModeSlider"', control_scope)
         self.assertIn('min="0" max="2" step="1"', control_scope)
-        self.assertEqual(control_scope.count('data-response-mode-marker="'), 3)
         self.assertEqual(control_scope.count('data-response-mode-label="'), 3)
+        self.assertIn('id="responseModeOpticalSlider"', control_scope)
+        self.assertIn('viewBox="0 0 360 83"', control_scope)
+        self.assertEqual(control_scope.count('class="response-mode-dot"'), 3)
+        self.assertIn('feDisplacementMap', control_scope)
         self.assertIn('class="response-mode-capabilities"', control_scope)
         self.assertIn('id="thinkToggle"', control_scope)
         self.assertIn('id="deepResearchToggle"', control_scope)
@@ -178,10 +262,19 @@ class ResponseModeFrontendTests(unittest.TestCase):
         self.assertIn('RESPONSE_MODE_STORAGE_KEY = "veyro-response-mode"', script)
         self.assertIn('responseMode = normaliseResponseMode(localStorage.getItem(RESPONSE_MODE_STORAGE_KEY));', script)
         self.assertIn('formData.append("response_mode", snapshot.responseMode);', script)
+        self.assertIn('formData.append("effective_mode", snapshot.effectiveMode);', script)
         self.assertIn('responseMode: normaliseResponseMode(selectedResponseMode)', script)
+        self.assertIn('effectiveMode: currentEffectiveTextMode()', script)
         self.assertIn('responseModeButton.addEventListener("click"', script)
         self.assertIn('responseModeSlider.addEventListener("input"', script)
-        self.assertIn('setResponseMode(modes[Math.max(0, Math.min(modes.length - 1, Number(responseModeSlider.value) || 0))]);', script)
+        self.assertIn('responseModeSelectIndex(index);', script)
+        self.assertIn('requestAnimationFrame(frame)', script)
+        self.assertIn('createResponseModeDisplacementTexture', script)
+        self.assertIn('feDisplacementMap', (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8"))
+        set_mode_scope = script.split("function setResponseMode", 1)[1].split("try {\n    responseMode", 1)[0]
+        self.assertIn("effectiveTextModeOverride = responseMode", set_mode_scope)
+        self.assertIn('saveUserPreference("think_enabled", false', set_mode_scope)
+        self.assertIn('localStorage.setItem(RESPONSE_MODE_STORAGE_KEY, responseMode)', set_mode_scope)
         self.assertIn('document.addEventListener("pointerdown"', response_mode_script)
         self.assertIn('!responseModeControl?.contains(event.target)', response_mode_script)
         self.assertIn('event.key === "Escape"', response_mode_script)
@@ -192,11 +285,11 @@ class ResponseModeFrontendTests(unittest.TestCase):
         self.assertIn("position: absolute;", response_mode_css)
         self.assertIn("right: 0;", response_mode_css)
         self.assertIn("bottom: calc(100% + 8px);", response_mode_css)
-        self.assertIn('linear-gradient(to right, var(--accent-color)', response_mode_css)
-        self.assertIn('::-webkit-slider-thumb', response_mode_css)
-        self.assertIn('.response-mode-slider-markers', response_mode_css)
-        self.assertIn('right: 10px;', response_mode_css)
-        self.assertIn('left: 10px;', response_mode_css)
+        self.assertIn('.response-mode-optical-slider', response_mode_css)
+        self.assertIn('.response-mode-lens-rim', response_mode_css)
+        self.assertIn('touch-action: none;', response_mode_css)
+        self.assertNotIn('linear-gradient(to right, var(--accent-color)', response_mode_css)
+        self.assertNotIn('::-webkit-slider-thumb', response_mode_css)
         self.assertIn('html[data-theme="dark"] .response-mode-popover', css)
         self.assertIn('background: #182337;', css)
         self.assertIn('html[data-theme="light"] .response-mode-popover', css)
@@ -206,9 +299,9 @@ class ResponseModeFrontendTests(unittest.TestCase):
         self.assertIn("backdrop-filter: blur(var(--glass-blur))", glass_scope)
         response_mode_scope = css.split("COMPOSER RESPONSE MODES", 1)[1].split("FINAL ICON, MODE PILL + RECENT CHAT POLISH", 1)[0]
         mobile_scope = response_mode_scope.rsplit("@media (max-width: 768px)", 1)[1]
-        self.assertIn("width: clamp(220px, 66vw, 248px);", mobile_scope)
+        self.assertIn("width: min(360px, calc(100vw - 24px));", mobile_scope)
         self.assertIn("max-width: calc(100vw - 24px);", mobile_scope)
-        self.assertIn(".response-mode-slider { height: 32px; }", mobile_scope)
+        self.assertIn(".response-mode-optical-slider", mobile_scope)
 
     def test_visible_response_mode_pill_scales_without_resizing_the_composer_hit_area(self):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")

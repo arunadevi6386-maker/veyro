@@ -11,8 +11,12 @@
             const theme = localStorage.getItem("veyro-theme");
             const accent = localStorage.getItem("veyro-accent");
             const opacity = Number(localStorage.getItem("veyro-glass-opacity"));
-            root.dataset.theme = ["light", "glass"].includes(theme) ? theme : "dark";
-            if (/^#[0-9a-f]{6}$/i.test(accent || "")) {
+            const preference = ["system", "dark", "light", "glass", "monochrome"].includes(theme) ? theme : "dark";
+            root.dataset.themePreference = preference;
+            root.dataset.theme = preference === "system"
+                ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
+                : preference;
+            if (root.dataset.theme !== "monochrome" && /^#[0-9a-f]{6}$/i.test(accent || "")) {
                 root.style.setProperty("--accent-color", accent);
             }
             if (Number.isFinite(opacity) && opacity >= 0 && opacity <= 80) {
@@ -20,6 +24,7 @@
             }
         }());
     </script>
+    <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
     <link rel="stylesheet" href="{{ url_for('static', filename='admin.css', v='notice-v1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='scrollbars.css') }}">
 </head>

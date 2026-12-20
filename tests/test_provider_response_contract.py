@@ -13,6 +13,7 @@ from database import create_conversation, create_user, delete_user, get_user_by_
 from services import ai
 from services.model_router import ModelCandidate, ProviderCooldown, TEXT_GENERAL, TEXT_REASONING
 from services.provider_errors import (
+    ProviderAuthenticationError,
     ProviderInvalidRequestError,
     ProviderOutputSafetyError,
     ProviderRateLimitError,
@@ -81,6 +82,7 @@ class ProviderResultUnitTests(unittest.TestCase):
 
     def test_failure_policy_table_keeps_rate_limit_semantics_exclusive(self):
         cases = (
+            (ProviderAuthenticationError("test", TEXT_GENERAL), 503, True),
             (ProviderRateLimitError("test", TEXT_GENERAL), 429, True),
             (ProviderUnavailableError("test", TEXT_GENERAL), 503, True),
             (ProviderResponseFormatError("test", TEXT_GENERAL), 502, True),
@@ -111,6 +113,7 @@ class AskProviderFailureHttpTests(unittest.TestCase):
 
     def test_provider_failures_have_explicit_non_overlapping_http_statuses(self):
         cases = (
+            (ProviderAuthenticationError("test", TEXT_GENERAL), 503),
             (ProviderRateLimitError("test", TEXT_GENERAL), 429),
             (ProviderUnavailableError("test", TEXT_GENERAL), 503),
             (ProviderResponseFormatError("test", TEXT_GENERAL), 502),
@@ -128,7 +131,9 @@ class AskProviderFailureHttpTests(unittest.TestCase):
     def test_nvidia_http_200_benign_final_response_never_becomes_false_429(self):
         """Regression: valid NVIDIA 200 final text must reach /ask as success."""
         router = _StaticRouter(("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b"))
-        with patch.object(ai, "_MODEL_ROUTER", router), patch("app.enforce_limit", return_value=None), patch(
+        with patch.object(ai, "_MODEL_ROUTER", router), patch.object(
+            ai, "NVIDIA_API_KEY", "test-only-no-network",
+        ), patch("app.enforce_limit", return_value=None), patch(
             "services.nvidia_provider.requests.post", return_value=_nvidia_success("Hello! I am Veyro."),
         ):
             response = self.client.post("/ask", data={"message": "hwo r u"})
@@ -150,7 +155,9 @@ class AskProviderFailureHttpTests(unittest.TestCase):
                 "content": "Eleven", "reasoning_content": private_reasoning,
             }}]},
         )
-        with patch.object(ai, "_MODEL_ROUTER", router), patch("app.enforce_limit", return_value=None), patch(
+        with patch.object(ai, "_MODEL_ROUTER", router), patch.object(
+            ai, "NVIDIA_API_KEY", "test-only-no-network",
+        ), patch("app.enforce_limit", return_value=None), patch(
             "services.nvidia_provider.requests.post", return_value=response_payload,
         ):
             response = self.client.post("/ask", data={

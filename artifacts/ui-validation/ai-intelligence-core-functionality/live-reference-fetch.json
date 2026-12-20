@@ -1,0 +1,23 @@
+{
+  "count": 3,
+  "items": [
+    {
+      "source_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg/330px-Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail",
+      "caption": "The Eiffel Tower stands tall against a clear blue sky, with lush green trees lining the foreground and a few buildings visible in the distance.",
+      "mime_type": "image/jpeg",
+      "size": 34714
+    },
+    {
+      "source_url": "https://i.natgeofe.com/k/c41b4f59-181c-4747-ad20-ef69987c8d59/eiffel-tower-night.jpg?wp=1&w=1084.125&h=1627.5",
+      "caption": "The Eiffel Tower is illuminated with golden and white lights against a dark night sky, reflected in the water below, with bare tree branches framing the scene.",
+      "mime_type": "image/jpeg",
+      "size": 296142
+    },
+    {
+      "source_url": "https://cdn.britannica.com/31/255531-050-B7E07090/eiffel-tower-paris-france-champ-de-mars-view.jpg",
+      "caption": "A view of the Eiffel Tower in Paris, France, with the Seine River flowing beneath multiple bridges, surrounded by green trees and the city skyline extending into the distance.",
+      "mime_type": "image/jpeg",
+      "size": 318551
+    }
+  ]
+}

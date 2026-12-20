@@ -25,27 +25,29 @@ def desktop_css() -> str:
     return CSS.split(start, 1)[1].split(end, 1)[0]
 
 
-def test_01_primary_action_has_no_current_voice_state():
-    state = function_scope("mobileCompactPrimaryActionState()", "scheduleMobileCompactPrimaryActionUpdate()")
+def test_01_primary_action_uses_voice_for_an_empty_idle_composer():
+    state = function_scope("primaryComposerActionState()", "schedulePrimaryComposerActionUpdate()")
     activate = function_scope("activateMobileCompactPrimaryAction()", "beginMobileCompactPrimaryGesture(event)")
-    assert 'return composerHasSendableContent() ? "send" : "idle"' in state
-    assert '"voice"' not in state
+    assert 'return composerHasSendableContent() ? "send" : "voice"' in state
+    assert 'if (state === "voice") return handleVoiceEntry()' in activate
     assert 'invokeMobileCompactQuickAction("speech")' not in activate
 
 
-def test_02_empty_compact_initially_renders_the_send_icon():
+def test_02_empty_compact_initially_renders_the_voice_icon():
     button = TEMPLATE.split('id="sendBtn"', 1)[1].split("</button>", 1)[0]
-    assert 'data-primary-action="idle"' in button
-    assert 'fa-paper-plane' in button
-    render = function_scope("renderMobileCompactPrimaryAction()", "setMobileCompactGestureState(state)")
-    assert 'if (state === "idle")' in render
-    assert 'icon.className = "fa-solid fa-paper-plane"' in render
+    assert 'data-primary-action="voice"' in button
+    assert 'fa-wave-square' in button
+    render = function_scope("renderPrimaryComposerAction()", "setMobileCompactGestureState(state)")
+    assert 'if (state === "voice")' in render
+    assert 'icon.className = "fa-solid fa-wave-square"' in render
 
 
-def test_03_empty_primary_tap_is_a_safe_no_op():
+def test_03_empty_primary_tap_uses_only_the_isolated_voice_entry():
     activate = function_scope("activateMobileCompactPrimaryAction()", "beginMobileCompactPrimaryGesture(event)")
-    assert 'if (state !== "send") return false' in activate
-    assert activate.index('if (state !== "send") return false') < activate.index("sendMessage()")
+    voice = function_scope("handleVoiceEntry()", "handleSendButtonPointerDown(event)")
+    assert 'if (state === "voice") return handleVoiceEntry()' in activate
+    assert "VeyroVoiceMode?.open" in voice
+    assert "VeyroSpeechToText" not in voice
 
 
 def test_04_empty_hold_gesture_still_opens_the_rail_without_invoking_it():
@@ -73,17 +75,17 @@ def test_06_valid_attachment_without_text_is_sendable():
 
 def test_07_arrows_require_empty_idle_state_and_closed_rail():
     scope = phone_css()
-    assert 'data-primary-action="idle"' in scope
+    assert 'data-primary-action="voice"' in scope
     assert '[data-gesture-state="idle"] .mobile-compact-gesture-hint' in scope
     assert 'opacity: .2' in scope
 
 
 def test_08_sendability_update_removes_the_idle_arrow_condition():
-    render = function_scope("renderMobileCompactPrimaryAction()", "setMobileCompactGestureState(state)")
+    render = function_scope("renderPrimaryComposerAction()", "setMobileCompactGestureState(state)")
     assert 'mobileCompactActionCluster.dataset.primaryAction = state' in render
     assert 'sendBtn.dataset.primaryAction = state' in render
-    assert 'if (state === "idle")' in render
-    assert 'scheduleMobileCompactPrimaryActionUpdate()' in SCRIPT
+    assert 'if (state === "voice")' in render
+    assert 'schedulePrimaryComposerActionUpdate()' in SCRIPT
 
 
 def test_09_rail_contains_only_vision_and_enabled_speech():
@@ -127,7 +129,7 @@ def test_13_callout_suppression_does_not_disable_chat_selection_globally():
     assert '.message.user' not in scope
     assert '.message.ai' not in scope
     assert '#chat {' not in scope.split('-webkit-touch-callout: none', 1)[0]
-    callout_owner = SCRIPT.split('["contextmenu", "dragstart"]', 1)[1].split("if (input)", 1)[0]
+    callout_owner = SCRIPT.split('["contextmenu", "dragstart"]', 1)[1].split("\n});", 1)[0]
     assert "mobileCompactActionCluster?.addEventListener" in callout_owner
     assert "document.addEventListener" not in callout_owner
 
@@ -282,7 +284,7 @@ def test_27_native_message_selection_and_ask_veyro_remain_enabled():
 def test_28_send_and_hold_gesture_contracts_are_unchanged():
     activate = function_scope("activateMobileCompactPrimaryAction()", "beginMobileCompactPrimaryGesture(event)")
     hold = function_scope("beginMobileCompactPrimaryGesture(event)", "mobileCompactQuickActionAtPoint(clientX, clientY)")
-    assert 'if (state !== "send") return false' in activate
+    assert 'state !== "send" && state !== "media"' in activate
     assert 'sendMessage()' in activate
     assert 'MOBILE_COMPACT_PRIMARY_HOLD_MS = 300' in SCRIPT
     assert 'window.setTimeout' in hold
@@ -292,11 +294,11 @@ def test_28_send_and_hold_gesture_contracts_are_unchanged():
 def test_29_phone_send_surface_blocks_chat_text_without_a_second_shell():
     scope = phone_css()
     surface = scope.split('.bottom #sendBtn::before {', 1)[1].split('}', 1)[0]
-    idle = scope.split('.bottom #sendBtn[data-primary-action="idle"] {', 1)[1].split('}', 1)[0]
+    voice = scope.split('.bottom #sendBtn[data-primary-action="voice"] {', 1)[1].split('}', 1)[0]
     button = scope.split('.bottom #sendBtn {', 1)[1].split('}', 1)[0]
     assert 'background: var(--workspace-row-bg, #202d42)' in surface
     assert 'backdrop-filter: blur(18px)' in surface
-    assert 'opacity: 1' in idle
+    assert 'opacity: 1' in voice
     assert 'display: grid !important' in button
     assert 'place-items: center' in button
 

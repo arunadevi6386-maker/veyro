@@ -1,0 +1,78 @@
+{
+  "browser_version": "159.0.4402.55",
+  "viewport": [
+    1440,
+    900
+  ],
+  "pointer_moves_per_sample": 90,
+  "samples": {
+    "reduce": [
+      {
+        "frames": 184,
+        "median_frame_interval_ms": 16.7,
+        "p95_frame_interval_ms": 17.1,
+        "long_tasks_ms": [],
+        "layout_shift_count": 0,
+        "reflection_opacity": 0.24,
+        "scroll_width_equals_content_width": true,
+        "animations_after_exit": 0
+      },
+      {
+        "frames": 182,
+        "median_frame_interval_ms": 16.7,
+        "p95_frame_interval_ms": 17,
+        "long_tasks_ms": [],
+        "layout_shift_count": 0,
+        "reflection_opacity": 0.24,
+        "scroll_width_equals_content_width": true,
+        "animations_after_exit": 0
+      },
+      {
+        "frames": 181,
+        "median_frame_interval_ms": 16.7,
+        "p95_frame_interval_ms": 17,
+        "long_tasks_ms": [],
+        "layout_shift_count": 0,
+        "reflection_opacity": 0.24,
+        "scroll_width_equals_content_width": true,
+        "animations_after_exit": 0
+      }
+    ],
+    "no-preference": [
+      {
+        "frames": 188,
+        "median_frame_interval_ms": 16.7,
+        "p95_frame_interval_ms": 17,
+        "long_tasks_ms": [],
+        "layout_shift_count": 0,
+        "reflection_opacity": 0.82,
+        "scroll_width_equals_content_width": true,
+        "animations_after_exit": 0
+      },
+      {
+        "frames": 201,
+        "median_frame_interval_ms": 16.7,
+        "p95_frame_interval_ms": 17,
+        "long_tasks_ms": [],
+        "layout_shift_count": 0,
+        "reflection_opacity": 0.82,
+        "scroll_width_equals_content_width": true,
+        "animations_after_exit": 0
+      },
+      {
+        "frames": 196,
+        "median_frame_interval_ms": 16.7,
+        "p95_frame_interval_ms": 17,
+        "long_tasks_ms": [],
+        "layout_shift_count": 0,
+        "reflection_opacity": 0.82,
+        "scroll_width_equals_content_width": true,
+        "animations_after_exit": 0
+      }
+    ]
+  },
+  "median_of_p95_frame_interval_ms": {
+    "reduce": 17,
+    "no-preference": 17
+  }
+}

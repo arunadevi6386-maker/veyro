@@ -21,12 +21,17 @@
     const speechReducedMotion = typeof window.matchMedia === "function"
         ? window.matchMedia("(prefers-reduced-motion: reduce)")
         : null;
-    const speechLiveDebug = new URLSearchParams(window.location.search).get("speech_live_debug") === "1";
+    const speechDebugParams = new URLSearchParams(window.location.search);
+    const speechLiveDebug = speechDebugParams.get("speech_live_debug") === "1"
+        || speechDebugParams.get("voice_debug") === "1";
     const BrowserSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition || null;
     const MAX_SPEECH_RECORDING_MS = 90 * 1000;
     const LIVE_FINALIZATION_TIMEOUT_MS = 2600;
     const LIVE_PCM_RATE = 16000;
     const LIVE_PCM_CHUNK_FRAMES = 1600;
+    const MEDIA_RECORDER_TIMESLICE_MS = 250;
+    const MIN_RECORDED_AUDIO_BYTES = 1024;
+    const MIN_RECORDED_AUDIO_MS = 700;
     const SPEECH_STATES = Object.freeze({
         IDLE: "idle",
         RECORDING_ACTIVE: "listening",
@@ -57,6 +62,9 @@
     let browserResumePending = false;
     let browserPriorCommittedSpeech = "";
     let speechPermissionDenied = false;
+    let speechRetainMicrophone = false;
+    let speechLevelMonitoring = false;
+    let speechMicrophoneMuted = false;
 
     // The visible value is always existingDraft + committedSpeech + currentInterimSpeech.
     let speechExistingDraft = "";
@@ -66,7 +74,13 @@
     let speechLastFinalKey = "";
     let speechSendIntent = false;
     let speechSendConsumed = false;
+    let speechAutoSendOnNaturalEnd = false;
+    let speechFinalizationConsumed = false;
+    let speechPreferCommittedLive = false;
     let speechLastMicFunction = "pause";
+    let speechTranscriptLastChangedAt = 0;
+    let speechCommittedAt = 0;
+    let speechCapabilitiesPromise = null;
 
     let speechAudioContext = null;
     let speechAudioSource = null;
@@ -74,6 +88,7 @@
     let speechAmplitudeData = null;
     let speechWaveformRaf = null;
     let speechSmoothedAmplitude = 0;
+    let speechLastLevelEventAt = 0;
     let speechPcmProcessor = null;
     let speechPcmPending = [];
 
@@ -86,6 +101,11 @@
     let speechLiveFinalTimer = null;
     let speechLiveAudioChunkCount = 0;
     let speechLiveFailureReason = "";
+    let speechRecorderStartedAt = 0;
+    let speechRecorderStopRequestedAt = 0;
+    let speechRecorderFinalDataAt = 0;
+    let speechRecorderDataEvents = 0;
+    let speechRecorderEncodedBytes = 0;
 
     const speechFinalSegments = new Map();
     const SPEECH_BAR_GAINS = [0.58, 0.82, 1.04, 1.18, 1.04, 0.82, 0.58];
@@ -128,6 +148,19 @@
         console.debug(`[STT Live] ${status}`);
     }
 
+    function speechDiagnosticSnapshot() {
+        return {
+            operationId: speechOperationId,
+            state: speechState,
+            mode: speechMode,
+            recorderStartedAt: speechRecorderStartedAt,
+            recorderStopRequestedAt: speechRecorderStopRequestedAt,
+            recorderFinalDataAt: speechRecorderFinalDataAt,
+            recorderDataEvents: speechRecorderDataEvents,
+            recorderEncodedBytes: speechRecorderEncodedBytes,
+        };
+    }
+
     function combinedLiveSpeechTranscript() {
         return joinSpeechTranscript(speechCommittedSpeech, speechCurrentInterimSpeech);
     }
@@ -158,8 +191,25 @@
     }
 
     function renderLiveSpeechTranscript() {
+        const now = performance.now();
         applySpeechTranscript(speechExistingDraft, combinedLiveSpeechTranscript());
         updateSpeechMessagePreview(speechPreviewCandidateText());
+        document.dispatchEvent(new CustomEvent("veyro:speech-interim", {
+            detail: {
+                transcript: combinedLiveSpeechTranscript(),
+                committedTranscript: speechCommittedSpeech,
+                interimTranscript: speechCurrentInterimSpeech,
+                authoritative: Boolean(
+                    normalizeSpeechTranscript(speechCommittedSpeech)
+                    && !normalizeSpeechTranscript(speechCurrentInterimSpeech)
+                ),
+                stableForMs: speechTranscriptLastChangedAt
+                    ? Math.max(0, Math.round(now - speechTranscriptLastChangedAt))
+                    : 0,
+                committedAt: speechCommittedAt || null,
+                operationId: speechOperationId,
+            },
+        }));
     }
 
     function resetSpeechTranscriptSession() {
@@ -173,6 +223,11 @@
         speechFinalSegments.clear();
         speechSendIntent = false;
         speechSendConsumed = false;
+        speechAutoSendOnNaturalEnd = false;
+        speechFinalizationConsumed = false;
+        speechPreferCommittedLive = false;
+        speechTranscriptLastChangedAt = 0;
+        speechCommittedAt = 0;
     }
 
     function replaceLiveInterimSpeech(value) {
@@ -180,6 +235,7 @@
         if (interim === speechCurrentInterimSpeech) return;
         speechCurrentInterimSpeech = interim;
         speechInterimRevision += 1;
+        speechTranscriptLastChangedAt = performance.now();
         renderLiveSpeechTranscript();
     }
 
@@ -191,6 +247,8 @@
         speechLastFinalKey = finalKey;
         speechCommittedSpeech = joinSpeechTranscript(speechCommittedSpeech, finalText);
         speechCurrentInterimSpeech = "";
+        speechCommittedAt = performance.now();
+        speechTranscriptLastChangedAt = speechCommittedAt;
         renderLiveSpeechTranscript();
         return true;
     }
@@ -212,6 +270,7 @@
 
     function resetSpeechWaveformBars() {
         speechSmoothedAmplitude = 0;
+        speechLastLevelEventAt = 0;
         speechWaveformBars.forEach(function (bar) { bar.style.removeProperty("transform"); });
     }
 
@@ -237,6 +296,7 @@
         speechAudioSource = null;
         speechAnalyser = null;
         speechAmplitudeData = null;
+        speechLevelMonitoring = false;
         speechAudioContext = preserveAudioContext ? context : null;
         resetSpeechWaveformBars();
         setSpeechFeedbackMode("generic");
@@ -267,8 +327,16 @@
         }
     }
 
+    function prepareSpeechToText() {
+        // Called from the Voice button's user gesture. This primes the shared
+        // capability lookup and audio context without opening the microphone.
+        prepareSpeechAudioContext();
+        void fetchSpeechCapabilities();
+        return true;
+    }
+
     function renderSpeechAmplitude() {
-        if (speechState !== "listening" || !speechAnalyser || !speechAmplitudeData) {
+        if ((speechState !== "listening" && !speechLevelMonitoring) || !speechAnalyser || !speechAmplitudeData) {
             speechWaveformRaf = null;
             return;
         }
@@ -281,15 +349,31 @@
         const rms = Math.sqrt(sumSquares / speechAmplitudeData.length);
         const target = Math.min(1, Math.max(0, (rms - 0.018) * 7.5));
         speechSmoothedAmplitude += (target - speechSmoothedAmplitude) * 0.24;
-        speechWaveformBars.forEach(function (bar, index) {
-            const gain = SPEECH_BAR_GAINS[index] || 1;
-            const scale = 0.28 + Math.min(1, speechSmoothedAmplitude * gain) * 0.92;
-            bar.style.transform = `scaleY(${scale.toFixed(3)})`;
-        });
+        const now = performance.now();
+        if (now - speechLastLevelEventAt >= 50) {
+            speechLastLevelEventAt = now;
+            document.dispatchEvent(new CustomEvent("veyro:speech-level", {
+                detail: {
+                    rms,
+                    smoothed: speechSmoothedAmplitude,
+                    operationId: speechOperationId,
+                    timestamp: now,
+                    monitoring: speechLevelMonitoring,
+                    muted: speechMicrophoneMuted,
+                },
+            }));
+        }
+        if (!speechLevelMonitoring && !speechReducedMotion?.matches) {
+            speechWaveformBars.forEach(function (bar, index) {
+                const gain = SPEECH_BAR_GAINS[index] || 1;
+                const scale = 0.28 + Math.min(1, speechSmoothedAmplitude * gain) * 0.92;
+                bar.style.transform = `scaleY(${scale.toFixed(3)})`;
+            });
+        }
         speechWaveformRaf = window.requestAnimationFrame(renderSpeechAmplitude);
     }
 
-    function startSpeechAnalyser(stream) {
+    function startSpeechAnalyser(stream, { monitoring = false } = {}) {
         cleanupSpeechAnalyser({ preserveAudioContext: true });
         if (!speechInputFeedback || !stream) return false;
         const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
@@ -299,15 +383,16 @@
                 speechAudioContext = new AudioContextConstructor();
             }
             speechAudioSource = speechAudioContext.createMediaStreamSource(stream);
-            if (!speechReducedMotion?.matches) {
-                speechAnalyser = speechAudioContext.createAnalyser();
-                speechAnalyser.fftSize = 256;
-                speechAnalyser.smoothingTimeConstant = 0.68;
-                speechAmplitudeData = new Uint8Array(speechAnalyser.fftSize);
-                speechAudioSource.connect(speechAnalyser);
+            speechAnalyser = speechAudioContext.createAnalyser();
+            speechAnalyser.fftSize = 256;
+            speechAnalyser.smoothingTimeConstant = 0.68;
+            speechAmplitudeData = new Uint8Array(speechAnalyser.fftSize);
+            speechAudioSource.connect(speechAnalyser);
+            speechLevelMonitoring = monitoring;
+            if (!monitoring && !speechReducedMotion?.matches) {
                 setSpeechFeedbackMode("audio-reactive");
-                speechWaveformRaf = window.requestAnimationFrame(renderSpeechAmplitude);
             }
+            speechWaveformRaf = window.requestAnimationFrame(renderSpeechAmplitude);
             if (speechAudioContext.state === "suspended") {
                 const resuming = speechAudioContext.resume();
                 if (resuming?.catch) resuming.catch(function () { /* generic waveform remains */ });
@@ -474,9 +559,13 @@
         renderMobileCompactRailControls();
     }
 
-    function setSpeechState(nextState) {
+    function setSpeechState(nextState, eventDetail = {}) {
         speechState = nextState;
-        if (nextState !== "listening") cleanupSpeechAnalyser();
+        if (nextState !== "listening" && !speechLevelMonitoring) {
+            const keepWarm = speechRetainMicrophone
+                && ["finalizing", "processing", "idle"].includes(nextState);
+            cleanupSpeechAnalyser({ preserveAudioContext: keepWarm });
+        }
         if (nextState === "paused") setSpeechFeedbackMode("paused");
         setSpeechFeedbackState(nextState);
         const busy = nextState === "finalizing" || nextState === "processing" || nextState === "cancelling";
@@ -493,7 +582,7 @@
         });
         renderSpeechControls();
         document.dispatchEvent(new CustomEvent("veyro:speech-statechange", {
-            detail: { state: nextState, sendIntent: speechSendIntent },
+            detail: { state: nextState, sendIntent: speechSendIntent, ...eventDetail },
         }));
     }
 
@@ -503,8 +592,47 @@
     }
 
     function releaseSpeechStream() {
+        speechLevelMonitoring = false;
+        cleanupSpeechAnalyser({ preserveAudioContext: true });
         if (speechStream) speechStream.getTracks().forEach(function (track) { track.stop(); });
         speechStream = null;
+        speechLevelMonitoring = false;
+        speechMicrophoneMuted = false;
+    }
+
+    function usableRetainedSpeechStream() {
+        if (!speechStream) return null;
+        const tracks = speechStream.getAudioTracks?.() || [];
+        return tracks.length && tracks.every(function (track) { return track.readyState !== "ended"; })
+            ? speechStream
+            : null;
+    }
+
+    function monitorSpeechLevels() {
+        const stream = usableRetainedSpeechStream();
+        if (!speechRetainMicrophone || !stream || speechMicrophoneMuted) return false;
+        stream.getAudioTracks?.().forEach(function (track) { track.enabled = true; });
+        return startSpeechAnalyser(stream, { monitoring: true });
+    }
+
+    function stopSpeechLevelMonitor({ release = false } = {}) {
+        speechLevelMonitoring = false;
+        cleanupSpeechAnalyser({ preserveAudioContext: !release });
+        if (release) {
+            speechRetainMicrophone = false;
+            releaseSpeechStream();
+        }
+        return true;
+    }
+
+    function setSpeechMicrophoneMuted(muted) {
+        speechMicrophoneMuted = muted === true;
+        speechStream?.getAudioTracks?.().forEach(function (track) {
+            track.enabled = !speechMicrophoneMuted;
+        });
+        if (speechMicrophoneMuted) stopSpeechLevelMonitor();
+        else if (speechState === "idle" && speechRetainMicrophone) monitorSpeechLevels();
+        return speechMicrophoneMuted;
     }
 
     function preferredSpeechMimeType() {
@@ -527,14 +655,20 @@
     }
 
     async function fetchSpeechCapabilities() {
-        try {
-            const response = await fetch("/api/speech/capabilities", { headers: { Accept: "application/json" } });
-            if (!response.ok) return null;
-            const data = await response.json();
-            return data?.capabilities || null;
-        } catch (_error) {
-            return null;
-        }
+        if (speechCapabilitiesPromise) return speechCapabilitiesPromise;
+        speechCapabilitiesPromise = (async function () {
+            try {
+                const response = await fetch("/api/speech/capabilities", { headers: { Accept: "application/json" } });
+                if (!response.ok) return null;
+                const data = await response.json();
+                return data?.capabilities || null;
+            } catch (_error) {
+                return null;
+            }
+        }());
+        const capabilities = await speechCapabilitiesPromise;
+        if (!capabilities) speechCapabilitiesPromise = null;
+        return capabilities;
     }
 
     function speechErrorMessage(error) {
@@ -598,7 +732,11 @@
         applySpeechTranscript("", "");
     }
 
-    function failSpeech(message) {
+    function failSpeech(message, {
+        errorCode = "speech_error",
+        retryable = true,
+        httpStatus = null,
+    } = {}) {
         clearSpeechStopTimer();
         // Retire the complete operation before stopping browser primitives.
         // Their stop/error callbacks may still run, but the operation guard
@@ -625,7 +763,7 @@
         preserveCommittedSpeechOnly();
         removeSpeechMessagePreview("error");
         setSpeechNotice(message, "error");
-        setSpeechState("error");
+        setSpeechState("error", { errorCode, message, retryable, httpStatus });
     }
 
     function sendFinalizedSpeechOnce() {
@@ -645,49 +783,90 @@
         return true;
     }
 
-    function finishSpeechWithTranscript(transcript) {
+    function finishSpeechWithTranscript(transcript, { source = "unknown" } = {}) {
+        if (speechFinalizationConsumed) return false;
         const finalText = normalizeSpeechTranscript(transcript);
         if (!finalText) {
             failSpeech("No speech was recognized. Please try again.");
             return false;
         }
+        speechFinalizationConsumed = true;
+        if (source === "live") {
+            speechUploadController?.abort();
+            speechUploadController = null;
+        }
         speechCommittedSpeech = finalText;
         speechCurrentInterimSpeech = "";
         renderLiveSpeechTranscript();
+        resolveLiveFinalization(source === "live");
         cleanupSpeechLiveSocket();
         setSpeechNotice("");
         speechMode = null;
+        if (speechAutoSendOnNaturalEnd) speechSendIntent = true;
+        speechAutoSendOnNaturalEnd = false;
         setSpeechState("idle");
+        document.dispatchEvent(new CustomEvent("veyro:speech-transcript", {
+            detail: {
+                transcript: finalText,
+                composerText: speechInput?.value || finalText,
+                operationId: speechOperationId,
+                source,
+            },
+        }));
         if (!sendFinalizedSpeechOnce()) removeSpeechMessagePreview("stop-without-send");
         return true;
     }
 
     async function transcribeSpeechBlob(blob, operationId) {
-        if (!blob || !blob.size) {
-            failSpeech("No speech audio was recorded. Please try again.");
+        if (speechFinalizationConsumed || operationId !== speechOperationId) return;
+        if (!blob || blob.size < MIN_RECORDED_AUDIO_BYTES) {
+            traceSpeechLiveStatus(`upload=skipped bytes=${blob?.size || 0}`);
+            failSpeech("The recording was too short. Listening can restart safely.", {
+                errorCode: "recording_too_short",
+                retryable: true,
+            });
             return;
         }
-        if (operationId !== speechOperationId) return;
         setSpeechState("processing");
         const uploadController = new AbortController();
         speechUploadController = uploadController;
         const formData = new FormData();
         formData.append("audio", blob, speechFilename(blob.type));
+        traceSpeechLiveStatus(`upload=start bytes=${blob.size} mime=${blob.type || "unknown"}`);
         try {
             const response = await fetch("/api/speech/transcriptions", {
                 method: "POST", body: formData, signal: uploadController.signal,
             });
             const data = await response.json().catch(function () { return {}; });
-            if (operationId !== speechOperationId) return;
+            traceSpeechLiveStatus(`upload=status_${response.status} code=${data.error_code || "none"}`);
+            if (operationId !== speechOperationId || speechFinalizationConsumed) return;
             if (!response.ok) {
-                failSpeech(data.error || "Speech transcription failed. Please try again.");
+                const liveFinal = await (speechLiveFinalPromise || Promise.resolve(false));
+                if (operationId !== speechOperationId || speechFinalizationConsumed) return;
+                if (liveFinal && normalizeSpeechTranscript(speechCommittedSpeech)) {
+                    finishSpeechWithTranscript(speechCommittedSpeech, { source: "live" });
+                    return;
+                }
+                failSpeech(data.error || "Speech transcription failed. Please try again.", {
+                    errorCode: data.error_code || "transcription_failed",
+                    retryable: data.retryable !== false,
+                    httpStatus: response.status,
+                });
                 return;
             }
-            finishSpeechWithTranscript(data.transcript);
+            finishSpeechWithTranscript(data.transcript, { source: "batch" });
         } catch (error) {
             if (error?.name === "AbortError") {
-                speechMode = null;
-                setSpeechState("idle");
+                if (!speechFinalizationConsumed) {
+                    speechMode = null;
+                    setSpeechState("idle");
+                }
+                return;
+            }
+            const liveFinal = await (speechLiveFinalPromise || Promise.resolve(false));
+            if (operationId !== speechOperationId || speechFinalizationConsumed) return;
+            if (liveFinal && normalizeSpeechTranscript(speechCommittedSpeech)) {
+                finishSpeechWithTranscript(speechCommittedSpeech, { source: "live" });
                 return;
             }
             failSpeech("Multilingual speech transcription is temporarily unavailable.");
@@ -808,6 +987,7 @@
         const finalText = content.inputTranscription?.text;
         if (typeof finalText === "string") traceSpeechLiveEvent("final", finalText);
         if (typeof finalText === "string") commitLiveFinalSpeech(finalText);
+        if (speechLiveFinalizing && typeof finalText === "string") resolveLiveFinalization(true);
         if (speechLiveFinalizing && (content.turnComplete || content.generationComplete)) resolveLiveFinalization(true);
     }
 
@@ -888,6 +1068,13 @@
         });
         try {
             speechLiveSocket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+            if (
+                speechPreferCommittedLive
+                && normalizeSpeechTranscript(speechCommittedSpeech)
+                && !normalizeSpeechTranscript(speechCurrentInterimSpeech)
+            ) {
+                resolveLiveFinalization(true);
+            }
         } catch (_error) {
             resolveLiveFinalization(false);
         }
@@ -895,18 +1082,11 @@
     }
 
     async function finalizeBackendRecording(blob, operationId) {
-        const liveFinal = await (speechLiveFinalPromise || Promise.resolve(false));
-        if (operationId !== speechOperationId) return;
-        if (liveFinal && normalizeSpeechTranscript(speechCommittedSpeech)) {
-            finishSpeechWithTranscript(speechCommittedSpeech);
-            return;
-        }
+        if (operationId !== speechOperationId || speechFinalizationConsumed) return;
         if (!speechLiveFailed) {
-            speechLiveFailureReason = "authoritative_final_unavailable";
+            speechLiveFailureReason = "batch_fallback_started_in_parallel";
             traceSpeechLiveStatus(`fallback=${speechLiveFailureReason}`);
         }
-        preserveCommittedSpeechOnly();
-        cleanupSpeechLiveSocket();
         await transcribeSpeechBlob(blob, operationId);
     }
 
@@ -917,8 +1097,14 @@
         }
         let acquiredStream = null;
         try {
-            acquiredStream = await navigator.mediaDevices.getUserMedia({
-                audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+            stopSpeechLevelMonitor();
+            acquiredStream = usableRetainedSpeechStream() || await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    channelCount: 1,
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                },
             });
             if (operationId !== speechOperationId) {
                 acquiredStream.getTracks().forEach(function (track) { track.stop(); });
@@ -932,9 +1118,20 @@
             speechRecorder = recorder;
             speechRecorderPauseRequested = false;
             speechMode = "backend";
+            speechRecorderStartedAt = 0;
+            speechRecorderStopRequestedAt = 0;
+            speechRecorderFinalDataAt = 0;
+            speechRecorderDataEvents = 0;
+            speechRecorderEncodedBytes = 0;
             startSpeechAnalyser(acquiredStream);
             recorder.addEventListener("dataavailable", function (event) {
-                if (event.data?.size) recorderChunks.push(event.data);
+                speechRecorderDataEvents += 1;
+                speechRecorderFinalDataAt = performance.now();
+                if (event.data?.size) {
+                    recorderChunks.push(event.data);
+                    speechRecorderEncodedBytes += event.data.size;
+                }
+                traceSpeechLiveStatus(`recorder=data bytes=${event.data?.size || 0} total=${speechRecorderEncodedBytes}`);
             });
             recorder.addEventListener("error", function () {
                 if (operationId !== speechOperationId) return;
@@ -958,11 +1155,30 @@
             recorder.addEventListener("stop", function () {
                 const recorderMime = recorder.mimeType || mimeType || "audio/webm";
                 const blob = new Blob(recorderChunks, { type: recorderMime });
+                const captureMs = speechRecorderStartedAt
+                    ? Math.round(performance.now() - speechRecorderStartedAt)
+                    : 0;
                 if (speechRecorder === recorder) speechRecorder = null;
-                if (speechStream === acquiredStream) speechStream = null;
+                const retainStream = speechRetainMicrophone && operationId === speechOperationId && !discardRecording;
+                if (speechStream === acquiredStream && !retainStream) speechStream = null;
                 clearSpeechStopTimer();
-                acquiredStream.getTracks().forEach(function (track) { track.stop(); });
+                if (retainStream) monitorSpeechLevels();
+                else acquiredStream.getTracks().forEach(function (track) { track.stop(); });
                 if (discardRecording || operationId !== speechOperationId) return;
+                if (speechFinalizationConsumed) {
+                    traceSpeechLiveStatus("recorder=cleanup_after_live_final");
+                    return;
+                }
+                traceSpeechLiveStatus(
+                    `recorder=stopped captureMs=${captureMs} events=${speechRecorderDataEvents} bytes=${blob.size} mime=${recorderMime}`,
+                );
+                if (captureMs < MIN_RECORDED_AUDIO_MS || blob.size < MIN_RECORDED_AUDIO_BYTES) {
+                    failSpeech("The recording was too short. Listening can restart safely.", {
+                        errorCode: "recording_too_short",
+                        retryable: true,
+                    });
+                    return;
+                }
                 void finalizeBackendRecording(blob, operationId);
             });
             acquiredStream.getTracks().forEach(function (track) {
@@ -970,7 +1186,8 @@
                     if (operationId === speechOperationId && speechState === "listening") stopSpeechToText();
                 }, { once: true });
             });
-            recorder.start();
+            recorder.start(MEDIA_RECORDER_TIMESLICE_MS);
+            speechRecorderStartedAt = performance.now();
             traceSpeechLiveStatus("mic=start");
             setSpeechNotice("");
             setSpeechState("listening");
@@ -1084,7 +1301,7 @@
                 failSpeech("No speech was recognized. Please try again.");
                 return;
             }
-            finishSpeechWithTranscript(finalText);
+            finishSpeechWithTranscript(finalText, { source: "browser" });
         };
         try {
             recognition.start();
@@ -1095,14 +1312,17 @@
         }
     }
 
-    async function startSpeechToText() {
+    async function startSpeechToText(options = {}) {
         if (!speechInput || !speechMicButton || !["idle", "error"].includes(speechState)) return false;
         if (speechPermissionDenied) {
             failSpeech("Microphone permission was denied. Enable it in browser settings to retry.");
             return false;
         }
         const operationId = ++speechOperationId;
+        speechRetainMicrophone = options?.retainMicrophone === true;
+        speechMicrophoneMuted = false;
         resetSpeechTranscriptSession();
+        speechAutoSendOnNaturalEnd = options?.autoSendOnNaturalEnd === true;
         speechLiveFailed = false;
         speechLiveFinalizing = false;
         speechLiveAudioChunkCount = 0;
@@ -1201,10 +1421,40 @@
         if (!["listening", "paused"].includes(speechState)) return false;
         clearSpeechStopTimer();
         if (speechMode === "backend" && speechRecorder?.state !== "inactive") {
+            const recorder = speechRecorder;
+            const operationId = speechOperationId;
             speechRecorderPauseRequested = false;
             speechLiveFinalPromise = finishGeminiLiveInput();
+            void speechLiveFinalPromise.then(function (hasFinal) {
+                if (
+                    operationId === speechOperationId
+                    && !speechFinalizationConsumed
+                    && hasFinal
+                    && normalizeSpeechTranscript(speechCommittedSpeech)
+                    && !normalizeSpeechTranscript(speechCurrentInterimSpeech)
+                ) {
+                    finishSpeechWithTranscript(speechCommittedSpeech, { source: "live" });
+                }
+            });
             setSpeechState("finalizing");
-            speechRecorder.stop();
+            speechRecorderStopRequestedAt = performance.now();
+            traceSpeechLiveStatus(`recorder=stop_requested bytes=${speechRecorderEncodedBytes}`);
+            try {
+                if (recorder.state === "recording" && typeof recorder.requestData === "function") {
+                    recorder.requestData();
+                }
+            } catch (_error) { /* stop still produces the final dataavailable event */ }
+            window.setTimeout(function () {
+                if (operationId !== speechOperationId || speechRecorder !== recorder) return;
+                try {
+                    if (recorder.state !== "inactive") recorder.stop();
+                } catch (_error) {
+                    failSpeech("The microphone recording could not be finalized.", {
+                        errorCode: "recording_finalize_failed",
+                        retryable: true,
+                    });
+                }
+            }, 0);
             return true;
         }
         if (speechMode === "browser-fallback") {
@@ -1227,16 +1477,17 @@
                 failSpeech("No speech was recognized. Please try again.");
                 return false;
             }
-            finishSpeechWithTranscript(finalText);
+            finishSpeechWithTranscript(finalText, { source: "browser" });
             return true;
         }
         failSpeech("Speech-to-text stopped unexpectedly.");
         return false;
     }
 
-    function finishAndSendSpeech() {
+    function finishAndSendSpeech(options = {}) {
         if (!["listening", "paused"].includes(speechState) || speechSendIntent) return false;
         speechSendIntent = true;
+        speechPreferCommittedLive = options?.preferCommittedLive === true;
         document.dispatchEvent(new CustomEvent("veyro:speech-statechange", {
             detail: { state: speechState, sendIntent: true },
         }));
@@ -1256,6 +1507,12 @@
         speechOperationId += 1;
         speechSendIntent = false;
         speechSendConsumed = false;
+        speechAutoSendOnNaturalEnd = false;
+        speechFinalizationConsumed = false;
+        speechPreferCommittedLive = false;
+        speechRetainMicrophone = false;
+        speechLevelMonitoring = false;
+        speechMicrophoneMuted = false;
         browserPauseRequested = false;
         browserResumePending = false;
         speechRecorderPauseRequested = false;
@@ -1306,6 +1563,7 @@
     setSpeechState("idle");
 
     window.VeyroSpeechToText = Object.freeze({
+        prepare: prepareSpeechToText,
         start: startSpeechToText,
         stop: stopSpeechToText,
         toggle: toggleSpeechToText,
@@ -1313,8 +1571,15 @@
         pause: pauseSpeechToText,
         resume: resumeSpeechToText,
         cancel: cancelSpeechToText,
+        monitorLevels: monitorSpeechLevels,
+        stopMonitoring: stopSpeechLevelMonitor,
+        setMuted: setSpeechMicrophoneMuted,
+        isMuted: function () { return speechMicrophoneMuted; },
+        hasRetainedMicrophone: function () { return Boolean(usableRetainedSpeechStream()); },
         state: function () { return speechState; },
         hasSendIntent: function () { return speechSendIntent; },
+        capabilities: fetchSpeechCapabilities,
         joinTranscript: joinSpeechTranscript,
+        diagnostics: speechDiagnosticSnapshot,
     });
 }());

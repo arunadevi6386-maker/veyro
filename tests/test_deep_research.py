@@ -43,11 +43,13 @@ class DeepResearchRouteTests(unittest.TestCase):
         response = self.client.post("/ask", data={
             "message": "Compare current approaches",
             "response_mode": "normal",
+            "effective_mode": "deep_research",
             "deep_research_enabled": "true",
         })
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
         self.assertTrue(payload["deep_research_enabled"])
+        self.assertEqual(payload["effective_mode"], "deep_research")
         research.assert_called_once()
         self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_REASONING)
         self.assertEqual(complete.call_args.kwargs["max_tokens"], MAX_TOKENS)

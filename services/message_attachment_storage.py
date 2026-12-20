@@ -19,6 +19,17 @@ def store_message_images(storage_root, user_id, attachments):
     created = []
     try:
         for attachment in attachments:
+            if getattr(attachment, 'kind', None) == 'document':
+                attachment_id = uuid.uuid4().hex
+                storage_key = f'u{int(user_id)}/{attachment_id}.txt'
+                target = (root / storage_key).resolve()
+                if root not in target.parents:
+                    raise MessageAttachmentStorageError('Document storage path was invalid.')
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(attachment.document_text or '', encoding='utf-8')
+                created.append(target)
+                stored[attachment.position] = {'id': attachment_id, 'storage_key': storage_key, 'mime_type': attachment.mime_type}
+                continue
             if getattr(attachment, "kind", None) != "image":
                 continue
             try:

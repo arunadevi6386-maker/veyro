@@ -206,11 +206,13 @@ class MediaGenerationRouteTests(unittest.TestCase):
         self.assertTrue(result["video_with_voice"])
         self.assertEqual(app_module.media_generation_service.registry.plan_for("video_with_voice").kind, "composed")
 
-    def test_no_conversational_voice_features_were_added(self):
+    def test_media_generation_does_not_add_legacy_voice_routes_and_realtime_is_explicit(self):
         routes = [rule.rule.lower() for rule in app_module.app.url_map.iter_rules()]
-        for unsupported_feature in ("voice-chat", "voice-conversation", "realtime"):
+        for unsupported_feature in ("voice-chat", "voice-conversation"):
             self.assertFalse(any(unsupported_feature in route for route in routes))
         self.assertIn("/api/speech/transcriptions", routes)
+        self.assertIn("/api/voice/realtime/session", routes)
+        self.assertIn("/api/voice/realtime/turn", routes)
 
 
 if __name__ == "__main__":

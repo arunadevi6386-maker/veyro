@@ -1,0 +1,17 @@
+.veyro-response-tool,.veyro-tool-diagram,.veyro-tool-table{margin:1rem 0;max-width:100%;color:var(--surface-text);border:1px solid var(--surface-divider);border-radius:14px;padding:16px;background:var(--surface-panel)}
+.veyro-response-tool fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px}
+.veyro-response-tool legend,.veyro-tool-diagram figcaption{font-weight:600;margin-bottom:14px}
+.veyro-tool-field{display:flex;flex-direction:column;gap:7px;min-width:0;font-size:.9rem}
+.veyro-tool-field input:not([type=checkbox]),.veyro-tool-field select{box-sizing:border-box;width:100%;max-width:100%;font:inherit;padding:9px;border:1px solid var(--surface-divider);border-radius:8px;color:inherit;background:var(--surface-panel)}
+.veyro-tool-field input[type=range]{accent-color:var(--accent-color);padding:0;min-height:32px}
+.veyro-tool-field input[type=checkbox]{align-self:flex-start;accent-color:var(--accent-color);width:20px;height:20px}
+.veyro-response-tool button{min-height:42px;margin-top:12px;padding:8px 20px;border-radius:9px;border:1px solid var(--surface-divider);background:var(--accent-color);color:var(--accent-contrast,#fff);font:inherit;cursor:pointer}
+.veyro-response-tool [role=status]{display:block;font-size:.85rem;margin-top:8px}
+.veyro-tool-results{margin-top:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.veyro-tool-results>div{display:flex;justify-content:space-between;gap:12px;padding:7px 0}
+.veyro-tool-results output{font-weight:600}
+.veyro-tool-table{overflow-x:auto;padding:8px}.veyro-tool-table table{border-collapse:collapse;width:100%}.veyro-tool-table td,.veyro-tool-table th{padding:10px;border:1px solid var(--surface-divider);text-align:start;overflow-wrap:anywhere}.veyro-tool-table caption{text-align:start;font-weight:600;padding:8px}
+.veyro-tool-diagram svg{width:100%;display:block}.veyro-tool-diagram-node{fill:var(--surface-panel);stroke:var(--surface-divider);stroke-width:2}.veyro-tool-diagram ul{font-size:.85rem;padding-inline-start:20px}
+.veyro-response-option-grid img{width:100%;max-height:160px;object-fit:contain;border-radius:8px}.veyro-response-custom{display:block;margin-top:12px}.veyro-response-custom input{display:block;box-sizing:border-box;width:100%;padding:10px;border-radius:8px;border:1px solid var(--surface-divider);background:var(--surface-panel);color:inherit}
+.veyro-response-tool :focus-visible,.veyro-tool-table:focus-visible{outline:2px solid var(--accent-color);outline-offset:3px}
+@media(max-width:600px){.veyro-response-tool,.veyro-tool-diagram{padding:12px}.veyro-response-tool fieldset{grid-template-columns:1fr}.veyro-tool-results>div{flex-wrap:wrap}.veyro-tool-table{font-size:.85rem}}

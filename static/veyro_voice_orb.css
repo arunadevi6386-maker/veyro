@@ -1,0 +1,103 @@
+/* Veyro Voice 2.0 liquid renderer, scoped to the existing Voice Mode host. */
+.voice-mode-panel .veyro-voice-orb {
+    --vy-orb-accent: var(--accent-color, #4f8cff);
+    contain: layout paint style;
+}
+
+.vy-voice-orb-renderer {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    display: grid;
+    width: 100%;
+    height: 100%;
+    place-items: center;
+    overflow: visible;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.vy-voice-orb-renderer canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 16px 28px color-mix(in srgb, var(--vy-orb-accent) 18%, rgba(33, 96, 220, .22)));
+}
+
+.vy-voice-orb-backlight {
+    position: absolute;
+    z-index: 0;
+    inset: 22%;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        color-mix(in srgb, var(--vy-orb-accent) 24%, rgba(78, 183, 255, .28)),
+        rgba(92, 66, 255, .12) 42%,
+        transparent 76%
+    );
+    filter: blur(29px);
+    opacity: .78;
+    transform: scale(1.43);
+    transition: filter 320ms ease, opacity 320ms ease, background 220ms ease;
+}
+
+.vy-voice-orb-renderer[data-state="idle"] .vy-voice-orb-backlight { opacity: .56; }
+.vy-voice-orb-renderer[data-state="listening"] .vy-voice-orb-backlight { opacity: .86; }
+.vy-voice-orb-renderer[data-state="thinking"] .vy-voice-orb-backlight { filter: blur(34px); opacity: .9; }
+.vy-voice-orb-renderer[data-state="speaking"] .vy-voice-orb-backlight { filter: blur(37px); opacity: .94; }
+.vy-voice-orb-renderer[data-state="error"] .vy-voice-orb-backlight {
+    background: radial-gradient(circle, rgba(255, 65, 101, .23), rgba(96, 73, 232, .11) 44%, transparent 76%);
+    opacity: .76;
+}
+
+.vy-voice-orb-renderer[data-active="false"] { visibility: hidden; }
+
+.vy-voice-orb-renderer.is-css-fallback::before {
+    width: 68%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 28% 23%, rgba(255, 255, 255, .72), transparent 10%),
+        radial-gradient(circle at 30% 35%, color-mix(in srgb, var(--vy-orb-accent) 38%, #c57cff), transparent 34%),
+        radial-gradient(circle at 70% 33%, #27cfff, transparent 38%),
+        radial-gradient(circle at 50% 76%, #5735ee, #07174f 64%);
+    box-shadow: inset -20px -24px 52px rgba(3, 8, 33, .62), 0 0 42px color-mix(in srgb, var(--vy-orb-accent) 22%, transparent);
+    content: "";
+}
+
+html[data-theme="light"] .vy-voice-orb-backlight {
+    opacity: .64;
+    filter: blur(25px);
+}
+
+html[data-theme="light"] .vy-voice-orb-renderer canvas {
+    filter: drop-shadow(0 12px 22px color-mix(in srgb, var(--vy-orb-accent) 16%, rgba(43, 91, 180, .16)));
+}
+
+html[data-theme="glass"] .vy-voice-orb-backlight {
+    opacity: .9;
+}
+
+html[data-theme="monochrome"] .vy-voice-orb-renderer canvas,
+html[data-theme="monochrome"] .vy-voice-orb-backlight,
+html[data-theme="monochrome"] .vy-voice-orb-renderer.is-css-fallback::before {
+    filter: grayscale(1) saturate(0);
+}
+
+html[data-theme="monochrome"] .vy-voice-orb-backlight {
+    opacity: .68;
+}
+
+@media (max-width: 480px) {
+    .vy-voice-orb-renderer canvas {
+        filter: drop-shadow(0 11px 21px color-mix(in srgb, var(--vy-orb-accent) 16%, rgba(33, 96, 220, .18)));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vy-voice-orb-backlight { transition: none; }
+}

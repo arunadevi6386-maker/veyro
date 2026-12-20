@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="6" time="28.770" timestamp="2026-12-14T08:57:22.616611+05:30" hostname="LAPTOP-IAEM3ET5"><testcase classname="tests.test_ai_intelligence_browser" name="test_calculator_form_preview_diagram_and_table[1440-900]" time="7.931"><failure message="AssertionError: Locator expected to contain text 'outside its range'&#10;Actual value: None&#10;Error: strict mode violation: locator(&quot;.veyro-tool-calculator&quot;).get_by_role(&quot;status&quot;) resolved to 2 elements:&#10;    1) &lt;output&gt;0&lt;/output&gt; aka get_by_text(&quot;0&quot;, exact=True)&#10;    2) &lt;span role=&quot;status&quot;&gt;Months is outside its range.&lt;/span&gt; aka get_by_text(&quot;Months is outside its range.&quot;)&#10; &#10;Call log:&#10;  - Expect &quot;to_contain_text&quot; locator(&quot;.veyro-tool-calculator&quot;).get_by_role(&quot;status&quot;) with timeout 5000ms&#10;  - waiting for locator(&quot;.veyro-tool-calculator&quot;).get_by_role(&quot;status&quot;)">ui = (&lt;Page url='http://127.0.0.1:52140/'&gt;, &lt;FlaskClient &lt;Flask 'app'&gt;&gt;, [])
+browser_owner = 1
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x00000208847862C0&gt;
+width = 1440, height = 900
+
+    @pytest.mark.parametrize('width,height',[(1440,900),(390,844)])
+    def test_calculator_form_preview_diagram_and_table(ui, browser_owner, monkeypatch, width, height):
+        graph = {'version':1,'type':'diagram','title':'Publishing process','layout':'hierarchy', 'nodes':[{'id':'a','label':'Draft'},{'id':'b','label':'Review'},{'id':'c','label':'Publish'}],'edges':[{'from':'a','to':'b'},{'from':'b','to':'c','label':'Approved'}]}
+        table = {'version':1,'type':'table','title':'Provided data','columns':['Month','Count'],'rows':[['Jan',10],['Feb',20]]}
+        preview = {'version':1,'type':'preview','title':'Headline preview','fields':[{'id':'headline','label':'Headline','kind':'text','value':'Hello'}],'template':'Preview: {headline}'}
+        body = '\n'.join(fence(validate_tool(v)) for v in (calculator(), form(), preview, graph, table))
+        page, client, errors, conversation = open_response(ui,browser_owner,body)
+        page.set_viewport_size({'width':width,'height':height})
+        tool = page.locator('.veyro-tool-calculator')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,884.88')
+        calls = []
+        page.on('request',lambda req: calls.append(req.url) if req.url.endswith('/ask') else None)
+        tool.get_by_label('Annual rate',exact=False).fill('0')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,333.33')
+        expect(tool.locator('[data-output-id=interest]')).to_contain_text('0 INR')
+        assert not calls
+        tool.scroll_into_view_if_needed(); capture(page,f'calculator-{width}')
+        tool.get_by_label('Months',exact=True).fill('0')
+&gt;       expect(tool.get_by_role('status')).to_contain_text('outside its range')
+E       AssertionError: Locator expected to contain text 'outside its range'
+E       Actual value: None
+E       Error: strict mode violation: locator(".veyro-tool-calculator").get_by_role("status") resolved to 2 elements:
+E           1) &lt;output&gt;0&lt;/output&gt; aka get_by_text("0", exact=True)
+E           2) &lt;span role="status"&gt;Months is outside its range.&lt;/span&gt; aka get_by_text("Months is outside its range.")
+E        
+E       Call log:
+E         - Expect "to_contain_text" locator(".veyro-tool-calculator").get_by_role("status") with timeout 5000ms
+E         - waiting for locator(".veyro-tool-calculator").get_by_role("status")
+
+tests\test_ai_intelligence_browser.py:49: AssertionError</failure></testcase><testcase classname="tests.test_ai_intelligence_browser" name="test_calculator_form_preview_diagram_and_table[390-844]" time="7.094"><failure message="AssertionError: Locator expected to contain text 'outside its range'&#10;Actual value: None&#10;Error: strict mode violation: locator(&quot;.veyro-tool-calculator&quot;).get_by_role(&quot;status&quot;) resolved to 2 elements:&#10;    1) &lt;output&gt;0&lt;/output&gt; aka get_by_text(&quot;0&quot;, exact=True)&#10;    2) &lt;span role=&quot;status&quot;&gt;Months is outside its range.&lt;/span&gt; aka get_by_text(&quot;Months is outside its range.&quot;)&#10; &#10;Call log:&#10;  - Expect &quot;to_contain_text&quot; locator(&quot;.veyro-tool-calculator&quot;).get_by_role(&quot;status&quot;) with timeout 5000ms&#10;  - waiting for locator(&quot;.veyro-tool-calculator&quot;).get_by_role(&quot;status&quot;)">ui = (&lt;Page url='http://127.0.0.1:52140/'&gt;, &lt;FlaskClient &lt;Flask 'app'&gt;&gt;, [])
+browser_owner = 2
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x00000208FDF588A0&gt;
+width = 390, height = 844
+
+    @pytest.mark.parametrize('width,height',[(1440,900),(390,844)])
+    def test_calculator_form_preview_diagram_and_table(ui, browser_owner, monkeypatch, width, height):
+        graph = {'version':1,'type':'diagram','title':'Publishing process','layout':'hierarchy', 'nodes':[{'id':'a','label':'Draft'},{'id':'b','label':'Review'},{'id':'c','label':'Publish'}],'edges':[{'from':'a','to':'b'},{'from':'b','to':'c','label':'Approved'}]}
+        table = {'version':1,'type':'table','title':'Provided data','columns':['Month','Count'],'rows':[['Jan',10],['Feb',20]]}
+        preview = {'version':1,'type':'preview','title':'Headline preview','fields':[{'id':'headline','label':'Headline','kind':'text','value':'Hello'}],'template':'Preview: {headline}'}
+        body = '\n'.join(fence(validate_tool(v)) for v in (calculator(), form(), preview, graph, table))
+        page, client, errors, conversation = open_response(ui,browser_owner,body)
+        page.set_viewport_size({'width':width,'height':height})
+        tool = page.locator('.veyro-tool-calculator')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,884.88')
+        calls = []
+        page.on('request',lambda req: calls.append(req.url) if req.url.endswith('/ask') else None)
+        tool.get_by_label('Annual rate',exact=False).fill('0')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,333.33')
+        expect(tool.locator('[data-output-id=interest]')).to_contain_text('0 INR')
+        assert not calls
+        tool.scroll_into_view_if_needed(); capture(page,f'calculator-{width}')
+        tool.get_by_label('Months',exact=True).fill('0')
+&gt;       expect(tool.get_by_role('status')).to_contain_text('outside its range')
+E       AssertionError: Locator expected to contain text 'outside its range'
+E       Actual value: None
+E       Error: strict mode violation: locator(".veyro-tool-calculator").get_by_role("status") resolved to 2 elements:
+E           1) &lt;output&gt;0&lt;/output&gt; aka get_by_text("0", exact=True)
+E           2) &lt;span role="status"&gt;Months is outside its range.&lt;/span&gt; aka get_by_text("Months is outside its range.")
+E        
+E       Call log:
+E         - Expect "to_contain_text" locator(".veyro-tool-calculator").get_by_role("status") with timeout 5000ms
+E         - waiting for locator(".veyro-tool-calculator").get_by_role("status")
+
+tests\test_ai_intelligence_browser.py:49: AssertionError</failure></testcase><testcase classname="tests.test_ai_intelligence_browser" name="test_image_send_and_owned_history_in_each_composer[normal]" time="3.145" /><testcase classname="tests.test_ai_intelligence_browser" name="test_image_send_and_owned_history_in_each_composer[compact]" time="1.714" /><testcase classname="tests.test_ai_intelligence_browser" name="test_image_send_and_owned_history_in_each_composer[typewriter]" time="2.214" /><testcase classname="tests.test_ai_intelligence_browser" name="test_scatter_and_custom_options" time="3.262" /></testsuite></testsuites>

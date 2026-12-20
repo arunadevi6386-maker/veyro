@@ -13,7 +13,12 @@ LIMITS = {
     "deep_research_user": (6, 60),
     "prompt_generation_user": (12, 60),
     "speech_live_token_user": (12, 60),
+    "realtime_voice_session_user": (12, 60),
+    "realtime_voice_turn_user": (60, 60),
     "speech_transcription_user": (12, 60),
+    # Voice Mode fetches naturally bounded WAV chunks and may prefetch the next
+    # chunk while the current one plays. This still caps abusive request bursts.
+    "speech_synthesis_user": (120, 60),
     "login_ip": (10, 600),
     "login_email": (10, 600),
     "register_ip": (5, 3600),

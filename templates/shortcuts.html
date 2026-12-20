@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Veyro Automation</title>
+    <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+    <script src="{{ url_for('static', filename='appearance.js', v='appearance-v1') }}"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='appearance_tokens.css', v='appearance-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='monochrome_theme.css', v='monochrome-v3', typewriter='v10') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='shortcuts.css', v='automation-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='keyboard_shortcuts.css', v='keyboard-shortcuts-v2') }}">
+</head>
+<body>
+<div class="shortcut-app">
+    <aside class="shortcut-sidebar" aria-label="Veyro Automation navigation">
+        <a class="shortcut-brand" href="/" aria-label="Back to Veyro chat">
+            <span class="shortcut-brand-mark"><i class="fa-solid fa-bolt" aria-hidden="true"></i></span>
+            <span><strong>Veyro Automation</strong></span>
+        </a>
+        <nav class="shortcut-nav" aria-label="Automation sections">
+            <button class="shortcut-nav-item is-active" data-view="home" type="button"><i class="fa-solid fa-house" aria-hidden="true"></i><span>Home</span></button>
+            <button class="shortcut-nav-item" data-view="gallery" type="button"><i class="fa-solid fa-shapes" aria-hidden="true"></i><span>Explore</span></button>
+            <button class="shortcut-nav-item" data-view="mine" type="button"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>My Shortcuts</span></button>
+            <button class="shortcut-nav-item" data-view="favorites" type="button"><i class="fa-regular fa-star" aria-hidden="true"></i><span>Favorites</span></button>
+        </nav>
+        <div class="shortcut-sidebar-spacer"></div>
+        <button id="sidebarCreate" class="shortcut-create-button" type="button"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>New Shortcut</span></button>
+        <a class="shortcut-back-link" href="/"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Back to chat</span></a>
+    </aside>
+
+    <main class="shortcut-main">
+        <header class="shortcut-topbar">
+            <button id="mobileNavToggle" class="icon-button mobile-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false"><i class="fa-solid fa-bars"></i></button>
+            <label class="shortcut-search" for="shortcutSearch">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <input id="shortcutSearch" type="search" placeholder="Search shortcuts" autocomplete="off" maxlength="80">
+                <kbd>⌘ K</kbd>
+            </label>
+            <button id="topCreate" class="top-create-button" type="button"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Create</span></button>
+        </header>
+
+        <div id="pageStatus" class="page-status" role="status" aria-live="polite"></div>
+
+        <section id="homeView" class="shortcut-view is-active" data-view-panel="home" aria-labelledby="homeTitle">
+            <div class="view-heading">
+                <div><p class="eyebrow">Automation, made human</p><h1 id="homeTitle">Make routine work disappear.</h1><p>Start with a Veyro recipe or build your own focused workflow—no code required.</p></div>
+            </div>
+            <article class="shortcut-hero">
+                <div class="hero-copy">
+                    <span class="hero-badge"><i class="fa-solid fa-bolt" aria-hidden="true"></i> Start here</span>
+                    <h2>Your next workflow,<br>ready in a few clicks.</h2>
+                    <p>Combine safe, reusable actions and run them through Veyro’s existing AI. Every step stays visible and editable.</p>
+                    <div class="hero-actions"><button id="heroCreate" class="primary-button" type="button">Create a shortcut</button><button class="secondary-button" data-go="gallery" type="button">Browse gallery</button></div>
+                </div>
+                <div class="hero-visual" aria-hidden="true">
+                    <div class="flow-card flow-card-one"><span><i class="fa-solid fa-quote-left"></i></span><div><small>INPUT</small><strong>Paste meeting notes</strong></div></div>
+                    <div class="flow-connector"></div>
+                    <div class="flow-card flow-card-two"><span><i class="fa-solid fa-sparkles"></i></span><div><small>VEYRO AI</small><strong>Find decisions & actions</strong></div></div>
+                    <div class="flow-connector"></div>
+                    <div class="flow-card flow-card-three"><span><i class="fa-solid fa-check"></i></span><div><small>RESULT</small><strong>Clean handoff</strong></div></div>
+                </div>
+            </article>
+            <div class="section-heading"><div><p class="eyebrow">Recommended</p><h2>Useful from the first run</h2></div><button class="text-button" data-go="gallery" type="button">See all <i class="fa-solid fa-arrow-right"></i></button></div>
+            <div id="recommendedGrid" class="shortcut-grid" aria-live="polite"></div>
+            <div class="section-heading category-heading"><div><p class="eyebrow">Explore</p><h2>Built around how you work</h2></div></div>
+            <div id="categoryGrid" class="category-grid"></div>
+        </section>
+
+        <section id="galleryView" class="shortcut-view" data-view-panel="gallery" aria-labelledby="galleryTitle">
+            <div class="view-heading compact"><div><p class="eyebrow">Gallery</p><h1 id="galleryTitle">Explore shortcuts</h1><p>Ready-made workflows for writing, planning, learning, research, and more.</p></div><span id="galleryCount" class="result-count"></span></div>
+            <div id="categoryFilters" class="category-filters" role="toolbar" aria-label="Filter shortcut categories"></div>
+            <div id="galleryGrid" class="shortcut-grid" aria-live="polite"></div>
+            <div id="galleryEmpty" class="empty-state" hidden><span><i class="fa-solid fa-magnifying-glass"></i></span><h2>No shortcuts found</h2><p>Try a broader search or another category.</p><button id="clearFilters" class="secondary-button" type="button">Clear filters</button></div>
+        </section>
+
+        <section id="mineView" class="shortcut-view" data-view-panel="mine" aria-labelledby="mineTitle">
+            <div class="view-heading compact"><div><p class="eyebrow">Personal</p><h1 id="mineTitle">My Shortcuts</h1><p>Workflows you have created or saved from the gallery.</p></div><button id="mineCreate" class="primary-button" type="button"><i class="fa-solid fa-plus"></i> New Shortcut</button></div>
+            <div id="myGrid" class="shortcut-grid" aria-live="polite"></div>
+            <div id="myEmpty" class="empty-state" hidden><span><i class="fa-solid fa-layer-group"></i></span><h2>Your first shortcut starts here</h2><p>Build a small workflow or save a recipe from the gallery.</p><button id="emptyCreate" class="primary-button" type="button">Create shortcut</button></div>
+        </section>
+
+        <section id="favoritesView" class="shortcut-view" data-view-panel="favorites" aria-labelledby="favoritesTitle">
+            <div class="view-heading compact"><div><p class="eyebrow">Saved for later</p><h1 id="favoritesTitle">Favorites</h1><p>Your fastest path back to the shortcuts you love.</p></div></div>
+            <div id="favoritesGrid" class="shortcut-grid" aria-live="polite"></div>
+            <div id="favoritesEmpty" class="empty-state" hidden><span><i class="fa-regular fa-star"></i></span><h2>No favorites yet</h2><p>Tap the star on any gallery shortcut to keep it here.</p><button class="secondary-button" data-go="gallery" type="button">Explore gallery</button></div>
+        </section>
+    </main>
+</div>
+
+<div id="detailDialog" class="dialog-shell" role="dialog" aria-modal="true" aria-labelledby="detailTitle" hidden>
+    <div class="dialog-backdrop" data-close="detail"></div>
+    <article class="detail-dialog" tabindex="-1">
+        <button class="dialog-close" data-close="detail" type="button" aria-label="Close details"><i class="fa-solid fa-xmark"></i></button>
+        <div id="detailContent"></div>
+    </article>
+</div>
+
+<div id="runDialog" class="dialog-shell" role="dialog" aria-modal="true" aria-labelledby="runTitle" hidden>
+    <div class="dialog-backdrop" data-close="run"></div>
+    <article class="run-dialog" tabindex="-1">
+        <button class="dialog-close" data-close="run" type="button" aria-label="Close shortcut runner"><i class="fa-solid fa-xmark"></i></button>
+        <div id="runSetup">
+            <p class="eyebrow">Run shortcut</p><h2 id="runTitle">Run</h2><p id="runDescription" class="dialog-description"></p>
+            <label class="field-label" for="runInput">Input</label><textarea id="runInput" rows="8" maxlength="20000" placeholder="Paste or type what this shortcut should work with"></textarea>
+            <div class="run-footer"><small id="runInputCount">0 / 20,000</small><button id="runAction" class="primary-button" type="button"><i class="fa-solid fa-play"></i> Run shortcut</button></div>
+        </div>
+        <div id="runProgress" class="run-progress" hidden><span class="run-spinner"><i class="fa-solid fa-sparkles"></i></span><h2>Running your shortcut</h2><p id="runProgressText">Preparing the workflow…</p><button id="cancelRun" class="secondary-button" type="button">Cancel</button></div>
+        <div id="runResult" class="run-result" hidden>
+            <div class="result-success"><i class="fa-solid fa-check"></i></div><p class="eyebrow">Completed</p><h2 id="resultTitle">Result</h2>
+            <div id="resultOutput" class="result-output" tabindex="0"></div>
+            <div id="resultSteps" class="result-steps"></div>
+            <div class="result-actions"><button id="copyResult" class="secondary-button" type="button"><i class="fa-regular fa-copy"></i> Copy</button><a id="openResultLink" class="secondary-button" href="/" hidden>Open in Veyro</a><button id="runAgain" class="primary-button" type="button">Run again</button></div>
+        </div>
+        <div id="runError" class="run-error" hidden><span><i class="fa-solid fa-triangle-exclamation"></i></span><p class="eyebrow">Couldn’t finish</p><h2>Shortcut stopped</h2><p id="runErrorText"></p><div><button id="runErrorBack" class="secondary-button" type="button">Edit input</button><button id="confirmRun" class="primary-button" type="button" hidden>Confirm and continue</button></div></div>
+    </article>
+</div>
+
+<div id="builderDialog" class="builder-shell" role="dialog" aria-modal="true" aria-labelledby="builderTitle" hidden>
+    <div class="builder-header"><button id="builderClose" class="icon-button" type="button" aria-label="Close builder"><i class="fa-solid fa-xmark"></i></button><div><p class="eyebrow">Visual builder</p><h2 id="builderTitle">New Shortcut</h2></div><button id="builderSave" class="primary-button" type="button">Save shortcut</button></div>
+    <div class="builder-layout">
+        <aside class="builder-sidebar">
+            <label class="field-label" for="builderName">Name</label><input id="builderName" type="text" maxlength="80" placeholder="My Shortcut">
+            <label class="field-label" for="builderDescription">Description <span>Optional</span></label><textarea id="builderDescription" rows="3" maxlength="240" placeholder="What does this shortcut do?"></textarea>
+            <fieldset class="icon-picker"><legend>Icon</legend><div id="iconPicker"></div></fieldset>
+            <div class="builder-catalog-heading"><p class="field-label">Add an action</p><small>Actions run from top to bottom.</small></div>
+            <div id="actionCatalog" class="action-catalog"></div>
+        </aside>
+        <main class="builder-canvas">
+            <div class="builder-canvas-heading"><div><p class="eyebrow">Workflow</p><h3>Actions</h3></div><span id="builderActionCount">0 of 12</span></div>
+            <div id="workflowList" class="workflow-list"></div>
+            <div id="workflowEmpty" class="workflow-empty"><span><i class="fa-solid fa-plus"></i></span><h3>Add your first action</h3><p>Choose an action from the left. Keep it simple—you can always refine it later.</p></div>
+            <p id="builderError" class="builder-error" role="status" aria-live="polite"></p>
+        </main>
+    </div>
+</div>
+
+<template id="shortcutCardTemplate">
+    <article class="shortcut-card"><div class="card-top"><span class="shortcut-icon"></span><button class="favorite-button" type="button" aria-label="Add to favorites"><i class="fa-regular fa-star"></i></button></div><div class="card-copy"><p class="card-category"></p><h3></h3><p class="card-description"></p></div><div class="card-footer"><span class="availability-pill"></span><button class="card-open" type="button" aria-label="View shortcut"><i class="fa-solid fa-arrow-right"></i></button></div></article>
+</template>
+<script src="{{ url_for('static', filename='shortcuts.js', v='automation-v1') }}"></script>
+<script src="{{ url_for('static', filename='keyboard_shortcuts.js', v='keyboard-shortcuts-v2', automation='v1') }}"></script>
+</body>
+</html>

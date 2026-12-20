@@ -3,7 +3,8 @@
 import sqlite3
 
 from services.database_compat import PostgreSQLConnectionAdapter, postgresql_sql
-from services.postgresql_schema import POSTGRESQL_TABLE_ORDER, _VERSION_1_STATEMENTS, _VERSION_2_STATEMENTS
+from services import postgresql_schema
+from services.postgresql_schema import POSTGRESQL_SCHEMA_VERSION, POSTGRESQL_TABLE_ORDER
 from tools.migrate_sqlite_to_postgresql import migrate
 
 
@@ -34,7 +35,12 @@ def test_postgresql_adapter_translates_execute_and_exposes_connection_scoped_las
 
 
 def test_postgresql_schema_declares_every_runtime_table_and_no_sqlite_ddl():
-    ddl = "\n".join(_VERSION_1_STATEMENTS + _VERSION_2_STATEMENTS).upper()
+    statements = tuple(
+        statement
+        for version in range(1, POSTGRESQL_SCHEMA_VERSION + 1)
+        for statement in getattr(postgresql_schema, f"_VERSION_{version}_STATEMENTS")
+    )
+    ddl = "\n".join(statements).upper()
     for table in POSTGRESQL_TABLE_ORDER:
         assert f"CREATE TABLE IF NOT EXISTS {table}".upper() in ddl
     for forbidden in ("AUTOINCREMENT", "PRAGMA", "INSERT OR IGNORE", "BEGIN IMMEDIATE", "SQLITE_MASTER"):

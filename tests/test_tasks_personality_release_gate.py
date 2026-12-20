@@ -1,6 +1,8 @@
+from datetime import datetime, timedelta
 import unittest
 import uuid
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from tests._database_isolation import activate_test_database
 
@@ -88,8 +90,11 @@ class TasksPersonalityReleaseGateTests(unittest.TestCase):
     def test_two_user_release_gate_covers_settings_reminders_tasks_search_and_admin_denial(self):
         self._login(self.user_a, self.conversation_a)
         self.client.patch("/api/settings", json={"send_with_enter": False})
+        scheduled_for = (
+            datetime.now(ZoneInfo("Asia/Kolkata")) + timedelta(days=30)
+        ).strftime("%Y-%m-%d %H:%M")
         reminder = self.client.post("/api/reminders", json={
-            "title": "A-only reminder", "scheduled_for": "2026-10-01 10:00", "timezone": "Asia/Kolkata",
+            "title": "A-only reminder", "scheduled_for": scheduled_for, "timezone": "Asia/Kolkata",
         }).get_json()["reminder"]
         task = self.client.post("/api/tasks", json={"title": "A-only task"}).get_json()["task"]
         self.client.post("/ask", data={"message": "A private search marker 3291"})

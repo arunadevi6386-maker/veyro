@@ -195,9 +195,7 @@ class HistoryManagementFrontendTests(unittest.TestCase):
         ):
             self.assertIn(token, workspace_scope)
 
-        theme_token_scope = css.split("LIQUID GLASS SYSTEM", 1)[1].split(
-            "html[data-theme] body", 1
-        )[0]
+        theme_token_scope = (ROOT / "static" / "appearance_tokens.css").read_text(encoding="utf-8")
         dark_scope = theme_token_scope.split('html[data-theme="dark"]', 1)[1].split("}", 1)[0]
         light_scope = theme_token_scope.split('html[data-theme="light"]', 1)[1].split("}", 1)[0]
         glass_scope = theme_token_scope.split('html[data-theme="glass"]', 1)[1].split("}", 1)[0]

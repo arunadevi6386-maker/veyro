@@ -55,6 +55,27 @@ html[data-theme="glass"] {
     --admin-shadow: 0 25px 68px rgba(59, 83, 120, .19);
 }
 
+html[data-theme="monochrome"] {
+    color-scheme: dark;
+    --accent-color: #f2f2f2;
+    --admin-accent: #f2f2f2;
+    --admin-bg: #080808;
+    --admin-bg-accent: #111111;
+    --admin-sidebar: rgba(12, 12, 12, .97);
+    --admin-surface: rgba(22, 22, 22, .96);
+    --admin-surface-2: rgba(34, 34, 34, .86);
+    --admin-control: rgba(255, 255, 255, .07);
+    --admin-control-hover: rgba(255, 255, 255, .13);
+    --admin-text: #f4f4f4;
+    --admin-muted: #b5b5b5;
+    --admin-border: rgba(255, 255, 255, .16);
+    --admin-highlight: rgba(255, 255, 255, .075);
+    --admin-danger: #f3f3f3;
+    --admin-warning: #cecece;
+    --admin-success: #a8a8a8;
+    --admin-shadow: 0 24px 70px rgba(0, 0, 0, .42);
+}
+
 * {
     box-sizing: border-box;
 }
@@ -216,6 +237,10 @@ html[data-theme="glass"] .role-card {
     color: #fff;
     font-size: 19px;
     font-weight: 800;
+}
+
+html[data-theme="monochrome"] .brand-mark {
+    color: #090909;
 }
 
 .admin-nav {
@@ -820,6 +845,10 @@ tbody tr:last-child td {
     background: rgba(4, 8, 18, .68);
 }
 
+html[data-theme="monochrome"] .admin-dialog::backdrop {
+    background: rgba(0, 0, 0, .72);
+}
+
 .dialog-shell {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
@@ -995,6 +1024,7 @@ tbody tr:last-child td {
         z-index: 50;
         background: rgba(3, 8, 18, .55);
     }
+    html[data-theme="monochrome"] .admin-scrim { background: rgba(0, 0, 0, .62); }
     .admin-scrim[hidden] { display: none; }
     .admin-main { padding: 10px 12px max(30px, env(safe-area-inset-bottom)); }
     .admin-topbar {

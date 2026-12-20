@@ -1,0 +1,30 @@
+{
+  "files_matched_between_workspace_and_full_regression_snapshot": 269,
+  "workspace_matches_full_regression_snapshot": true,
+  "changes_from_batch_3_baseline": [
+    "static/liquid_toggle.css",
+    "static/liquid_toggle.js",
+    "static/monochrome_theme.css",
+    "static/script_v2.js",
+    "static/style_v2.css",
+    "templates/index_v2.html",
+    "tests/test_liquid_toggle_browser.py",
+    "tests/test_master_implementation_3_browser.py",
+    "tests/test_monochrome_theme.py",
+    "tests/test_settings.py"
+  ],
+  "expected_batch_changes": [
+    "static/liquid_toggle.css",
+    "static/liquid_toggle.js",
+    "static/monochrome_theme.css",
+    "static/script_v2.js",
+    "static/style_v2.css",
+    "templates/index_v2.html",
+    "tests/test_liquid_toggle_browser.py",
+    "tests/test_monochrome_theme.py",
+    "tests/test_settings.py"
+  ],
+  "other_baseline_changes": [
+    "tests/test_master_implementation_3_browser.py"
+  ]
+}

@@ -1,0 +1,66 @@
+/* The personalized state enhances the existing welcome surface; it never overlays it. */
+.welcome-screen .welcome-eyebrow {
+    margin: 0 0 10px;
+    color: var(--surface-muted, #9f9f9f);
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+}
+
+.welcome-screen .welcome-title {
+    max-width: min(680px, 100%);
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+}
+
+.welcome-screen.is-personalized .welcome-title {
+    font-size: clamp(30px, 4.3vw, 48px);
+    line-height: 1.08;
+    letter-spacing: -.035em;
+}
+
+.welcome-screen.is-personalized .welcome-logo,
+.welcome-screen.is-personalized .welcome-eyebrow,
+.welcome-screen.is-personalized .welcome-title,
+.welcome-screen.is-personalized .welcome-prompt {
+    animation: veyro-personal-welcome-in 520ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.welcome-screen.is-personalized .welcome-eyebrow { animation-delay: 45ms; }
+.welcome-screen.is-personalized .welcome-title { animation-delay: 85ms; }
+.welcome-screen.is-personalized .welcome-prompt { animation-delay: 120ms; }
+
+@keyframes veyro-personal-welcome-in {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 7px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@media (max-width: 768px) {
+    .welcome-screen.is-personalized .welcome-title {
+        font-size: clamp(27px, 8vw, 36px);
+        line-height: 1.12;
+    }
+
+    .welcome-screen .welcome-eyebrow {
+        margin-bottom: 8px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .welcome-screen.is-personalized .welcome-logo,
+    .welcome-screen.is-personalized .welcome-eyebrow,
+    .welcome-screen.is-personalized .welcome-title,
+    .welcome-screen.is-personalized .welcome-prompt {
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
+    }
+}

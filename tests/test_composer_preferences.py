@@ -128,7 +128,7 @@ def test_interface_settings_group_layout_preferences_into_three_cards():
     for value in ("normal", "compact"):
         assert f'data-interface-setting="composer_mode" data-interface-value="{value}"' in interface
     assert 'role="group" aria-label="Composer style"' in interface
-    assert '"general", "appearance", "interface", "account", "privacy"' in script
+    assert 'settingsTabs.some(tab => tab.dataset.settingsSection === section)' in script
     assert 'saveUserPreference(key, value, control);' in script
 
 

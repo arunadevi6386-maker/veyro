@@ -1,0 +1,665 @@
+{
+  "workspace": "C:\\Users\\SUJEET~1\\AppData\\Local\\Temp\\veyro-intelligence-live-rad2y2ls",
+  "modes": {
+    "fast": {
+      "http_status": 200,
+      "seconds": 2.03,
+      "frames": [
+        {
+          "type": "accepted",
+          "protocol": "veyro.chat.ndjson.v1",
+          "conversation_id": 1,
+          "user_message_id": 1
+        },
+        {
+          "type": "delta",
+          "text": "**English**\nThe water cycle is the continuous movement of water on, above, "
+        },
+        {
+          "type": "delta",
+          "text": "and below Earth's surface. It involves three main steps: \n1. **Evaporation:** The sun heats water in oceans and "
+        },
+        {
+          "type": "delta",
+          "text": "rivers, turning it into vapor that rises into the air.\n2. **Condensation:** Water vapor cools and turns "
+        },
+        {
+          "type": "delta",
+          "text": "back into liquid water droplets, forming clouds.\n3. **Precipitation:** Water falls back to the ground as "
+        },
+        {
+          "type": "delta",
+          "text": "rain, snow, or sleet, flowing into water bodies to repeat the process.\n\n**हिंदी**\nजल चक्र (water "
+        },
+        {
+          "type": "delta",
+          "text": "cycle) पृथ्वी पर पानी के लगातार घूमने की प्रक्रिया है। इसके तीन मुख्य चरण हैं:\n1. **वाष्पीकरण "
+        },
+        {
+          "type": "delta",
+          "text": "(Evaporation):** सूरज की गर्मी से नदियों और समुद्रों का पानी भाप बनकर ऊपर उड़ जाता है।\n2. **संघनन "
+        },
+        {
+          "type": "delta",
+          "text": "(Condensation):** भाप ठंडी होकर पानी की छोटी बूंदों में बदल जाती है और बादल बनाती "
+        },
+        {
+          "type": "delta",
+          "text": "है।\n3. **वर्षा (Precipitation):** पानी बारिश, बर्फ या ओले के रूप में वापस जमीन पर गिरता है और "
+        },
+        {
+          "type": "delta",
+          "text": "दोबारा जल स्रोतों "
+        },
+        {
+          "type": "delta",
+          "text": "में मिल जाता है।"
+        },
+        {
+          "type": "final",
+          "streamed": true,
+          "reply": "**English**\nThe water cycle is the continuous movement of water on, above, and below Earth's surface. It involves three main steps: \n1. **Evaporation:** The sun heats water in oceans and rivers, turning it into vapor that rises into the air.\n2. **Condensation:** Water vapor cools and turns back into liquid water droplets, forming clouds.\n3. **Precipitation:** Water falls back to the ground as rain, snow, or sleet, flowing into water bodies to repeat the process.\n\n**हिंदी**\nजल चक्र (water cycle) पृथ्वी पर पानी के लगातार घूमने की प्रक्रिया है। इसके तीन मुख्य चरण हैं:\n1. **वाष्पीकरण (Evaporation):** सूरज की गर्मी से नदियों और समुद्रों का पानी भाप बनकर ऊपर उड़ जाता है।\n2. **संघनन (Condensation):** भाप ठंडी होकर पानी की छोटी बूंदों में बदल जाती है और बादल बनाती है।\n3. **वर्षा (Precipitation):** पानी बारिश, बर्फ या ओले के रूप में वापस जमीन पर गिरता है और दोबारा जल स्रोतों में मिल जाता है।",
+          "conversation_id": 1,
+          "user_message_id": 1,
+          "assistant_message_id": 2,
+          "attachments": [],
+          "selected_context": null,
+          "response_mode": "fast",
+          "effective_mode": "fast",
+          "think_enabled": false,
+          "deep_research_enabled": false,
+          "delivery_intents": [
+            "normal"
+          ],
+          "generated_files": [],
+          "title_generation_pending": false
+        }
+      ],
+      "streamed": true,
+      "success": true,
+      "context": {
+        "http_status": 200,
+        "seconds": 1.39,
+        "frames": [
+          {
+            "type": "accepted",
+            "protocol": "veyro.chat.ndjson.v1",
+            "conversation_id": 1,
+            "user_message_id": 3
+          },
+          {
+            "type": "delta",
+            "text": "MAPLE 528"
+          },
+          {
+            "type": "final",
+            "streamed": true,
+            "reply": "MAPLE 528",
+            "conversation_id": 1,
+            "user_message_id": 3,
+            "assistant_message_id": 4,
+            "attachments": [],
+            "selected_context": null,
+            "response_mode": "fast",
+            "effective_mode": "fast",
+            "think_enabled": false,
+            "deep_research_enabled": false,
+            "delivery_intents": [
+              "normal"
+            ],
+            "generated_files": [],
+            "title_generation_pending": false
+          }
+        ],
+        "streamed": true,
+        "success": true
+      }
+    },
+    "normal": {
+      "http_status": 200,
+      "seconds": 0.51,
+      "frames": [
+        {
+          "type": "accepted",
+          "protocol": "veyro.chat.ndjson.v1",
+          "conversation_id": 1,
+          "user_message_id": 5
+        },
+        {
+          "type": "fallback",
+          "reason": "stream_failed_before_content"
+        },
+        {
+          "type": "error",
+          "error": "AI service timed out or is unavailable. Please try again.",
+          "error_code": "ai_service_unavailable",
+          "retryable": true,
+          "retry_after": null,
+          "content_emitted": false
+        }
+      ],
+      "streamed": false,
+      "success": false
+    },
+    "smart": {
+      "http_status": 200,
+      "seconds": 0.07,
+      "frames": [
+        {
+          "type": "accepted",
+          "protocol": "veyro.chat.ndjson.v1",
+          "conversation_id": 1,
+          "user_message_id": 5
+        },
+        {
+          "type": "fallback",
+          "reason": "stream_failed_before_content"
+        },
+        {
+          "type": "error",
+          "error": "AI service timed out or is unavailable. Please try again.",
+          "error_code": "ai_service_unavailable",
+          "retryable": true,
+          "retry_after": null,
+          "content_emitted": false
+        }
+      ],
+      "streamed": false,
+      "success": false
+    },
+    "think": {
+      "http_status": 200,
+      "seconds": 0.09,
+      "frames": [
+        {
+          "type": "accepted",
+          "protocol": "veyro.chat.ndjson.v1",
+          "conversation_id": 1,
+          "user_message_id": 5
+        },
+        {
+          "type": "fallback",
+          "reason": "stream_failed_before_content"
+        },
+        {
+          "type": "error",
+          "error": "AI service timed out or is unavailable. Please try again.",
+          "error_code": "ai_service_unavailable",
+          "retryable": true,
+          "retry_after": null,
+          "content_emitted": false
+        }
+      ],
+      "streamed": false,
+      "success": false
+    },
+    "deep_research": {
+      "http_status": 200,
+      "seconds": 2.63,
+      "frames": [
+        {
+          "type": "accepted",
+          "protocol": "veyro.chat.ndjson.v1",
+          "conversation_id": 1,
+          "user_message_id": 6
+        },
+        {
+          "type": "fallback",
+          "reason": "stream_failed_before_content"
+        },
+        {
+          "type": "error",
+          "error": "AI service timed out or is unavailable. Please try again.",
+          "error_code": "ai_service_unavailable",
+          "retryable": true,
+          "retry_after": null,
+          "content_emitted": false
+        }
+      ],
+      "streamed": false,
+      "success": false
+    }
+  },
+  "provider_failures": [
+    {
+      "provider": "gemini",
+      "stage": "text_general",
+      "status": 429,
+      "category": "daily",
+      "retry_after": 16709,
+      "model": "gemini-3-flash-preview"
+    }
+  ],
+  "vision": {
+    "http_status": 200,
+    "seconds": 1.74,
+    "frames": [
+      {
+        "assistant_message_id": 8,
+        "attachments": [
+          {
+            "display_name": "sample.png",
+            "id": "f50bbfed5e9a4da6a8e00ad621b63b52",
+            "kind": "image",
+            "mime_type": "image/jpeg",
+            "position": 0,
+            "size": 6183,
+            "url": "/message-attachments/f50bbfed5e9a4da6a8e00ad621b63b52"
+          }
+        ],
+        "conversation_id": 1,
+        "deep_research_enabled": false,
+        "delivery_intents": [
+          "normal"
+        ],
+        "effective_mode": "fast",
+        "generated_files": [],
+        "reply": "Based on the image provided:\n\n* **Exact Text:** ORCHID 742\n* **Shape:** Square (वर्ग)\n* **Color:** Blue (नीला)\n\n---\n\n**हिंदी में:**\n\n* **पाठ (Text):** ORCHID 742\n* **आकार (Shape):** वर्ग (Square)\n* **रंग (Color):** नीला (Blue)",
+        "response_mode": "fast",
+        "selected_context": null,
+        "think_enabled": false,
+        "title_generation_pending": false,
+        "user_message_id": 7
+      }
+    ],
+    "streamed": false,
+    "success": true
+  },
+  "vision_followup": {
+    "http_status": 200,
+    "seconds": 1.4,
+    "frames": [
+      {
+        "type": "accepted",
+        "protocol": "veyro.chat.ndjson.v1",
+        "conversation_id": 1,
+        "user_message_id": 9
+      },
+      {
+        "type": "delta",
+        "text": "```json\n{\n  \"type\": \"visual\",\n  \"kind\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"image\",\n  \"image\": 1,\n  \"alt\": \"Image showing the blue shape and surrounding "
+      },
+      {
+        "type": "delta",
+        "text": "text\",\n  \"caption\": \"Image 1\"\n}\n```\n\nImage 1 mein blue square ke right side mein "
+      },
+      {
+        "type": "delta",
+        "text": "koi text nahi hai; blue square ke andar white text mein **ORCHID "
+      },
+      {
+        "type": "delta",
+        "text": "742** likha hua hai."
+      },
+      {
+        "type": "final",
+        "streamed": true,
+        "reply": "```json\n{\n \"type\": \"visual\",\n \"kind\": \"image\",\n \"image\": 1,\n \"alt\": \"Image showing the blue shape and surrounding text\",\n \"caption\": \"Image 1\"\n}\n```\n\nImage 1 mein blue square ke right side mein koi text nahi hai; blue square ke andar white text mein **ORCHID 742** likha hua hai.",
+        "conversation_id": 1,
+        "user_message_id": 9,
+        "assistant_message_id": 10,
+        "attachments": [],
+        "selected_context": null,
+        "response_mode": "fast",
+        "effective_mode": "fast",
+        "think_enabled": false,
+        "deep_research_enabled": false,
+        "delivery_intents": [
+          "normal"
+        ],
+        "generated_files": [],
+        "title_generation_pending": false
+      }
+    ],
+    "streamed": true,
+    "success": true
+  },
+  "pdf": {
+    "http_status": 200,
+    "seconds": 2.09,
+    "frames": [
+      {
+        "type": "accepted",
+        "protocol": "veyro.chat.ndjson.v1",
+        "conversation_id": 1,
+        "user_message_id": 11
+      },
+      {
+        "type": "delta",
+        "text": "# The Water Cycle / जल चक्र\n\n## "
+      },
+      {
+        "type": "delta",
+        "text": "Evaporation / वाष्पीकरण\nEvaporation is the process where liquid water turns into water vapor due to heat from the sun, rising into "
+      },
+      {
+        "type": "delta",
+        "text": "the atmosphere.\nसूरज की गर्मी से पानी भाप बनकर हवा में ऊपर उठता है, जिसे वाष्पीकरण कहते हैं।\n\n"
+      },
+      {
+        "type": "delta",
+        "text": "## Condensation / संघनन\nAs water vapor rises, it cools down and transforms back into liquid droplets, gathering "
+      },
+      {
+        "type": "delta",
+        "text": "to form clouds.\nऊपर जाकर यह भाप ठंडी हो जाती है और पानी की बूंदों में बदलकर बादल बनाती है।\n\n## "
+      },
+      {
+        "type": "delta",
+        "text": "Precipitation / वर्षा\nWhen water droplets in clouds become too heavy, they fall back to the Earth as rain, "
+      },
+      {
+        "type": "delta",
+        "text": "snow, or sleet.\nजब बादलों में पानी की बूंदें भारी हो जाती हैं, तो वे बारिश, बर्फ या ओले के रूप में "
+      },
+      {
+        "type": "delta",
+        "text": "धरती पर गिरती हैं।\n\n<!-- pagebreak -->\n\n## Summary Table / सारांश तालिका\n\n| Stage / चरण | English Description | "
+      },
+      {
+        "type": "delta",
+        "text": "हिंदी विवरण |\n| :--- | :--- | :--- |\n| Evaporation | Water turns into vapor and rises. | पानी "
+      },
+      {
+        "type": "delta",
+        "text": "भाप बनकर ऊपर उड़ता है। |\n| Condensation | Vapor cools and forms clouds. | भाप ठंडी होकर "
+      },
+      {
+        "type": "delta",
+        "text": "बादल बनाती है। |\n| Precipitation | Water falls back as rain or snow. | पानी बारिश या बर्फ के रूप "
+      },
+      {
+        "type": "delta",
+        "text": "में बरसता है। |"
+      },
+      {
+        "type": "final",
+        "streamed": true,
+        "reply": "# The Water Cycle / जल चक्र\n\n## Evaporation / वाष्पीकरण\nEvaporation is the process where liquid water turns into water vapor due to heat from the sun, rising into the atmosphere.\nसूरज की गर्मी से पानी भाप बनकर हवा में ऊपर उठता है, जिसे वाष्पीकरण कहते हैं।\n\n## Condensation / संघनन\nAs water vapor rises, it cools down and transforms back into liquid droplets, gathering to form clouds.\nऊपर जाकर यह भाप ठंडी हो जाती है और पानी की बूंदों में बदलकर बादल बनाती है।\n\n## Precipitation / वर्षा\nWhen water droplets in clouds become too heavy, they fall back to the Earth as rain, snow, or sleet.\nजब बादलों में पानी की बूंदें भारी हो जाती हैं, तो वे बारिश, बर्फ या ओले के रूप में धरती पर गिरती हैं।\n\n<!-- pagebreak -->\n\n## Summary Table / सारांश तालिका\n\n| Stage / चरण | English Description | हिंदी विवरण |\n| :--- | :--- | :--- |\n| Evaporation | Water turns into vapor and rises. | पानी भाप बनकर ऊपर उड़ता है। |\n| Condensation | Vapor cools and forms clouds. | भाप ठंडी होकर बादल बनाती है। |\n| Precipitation | Water falls back as rain or snow. | पानी बारिश या बर्फ के रूप में बरसता है। |",
+        "conversation_id": 1,
+        "user_message_id": 11,
+        "assistant_message_id": 12,
+        "attachments": [],
+        "selected_context": null,
+        "response_mode": "fast",
+        "effective_mode": "fast",
+        "think_enabled": false,
+        "deep_research_enabled": false,
+        "delivery_intents": [
+          "pdf"
+        ],
+        "generated_files": [
+          {
+            "id": "59f02ae7e7aa48dbbb724595cacbd4f5",
+            "display_name": "The Water Cycle.pdf",
+            "mime_type": "application/pdf",
+            "size": 30953,
+            "url": "/generated-files/59f02ae7e7aa48dbbb724595cacbd4f5"
+          }
+        ],
+        "title_generation_pending": false
+      }
+    ],
+    "streamed": true,
+    "success": true
+  },
+  "structured": {
+    "http_status": 200,
+    "seconds": 6.07,
+    "frames": [
+      {
+        "type": "accepted",
+        "protocol": "veyro.chat.ndjson.v1",
+        "conversation_id": 1,
+        "user_message_id": 13
+      },
+      {
+        "type": "delta",
+        "text": "```chart\n{\n  \"type\": \"bar\",\n  \"title\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"Monthly Metric\",\n  \"labels\": [\"January\", \"February\", \"March\"],\n "
+      },
+      {
+        "type": "delta",
+        "text": " \"values\": [10, 20, 15]\n}\n```\n\n```veyro\n{\n  "
+      },
+      {
+        "type": "delta",
+        "text": "\"version\": 1,\n  \"type\": \"options\",\n  \"title\": \"Choose website direction\",\n  "
+      },
+      {
+        "type": "delta",
+        "text": "\"mode\": \"single\",\n  \"submit_label\": \"Next\",\n  \"options\": [\n    {\n "
+      },
+      {
+        "type": "delta",
+        "text": "     \"id\": \"seo\",\n      \"label\": \"SEO-focused navigation\",\n      \"description\": \"Use descriptive labels for "
+      },
+      {
+        "type": "delta",
+        "text": "search relevance\",\n      \"icon\": \"search\"\n    },\n    {\n    "
+      },
+      {
+        "type": "delta",
+        "text": "  \"id\": \"cta\",\n      \"label\": \"Header call to action\",\n      \"description\": \"Add conversion buttons to the "
+      },
+      {
+        "type": "delta",
+        "text": "header\",\n      \"icon\": \"success\"\n    },\n    {\n      \"id\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"data\",\n      \"label\": \"Accessible data visuals\",\n      \"description\": \"Implement web standards for charts\",\n     "
+      },
+      {
+        "type": "delta",
+        "text": " \"icon\": \"chart\"\n"
+      },
+      {
+        "type": "delta",
+        "text": "    }\n  ]\n}\n```"
+      },
+      {
+        "type": "final",
+        "streamed": true,
+        "reply": "```veyro\n{\"version\":1,\"type\":\"chart\",\"chart_type\":\"bar\",\"labels\":[\"January\",\"February\",\"March\"],\"title\":\"Monthly Metric\",\"unit\":\"\",\"data_kind\":\"factual\",\"series\":[{\"name\":\"\",\"values\":[10,20,15]}]}\n```\n\n```veyro\n{\"version\":1,\"type\":\"options\",\"title\":\"Choose website direction\",\"mode\":\"single\",\"options\":[{\"id\":\"seo\",\"label\":\"SEO-focused navigation\",\"description\":\"Use descriptive labels for search relevance\",\"icon\":\"search\"},{\"id\":\"cta\",\"label\":\"Header call to action\",\"description\":\"Add conversion buttons to the header\",\"icon\":\"success\"},{\"id\":\"data\",\"label\":\"Accessible data visuals\",\"description\":\"Implement web standards for charts\",\"icon\":\"chart\"}],\"submit_label\":\"Next\"}\n```",
+        "conversation_id": 1,
+        "user_message_id": 13,
+        "assistant_message_id": 14,
+        "attachments": [],
+        "selected_context": null,
+        "response_mode": "fast",
+        "effective_mode": "fast",
+        "think_enabled": false,
+        "deep_research_enabled": false,
+        "delivery_intents": [
+          "link"
+        ],
+        "generated_files": [],
+        "title_generation_pending": false
+      }
+    ],
+    "streamed": true,
+    "success": true
+  },
+  "calculator": {
+    "http_status": 200,
+    "seconds": 2.37,
+    "frames": [
+      {
+        "type": "accepted",
+        "protocol": "veyro.chat.ndjson.v1",
+        "conversation_id": 1,
+        "user_message_id": 15
+      },
+      {
+        "type": "delta",
+        "text": "```veyro\n{\n  \"version\": 1,\n  \"type\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"calculator\",\n  \"title\": \"EMI Calculator\",\n  \"fields\": [\n    {\n      \"id\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"principal\",\n      \"label\": \"Principal Amount\",\n      \"kind\": \"number\",\n "
+      },
+      {
+        "type": "delta",
+        "text": "     \"min\": 10000,\n      \"max\": 10000000,\n"
+      },
+      {
+        "type": "delta",
+        "text": "      \"step\": 10000,\n      \"value\": 100000,\n"
+      },
+      {
+        "type": "delta",
+        "text": "      \"unit\": \"₹\"\n    },\n    {\n      \"id\": \"rate\",\n      \"label\": \"Annual "
+      },
+      {
+        "type": "delta",
+        "text": "Interest Rate\",\n      \"kind\": \"number\",\n      \"min\": 1,\n      \"max\": "
+      },
+      {
+        "type": "delta",
+        "text": "30,\n      \"step\": 0.5,\n      \"value\": 12,\n      "
+      },
+      {
+        "type": "delta",
+        "text": "\"unit\": \"%\"\n    },\n    {\n      \"id\": \"duration\",\n      \"label\": \"Duration\",\n      "
+      },
+      {
+        "type": "delta",
+        "text": "\"kind\": \"number\",\n      \"min\": 1,\n      \"max\": "
+      },
+      {
+        "type": "delta",
+        "text": "360,\n      \"step\": 1,\n      \"value\": 12,\n      \"unit\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"Months\"\n    }\n  ],\n  \"outputs\": [\n    {\n      \"id\": \"emi\",\n      \"label\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"Monthly EMI\",\n      \"unit\": \"₹\",\n      \"expression\": {\n        \"op\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"emi\",\n        \"args\": [\n          {\"input\": \"principal\"},\n          {\"input\": \"rate\"},\n          {\"input\": \"duration\"}\n "
+      },
+      {
+        "type": "delta",
+        "text": "       ]\n      }\n    },\n    {\n      \"id\": \"total_repayment\",\n "
+      },
+      {
+        "type": "delta",
+        "text": "     \"label\": \"Total Repayment\",\n      \"unit\": \"₹\",\n      \"expression\": {\n"
+      },
+      {
+        "type": "delta",
+        "text": "        \"op\": \"multiply\",\n        \"args\": [\n          {\"input\": \"emi\"},\n          "
+      },
+      {
+        "type": "delta",
+        "text": "{\"input\": \"duration\"}\n        ]\n      }\n    },\n    {\n      \"id\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"total_interest\",\n      \"label\": \"Total Interest\",\n      \"unit\": \"₹\",\n      "
+      },
+      {
+        "type": "delta",
+        "text": "\"expression\": {\n        \"op\": \"subtract\",\n        \"args\": [\n          {\"input\": "
+      },
+      {
+        "type": "delta",
+        "text": "\"total_repayment\"},\n    "
+      },
+      {
+        "type": "delta",
+        "text": "      {\"input\":"
+      },
+      {
+        "type": "final",
+        "streamed": true,
+        "reply": "This response component could not be displayed.",
+        "conversation_id": 1,
+        "user_message_id": 15,
+        "assistant_message_id": 16,
+        "attachments": [],
+        "selected_context": null,
+        "response_mode": "fast",
+        "effective_mode": "fast",
+        "think_enabled": false,
+        "deep_research_enabled": false,
+        "delivery_intents": [
+          "normal"
+        ],
+        "generated_files": [],
+        "title_generation_pending": false
+      }
+    ],
+    "streamed": true,
+    "success": true
+  },
+  "references": {
+    "http_status": 200,
+    "seconds": 6.71,
+    "frames": [
+      {
+        "type": "accepted",
+        "protocol": "veyro.chat.ndjson.v1",
+        "conversation_id": 1,
+        "user_message_id": 17
+      },
+      {
+        "type": "delta",
+        "text": "```veyro\n"
+      },
+      {
+        "type": "delta",
+        "text": "{\"version\":1,\"type\":\"media_search\",\"query\":\"Eiffel Tower Paris\"}\n```\n\nEiffel Tower ki real reference images ke liye main abhi external search perform nahi kar pa raha "
+      },
+      {
+        "type": "delta",
+        "text": "hoon, isliye main direct images provide nahi kar sakta. Aap Eiffel Tower ki real pictures ke liye Wikimedia Commons ya official tourism websites refer kar "
+      },
+      {
+        "type": "delta",
+        "text": "sakte "
+      },
+      {
+        "type": "delta",
+        "text": "hain. :icon[info]:"
+      },
+      {
+        "type": "final",
+        "streamed": true,
+        "reply": "```veyro\n{\"version\": 1, \"type\": \"visual\", \"kind\": \"image\", \"attachment_id\": \"5ce5c2fcdf6d41ccb54ef8d775e4158c\", \"alt\": \"The Eiffel Tower stands tall against a clear blue sky, with lush green trees lining the foreground and a few buildings visible in the distance.\", \"caption\": \"The Eiffel Tower stands tall against a clear blue sky, with lush green trees lining the foreground and a few buildings visible in the distance.\", \"source_url\": \"https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg/330px-Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail\"}\n```\n```veyro\n{\"version\": 1, \"type\": \"visual\", \"kind\": \"image\", \"attachment_id\": \"32c2c8d272b7481590639ade32521528\", \"alt\": \"A view of the Eiffel Tower in Paris, France, with the Seine River flowing beneath multiple bridges, surrounded by green trees and the city skyline extending into the distance.\", \"caption\": \"A view of the Eiffel Tower in Paris, France, with the Seine River flowing beneath multiple bridges, surrounded by green trees and the city skyline extending into the distance.\", \"source_url\": \"https://cdn.britannica.com/31/255531-050-B7E07090/eiffel-tower-paris-france-champ-de-mars-view.jpg\"}\n```\n```veyro\n{\"version\": 1, \"type\": \"visual\", \"kind\": \"image\", \"attachment_id\": \"aae641eec878400ea86d76daa67589f9\", \"alt\": \"The Eiffel Tower is illuminated with golden and white lights against a dark night sky, reflected in the water below, with bare tree branches framing the scene.\", \"caption\": \"The Eiffel Tower is illuminated with golden and white lights against a dark night sky, reflected in the water below, with bare tree branches framing the scene.\", \"source_url\": \"https://i.natgeofe.com/k/c41b4f59-181c-4747-ad20-ef69987c8d59/eiffel-tower-night.jpg?wp=1&w=1084.125&h=1627.5\"}\n```\n\nEiffel Tower ki real reference images ke liye main abhi external search perform nahi kar pa raha hoon, isliye main direct images provide nahi kar sakta. Aap Eiffel Tower ki real pictures ke liye Wikimedia Commons ya official tourism websites refer kar sakte hain. :icon[info]:",
+        "conversation_id": 1,
+        "user_message_id": 17,
+        "assistant_message_id": 18,
+        "attachments": [],
+        "selected_context": null,
+        "response_mode": "fast",
+        "effective_mode": "fast",
+        "think_enabled": false,
+        "deep_research_enabled": false,
+        "delivery_intents": [
+          "normal"
+        ],
+        "generated_files": [],
+        "title_generation_pending": false
+      }
+    ],
+    "streamed": true,
+    "success": true
+  }
+}

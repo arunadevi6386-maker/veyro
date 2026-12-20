@@ -1,0 +1,499 @@
+{
+  "edge": "159.0.4402.55",
+  "1440-normal-single": {
+    "field": {
+      "x": 429,
+      "y": 775,
+      "width": 882,
+      "height": 28,
+      "top": 775,
+      "right": 1311,
+      "bottom": 803,
+      "left": 429
+    },
+    "box": {
+      "x": 410,
+      "y": 760,
+      "width": 920,
+      "height": 116,
+      "top": 760,
+      "right": 1330,
+      "bottom": 876,
+      "left": 410
+    },
+    "rail": {
+      "x": 435,
+      "y": 813,
+      "width": 870,
+      "height": 4,
+      "top": 813,
+      "right": 1305,
+      "bottom": 817,
+      "left": 435
+    },
+    "mode": {
+      "x": 1077,
+      "y": 821,
+      "width": 90,
+      "height": 40,
+      "top": 821,
+      "right": 1167,
+      "bottom": 861,
+      "left": 1077
+    },
+    "expanded": false,
+    "shaft": {
+      "x": 477,
+      "y": 795.1944580078125,
+      "width": 4,
+      "height": 16.64996337890625,
+      "top": 795.1944580078125,
+      "right": 481,
+      "bottom": 811.8444213867188,
+      "left": 477
+    },
+    "headTop": 791.4944661458334,
+    "headBottom": 798.8944498697916,
+    "headWidth": 14,
+    "caretX": 479,
+    "caretY": 786,
+    "fontSize": 16,
+    "gradient": "radial-gradient(76px 25px at 50px 11px, rgba(255, 249, 238, 0.18), rgba(255, 249, 238, 0.118) 38%, rgba(255, 249, 238, 0.035) 68%, rgba(0, 0, 0, 0) 100%)",
+    "pressure": 0.18,
+    "toggle": false
+  },
+  "1440-normal-multiline": {
+    "field": {
+      "x": 429,
+      "y": 743,
+      "width": 882,
+      "height": 60,
+      "top": 743,
+      "right": 1311,
+      "bottom": 803,
+      "left": 429
+    },
+    "box": {
+      "x": 410,
+      "y": 728,
+      "width": 920,
+      "height": 148,
+      "top": 728,
+      "right": 1330,
+      "bottom": 876,
+      "left": 410
+    },
+    "rail": {
+      "x": 435,
+      "y": 813,
+      "width": 870,
+      "height": 4,
+      "top": 813,
+      "right": 1305,
+      "bottom": 817,
+      "left": 435
+    },
+    "mode": {
+      "x": 1077,
+      "y": 821,
+      "width": 90,
+      "height": 40,
+      "top": 821,
+      "right": 1167,
+      "bottom": 861,
+      "left": 1077
+    },
+    "expanded": false,
+    "shaft": {
+      "x": 537,
+      "y": 798.3444213867188,
+      "width": 4,
+      "height": 13.5,
+      "top": 798.3444213867188,
+      "right": 541,
+      "bottom": 811.8444213867188,
+      "left": 537
+    },
+    "headTop": 795.3444213867188,
+    "headBottom": 801.3444213867188,
+    "headWidth": 14,
+    "caretX": 539,
+    "caretY": 794,
+    "fontSize": 16,
+    "gradient": "radial-gradient(76px 25px at 110px 51px, rgba(255, 249, 238, 0.18), rgba(255, 249, 238, 0.118) 38%, rgba(255, 249, 238, 0.035) 68%, rgba(0, 0, 0, 0) 100%)",
+    "pressure": 0.18,
+    "toggle": false
+  },
+  "1440-compact-single": {
+    "field": {
+      "x": 465,
+      "y": 836,
+      "width": 582,
+      "height": 44,
+      "top": 836,
+      "right": 1047,
+      "bottom": 880,
+      "left": 465
+    },
+    "box": {
+      "x": 410,
+      "y": 830,
+      "width": 920,
+      "height": 56,
+      "top": 830,
+      "right": 1330,
+      "bottom": 886,
+      "left": 410
+    },
+    "rail": {
+      "x": 471,
+      "y": 875,
+      "width": 570,
+      "height": 3,
+      "top": 875,
+      "right": 1041,
+      "bottom": 878,
+      "left": 471
+    },
+    "mode": {
+      "x": 1057,
+      "y": 838,
+      "width": 90,
+      "height": 40,
+      "top": 838,
+      "right": 1147,
+      "bottom": 878,
+      "left": 1057
+    },
+    "expanded": false,
+    "shaft": {
+      "x": 516,
+      "y": 867.0944213867188,
+      "width": 4,
+      "height": 7.75,
+      "top": 867.0944213867188,
+      "right": 520,
+      "bottom": 874.8444213867188,
+      "left": 516
+    },
+    "headTop": 865.5444213867188,
+    "headBottom": 870.1944213867188,
+    "headWidth": 14,
+    "caretX": 518,
+    "caretY": 860,
+    "fontSize": 16,
+    "gradient": "radial-gradient(76px 25px at 53px 24px, rgba(255, 249, 238, 0.18), rgba(255, 249, 238, 0.118) 38%, rgba(255, 249, 238, 0.035) 68%, rgba(0, 0, 0, 0) 100%)",
+    "pressure": 0.18,
+    "toggle": false
+  },
+  "1440-compact-multiline": {
+    "field": {
+      "x": 411,
+      "y": 739,
+      "width": 848,
+      "height": 82,
+      "top": 739,
+      "right": 1259,
+      "bottom": 821,
+      "left": 411
+    },
+    "box": {
+      "x": 410,
+      "y": 738,
+      "width": 920,
+      "height": 148,
+      "top": 738,
+      "right": 1330,
+      "bottom": 886,
+      "left": 410
+    },
+    "rail": {
+      "x": 417,
+      "y": 831,
+      "width": 836,
+      "height": 3,
+      "top": 831,
+      "right": 1253,
+      "bottom": 834,
+      "left": 417
+    },
+    "mode": {
+      "x": 1075,
+      "y": 838,
+      "width": 90,
+      "height": 40,
+      "top": 838,
+      "right": 1165,
+      "bottom": 878,
+      "left": 1075
+    },
+    "expanded": true,
+    "shaft": {
+      "x": 535,
+      "y": 821.5944213867188,
+      "width": 4,
+      "height": 9.25,
+      "top": 821.5944213867188,
+      "right": 539,
+      "bottom": 830.8444213867188,
+      "left": 535
+    },
+    "headTop": 819.7444213867187,
+    "headBottom": 825.2944213867188,
+    "headWidth": 14,
+    "caretX": 537,
+    "caretY": 809,
+    "fontSize": 16,
+    "gradient": "radial-gradient(76px 25px at 126px 70px, rgba(255, 249, 238, 0.18), rgba(255, 249, 238, 0.118) 38%, rgba(255, 249, 238, 0.035) 68%, rgba(0, 0, 0, 0) 100%)",
+    "pressure": 0.18,
+    "toggle": false
+  },
+  "390-normal-single": {
+    "field": {
+      "x": 25,
+      "y": 781,
+      "width": 340,
+      "height": 44,
+      "top": 781,
+      "right": 365,
+      "bottom": 825,
+      "left": 25
+    },
+    "box": {
+      "x": 12,
+      "y": 770,
+      "width": 366,
+      "height": 120,
+      "top": 770,
+      "right": 378,
+      "bottom": 890,
+      "left": 12
+    },
+    "rail": {
+      "x": 31,
+      "y": 829,
+      "width": 328,
+      "height": 4,
+      "top": 829,
+      "right": 359,
+      "bottom": 833,
+      "left": 31
+    },
+    "mode": {
+      "x": 145,
+      "y": 837,
+      "width": 82,
+      "height": 38,
+      "top": 837,
+      "right": 227,
+      "bottom": 875,
+      "left": 145
+    },
+    "expanded": false,
+    "shaft": {
+      "x": 77,
+      "y": 812.4216918945312,
+      "width": 4,
+      "height": 15.4227294921875,
+      "top": 812.4216918945312,
+      "right": 81,
+      "bottom": 827.8444213867188,
+      "left": 77
+    },
+    "headTop": 808.9944186740452,
+    "headBottom": 815.8489651150173,
+    "headWidth": 14,
+    "caretX": 89,
+    "caretY": 804.2,
+    "fontSize": 16,
+    "gradient": "radial-gradient(76px 25px at 64px 23.2px, rgba(255, 249, 238, 0.18), rgba(255, 249, 238, 0.118) 38%, rgba(255, 249, 238, 0.035) 68%, rgba(0, 0, 0, 0) 100%)",
+    "pressure": 0.18,
+    "toggle": false
+  },
+  "390-normal-multiline": {
+    "field": {
+      "x": 25,
+      "y": 738,
+      "width": 340,
+      "height": 87,
+      "top": 738,
+      "right": 365,
+      "bottom": 825,
+      "left": 25
+    },
+    "box": {
+      "x": 12,
+      "y": 727,
+      "width": 366,
+      "height": 163,
+      "top": 727,
+      "right": 378,
+      "bottom": 890,
+      "left": 12
+    },
+    "rail": {
+      "x": 31,
+      "y": 829,
+      "width": 328,
+      "height": 4,
+      "top": 829,
+      "right": 359,
+      "bottom": 833,
+      "left": 31
+    },
+    "mode": {
+      "x": 145,
+      "y": 837,
+      "width": 82,
+      "height": 38,
+      "top": 837,
+      "right": 227,
+      "bottom": 875,
+      "left": 145
+    },
+    "expanded": false,
+    "shaft": {
+      "x": 147,
+      "y": 813.9046630859375,
+      "width": 4,
+      "height": 13.93975830078125,
+      "top": 813.9046630859375,
+      "right": 151,
+      "bottom": 827.8444213867188,
+      "left": 147
+    },
+    "headTop": 810.8069390190972,
+    "headBottom": 817.0023871527778,
+    "headWidth": 14,
+    "caretX": 149,
+    "caretY": 806.0125,
+    "fontSize": 16,
+    "gradient": "radial-gradient(76px 25px at 124px 68.0125px, rgba(255, 249, 238, 0.18), rgba(255, 249, 238, 0.118) 38%, rgba(255, 249, 238, 0.035) 68%, rgba(0, 0, 0, 0) 100%)",
+    "pressure": 0.18,
+    "toggle": false
+  },
+  "390-compact-single": {
+    "field": {
+      "x": 63,
+      "y": 843,
+      "width": 164.609375,
+      "height": 44,
+      "top": 843,
+      "right": 227.609375,
+      "bottom": 887,
+      "left": 63
+    },
+    "box": {
+      "x": 12,
+      "y": 838,
+      "width": 366,
+      "height": 54,
+      "top": 838,
+      "right": 378,
+      "bottom": 892,
+      "left": 12
+    },
+    "rail": {
+      "x": 69,
+      "y": 882,
+      "width": 152.609375,
+      "height": 3,
+      "top": 882,
+      "right": 221.609375,
+      "bottom": 885,
+      "left": 69
+    },
+    "mode": {
+      "x": 232.609375,
+      "y": 846,
+      "width": 61,
+      "height": 38,
+      "top": 846,
+      "right": 293.609375,
+      "bottom": 884,
+      "left": 232.609375
+    },
+    "expanded": false,
+    "shaft": {
+      "x": 113,
+      "y": 874.0944213867188,
+      "width": 4,
+      "height": 7.75,
+      "top": 874.0944213867188,
+      "right": 117,
+      "bottom": 881.8444213867188,
+      "left": 113
+    },
+    "headTop": 872.5444213867188,
+    "headBottom": 877.1944213867188,
+    "headWidth": 14,
+    "caretX": 115,
+    "caretY": 867,
+    "fontSize": 16,
+    "gradient": "radial-gradient(76px 25px at 52px 24px, rgba(255, 249, 238, 0.18), rgba(255, 249, 238, 0.118) 38%, rgba(255, 249, 238, 0.035) 68%, rgba(0, 0, 0, 0) 100%)",
+    "pressure": 0.18,
+    "toggle": false
+  },
+  "390-compact-multiline": {
+    "field": {
+      "x": 13,
+      "y": 757,
+      "width": 288.609375,
+      "height": 80,
+      "top": 757,
+      "right": 301.609375,
+      "bottom": 837,
+      "left": 13
+    },
+    "box": {
+      "x": 12,
+      "y": 756,
+      "width": 366,
+      "height": 136,
+      "top": 756,
+      "right": 378,
+      "bottom": 892,
+      "left": 12
+    },
+    "rail": {
+      "x": 19,
+      "y": 840,
+      "width": 276.609375,
+      "height": 3,
+      "top": 840,
+      "right": 295.609375,
+      "bottom": 843,
+      "left": 19
+    },
+    "mode": {
+      "x": 291.609375,
+      "y": 847,
+      "width": 61,
+      "height": 38,
+      "top": 847,
+      "right": 352.609375,
+      "bottom": 885,
+      "left": 291.609375
+    },
+    "expanded": true,
+    "shaft": {
+      "x": 135,
+      "y": 832.3444213867188,
+      "width": 4,
+      "height": 7.5,
+      "top": 832.3444213867188,
+      "right": 139,
+      "bottom": 839.8444213867188,
+      "left": 135
+    },
+    "headTop": 830.8444213867188,
+    "headBottom": 835.3444213867188,
+    "headWidth": 14,
+    "caretX": 137,
+    "caretY": 826,
+    "fontSize": 16,
+    "gradient": "radial-gradient(76px 25px at 124px 69px, rgba(255, 249, 238, 0.18), rgba(255, 249, 238, 0.118) 38%, rgba(255, 249, 238, 0.035) 68%, rgba(0, 0, 0, 0) 100%)",
+    "pressure": 0.18,
+    "toggle": false
+  }
+}

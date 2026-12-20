@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="6" time="82.334" timestamp="2026-12-14T08:58:56.016728+05:30" hostname="LAPTOP-IAEM3ET5"><testcase classname="tests.test_ai_intelligence_browser" name="test_calculator_form_preview_diagram_and_table[1440-900]" time="35.918"><failure message="playwright._impl._errors.TimeoutError: Locator.select_option: Timeout 30000ms exceeded.&#10;Call log:&#10;  - waiting for locator(&quot;.veyro-tool-form&quot;).get_by_label(&quot;Features&quot;, exact=True)">ui = (&lt;Page url='http://127.0.0.1:56038/'&gt;, &lt;FlaskClient &lt;Flask 'app'&gt;&gt;, [])
+browser_owner = 1
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x00000240440F4D60&gt;
+width = 1440, height = 900
+
+    @pytest.mark.parametrize('width,height',[(1440,900),(390,844)])
+    def test_calculator_form_preview_diagram_and_table(ui, browser_owner, monkeypatch, width, height):
+        graph = {'version':1,'type':'diagram','title':'Publishing process','layout':'hierarchy', 'nodes':[{'id':'a','label':'Draft'},{'id':'b','label':'Review'},{'id':'c','label':'Publish'}],'edges':[{'from':'a','to':'b'},{'from':'b','to':'c','label':'Approved'}]}
+        table = {'version':1,'type':'table','title':'Provided data','columns':['Month','Count'],'rows':[['Jan',10],['Feb',20]]}
+        preview = {'version':1,'type':'preview','title':'Headline preview','fields':[{'id':'headline','label':'Headline','kind':'text','value':'Hello'}],'template':'Preview: {headline}'}
+        body = '\n'.join(fence(validate_tool(v)) for v in (calculator(), form(), preview, graph, table))
+        page, client, errors, conversation = open_response(ui,browser_owner,body)
+        page.set_viewport_size({'width':width,'height':height})
+        tool = page.locator('.veyro-tool-calculator')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,884.88')
+        calls = []
+        page.on('request',lambda req: calls.append(req.url) if req.url.endswith('/ask') else None)
+        tool.get_by_label('Annual rate',exact=False).fill('0')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,333.33')
+        expect(tool.locator('[data-output-id=interest]')).to_contain_text('0 INR')
+        assert not calls
+        tool.scroll_into_view_if_needed(); capture(page,f'calculator-{width}')
+        tool.get_by_label('Months',exact=True).fill('0')
+        expect(tool.locator('span[role=status]')).to_contain_text('outside its range')
+        tool.get_by_label('Months',exact=True).fill('12')
+        preview_control = page.locator('.veyro-tool-preview').get_by_label('Headline',exact=True)
+        preview_control.fill('&lt;img src=x onerror=alert(1)&gt;')
+        expect(page.locator('.veyro-tool-preview .veyro-tool-results')).to_have_text('Preview: &lt;img src=x onerror=alert(1)&gt;')
+        assert page.locator('.veyro-tool-preview img').count() == 0
+        page.locator('.veyro-tool-diagram').scroll_into_view_if_needed(); capture(page,f'diagram-table-{width}')
+        assert page.locator('#chat').evaluate('el =&gt; el.scrollWidth &lt;= el.clientWidth')
+        entry = page.locator('.veyro-tool-form')
+        entry.get_by_label('Project name',exact=False).fill('Atlas')
+&gt;       entry.get_by_label('Features',exact=True).select_option(['gallery','contact'])
+
+tests\test_ai_intelligence_browser.py:59: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\sync_api\_generated.py:13385: in select_option
+    self._sync(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\locator.py:795: in select_option
+    return await self._frame.select_option(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\frame.py:1039: in select_option
+    await self._channel.selectOption(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\channel_owner.py:410: in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\channel_owner.py:394: in finish
+    raise e from None
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\channel_owner.py:353: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = &lt;playwright._impl.utils.zones.Zone object at 0x000002403FDCBE30&gt;
+func = &lt;function ChannelOwner._wrap_api_call.&lt;locals&gt;.finish.&lt;locals&gt;.&lt;lambda&gt; at 0x000002404411D220&gt;
+
+    async def run_async(self, func: Callable[[], Awaitable[R]]) -&gt; R:
+        # Python: run() of an async function. The coroutine runs when it is awaited,
+        # so the zone must be current while it is awaited, not while it is created.
+        token = _async_local_storage.set(self)
+        try:
+&gt;           return await func()
+                   ^^^^^^^^^^^^
+E           playwright._impl._errors.TimeoutError: Locator.select_option: Timeout 30000ms exceeded.
+E           Call log:
+E             - waiting for locator(".veyro-tool-form").get_by_label("Features", exact=True)
+
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\utils\zones.py:58: TimeoutError</failure></testcase><testcase classname="tests.test_ai_intelligence_browser" name="test_calculator_form_preview_diagram_and_table[390-844]" time="32.345"><failure message="playwright._impl._errors.TimeoutError: Locator.select_option: Timeout 30000ms exceeded.&#10;Call log:&#10;  - waiting for locator(&quot;.veyro-tool-form&quot;).get_by_label(&quot;Features&quot;, exact=True)">ui = (&lt;Page url='http://127.0.0.1:56038/'&gt;, &lt;FlaskClient &lt;Flask 'app'&gt;&gt;, [])
+browser_owner = 2
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x000002404454C9D0&gt;
+width = 390, height = 844
+
+    @pytest.mark.parametrize('width,height',[(1440,900),(390,844)])
+    def test_calculator_form_preview_diagram_and_table(ui, browser_owner, monkeypatch, width, height):
+        graph = {'version':1,'type':'diagram','title':'Publishing process','layout':'hierarchy', 'nodes':[{'id':'a','label':'Draft'},{'id':'b','label':'Review'},{'id':'c','label':'Publish'}],'edges':[{'from':'a','to':'b'},{'from':'b','to':'c','label':'Approved'}]}
+        table = {'version':1,'type':'table','title':'Provided data','columns':['Month','Count'],'rows':[['Jan',10],['Feb',20]]}
+        preview = {'version':1,'type':'preview','title':'Headline preview','fields':[{'id':'headline','label':'Headline','kind':'text','value':'Hello'}],'template':'Preview: {headline}'}
+        body = '\n'.join(fence(validate_tool(v)) for v in (calculator(), form(), preview, graph, table))
+        page, client, errors, conversation = open_response(ui,browser_owner,body)
+        page.set_viewport_size({'width':width,'height':height})
+        tool = page.locator('.veyro-tool-calculator')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,884.88')
+        calls = []
+        page.on('request',lambda req: calls.append(req.url) if req.url.endswith('/ask') else None)
+        tool.get_by_label('Annual rate',exact=False).fill('0')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,333.33')
+        expect(tool.locator('[data-output-id=interest]')).to_contain_text('0 INR')
+        assert not calls
+        tool.scroll_into_view_if_needed(); capture(page,f'calculator-{width}')
+        tool.get_by_label('Months',exact=True).fill('0')
+        expect(tool.locator('span[role=status]')).to_contain_text('outside its range')
+        tool.get_by_label('Months',exact=True).fill('12')
+        preview_control = page.locator('.veyro-tool-preview').get_by_label('Headline',exact=True)
+        preview_control.fill('&lt;img src=x onerror=alert(1)&gt;')
+        expect(page.locator('.veyro-tool-preview .veyro-tool-results')).to_have_text('Preview: &lt;img src=x onerror=alert(1)&gt;')
+        assert page.locator('.veyro-tool-preview img').count() == 0
+        page.locator('.veyro-tool-diagram').scroll_into_view_if_needed(); capture(page,f'diagram-table-{width}')
+        assert page.locator('#chat').evaluate('el =&gt; el.scrollWidth &lt;= el.clientWidth')
+        entry = page.locator('.veyro-tool-form')
+        entry.get_by_label('Project name',exact=False).fill('Atlas')
+&gt;       entry.get_by_label('Features',exact=True).select_option(['gallery','contact'])
+
+tests\test_ai_intelligence_browser.py:59: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\sync_api\_generated.py:13385: in select_option
+    self._sync(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\locator.py:795: in select_option
+    return await self._frame.select_option(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\frame.py:1039: in select_option
+    await self._channel.selectOption(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\channel_owner.py:410: in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\channel_owner.py:394: in finish
+    raise e from None
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\channel_owner.py:353: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = &lt;playwright._impl.utils.zones.Zone object at 0x0000024044633D40&gt;
+func = &lt;function ChannelOwner._wrap_api_call.&lt;locals&gt;.finish.&lt;locals&gt;.&lt;lambda&gt; at 0x00000240445B75E0&gt;
+
+    async def run_async(self, func: Callable[[], Awaitable[R]]) -&gt; R:
+        # Python: run() of an async function. The coroutine runs when it is awaited,
+        # so the zone must be current while it is awaited, not while it is created.
+        token = _async_local_storage.set(self)
+        try:
+&gt;           return await func()
+                   ^^^^^^^^^^^^
+E           playwright._impl._errors.TimeoutError: Locator.select_option: Timeout 30000ms exceeded.
+E           Call log:
+E             - waiting for locator(".veyro-tool-form").get_by_label("Features", exact=True)
+
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\utils\zones.py:58: TimeoutError</failure></testcase><testcase classname="tests.test_ai_intelligence_browser" name="test_image_send_and_owned_history_in_each_composer[normal]" time="2.650" /><testcase classname="tests.test_ai_intelligence_browser" name="test_image_send_and_owned_history_in_each_composer[compact]" time="2.548" /><testcase classname="tests.test_ai_intelligence_browser" name="test_image_send_and_owned_history_in_each_composer[typewriter]" time="1.958" /><testcase classname="tests.test_ai_intelligence_browser" name="test_scatter_and_custom_options" time="2.910" /></testsuite></testsuites>

@@ -38,4 +38,4 @@
         url.searchParams.set("from", validSource);
         link.href = `${url.pathname}${url.search}`;
     });
-}());
+})();

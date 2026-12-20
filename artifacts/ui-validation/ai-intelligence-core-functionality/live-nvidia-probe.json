@@ -1,0 +1,34 @@
+{
+  "normal": {
+    "success": false,
+    "elapsed": 3.82,
+    "error": "ProviderUnavailableError",
+    "provider": "configured",
+    "status": 503,
+    "retry_after": null
+  },
+  "smart": {
+    "success": false,
+    "elapsed": 1.16,
+    "error": "ProviderUnavailableError",
+    "provider": "configured",
+    "status": 503,
+    "retry_after": null
+  },
+  "think": {
+    "success": false,
+    "elapsed": 1.43,
+    "error": "ProviderUnavailableError",
+    "provider": "configured",
+    "status": 503,
+    "retry_after": null
+  },
+  "research": {
+    "success": false,
+    "elapsed": 0.54,
+    "error": "ProviderUnavailableError",
+    "provider": "configured",
+    "status": 503,
+    "retry_after": null
+  }
+}

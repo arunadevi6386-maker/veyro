@@ -1,0 +1,135 @@
+VEYRO TASK 01 — TYPEWRITER FINAL BUG FIX
+
+Scope
+
+The changes are limited to the Black & White hammer and Warm Spotlight. The
+task patch is based on the workspace as it existed at the start of this task.
+It includes the corresponding Edge regression updates and excludes earlier
+uncommitted work. Patch application was checked against the saved starting
+files and compared with the final versions of all eight modified files.
+
+1. Hammer
+
+The hammer used a 9 px shaft in Normal and a 5 px shaft in Compact. The
+animation scaled the shaft and its head together around a fixed lower pivot.
+JavaScript estimated the pivot and divided by hard-coded mode-specific shaft
+lengths, then capped the scale. The calculation missed the rendered strike
+point when the writing field and rail had different vertical clearances, most
+visibly in multiline layouts.
+
+The retracted shaft is now 12 px in Normal and 9 px in Compact. The metallic
+head keeps a 16 × 5 px profile throughout the stroke. The animation measures
+the mounted shaft and extends it to the lower edge of the active text line at
+the caret. A narrow inner shaft bridges longer reaches to earlier visible
+lines. The head retracts in one movement. The 95 ms character tap, 150 ms
+word-boundary strike, existing carriage tracking and existing one-pixel
+carriage settling are preserved. Inputs that arrive within one animation
+frame continue to coalesce into feedback at the latest caret position.
+
+2. Warm Spotlight
+
+The existing radial gradient was present in Edge before the fix. Its 14–18%
+peak alpha, nearly neutral color and rapidly attenuating stops produced a
+faint grey highlight on the actual composer. The audit also found that the
+checkout had a Typewriter Sound control and a Haptics control, with no
+independent Warm Spotlight control or stored preference.
+
+The same caret-following gradient now uses warmer stops and 25–30% peak
+alpha. The existing 650 ms fade still starts on trusted typing, and another
+character restarts it. Warm Spotlight is enabled by default to preserve the
+prior behavior and saves its preference on this device. Turning it off
+immediately cancels the current pulse. Appearance Reset restores its default.
+The toggle only gates the lamp. The hammer, sound and haptics retain their
+existing input and preference paths.
+
+3. Files
+
+Modified runtime source
+  static/composer_compact.css
+  static/monochrome_theme.css
+  static/script_v2.js
+  templates/index_v2.html
+
+The template adds the toggle and updates the typewriter cache parameter on
+the three changed static assets.
+
+Modified Edge tests
+  tests/test_monochrome_typewriter_edge.py
+  tests/test_typewriter_feedback_edge.py
+  tests/test_typewriter_input_lifecycle_edge.py
+  tests/test_typewriter_visual_repair_edge.py
+
+Also inspected during the audit and validation
+  artifacts/ui-validation/typewriter-final-report.txt
+  app.py (local registration and login)
+  scripts/start_isolated_qa.py
+  services/load_test_provider.py
+  static/premium_liquid_glass.css
+  static/register.js
+  static/style_v2.css
+  templates/register.html
+  tests/_database_isolation.py
+  tests/conftest.py
+  tests/test_monochrome_theme.py
+  tests/test_premium_liquid_glass_edge.py
+  tests/test_typewriter_rail_edge.py
+  tests/test_voice_edge_cdp.py
+
+4. Rendered validation
+
+Ran the isolated QA launcher on http://127.0.0.1:5130 with disposable SQLite,
+dotenv disabled, mock AI enabled and outbound network blocked by the launcher.
+The launcher command was python scripts/start_isolated_qa.py --port 5130.
+Selected Appearance → Black & White in installed Microsoft Edge 159.0.4402.55.
+
+Compared eight before/after strike captures at 390 px and 1440 px, covering
+Normal and Compact, single-line and multiline drafts, and expanded Compact.
+Compared the composer, textarea, response-mode control and rail bounds at
+each matching pose. The bounds were identical across all eight comparisons.
+At the synchronized strike frame, the largest measured vertical error fell
+from 5.62 px to under 0.02 px. The before captures used the task-start static
+assets and the same composer markup. Screenshots and coordinates are included.
+In the 1440 px expanded Compact capture, a sample beside the caret changed
+from RGB (57, 56, 55) to (77, 70, 61) at peak illumination.
+An expanded Compact screenshot also shows the hammer meeting the first
+line while the later lines remain readable. A second image shows the hammer
+striking with Warm Spotlight off.
+
+Sent a regular chat message through the existing send button. The normal AI
+reply rendered as a paragraph in the existing message UI with the text
+“Load-test provider response.” The included screenshot shows the result.
+
+5. Automated validation
+
+The prior focused baseline was 166 passing checks, including 31 installed
+Edge cases. The fresh focused run passed 167 checks, including 32 installed
+Edge cases. This includes the new test for disabling the live pulse,
+persisting the setting through reload, reactivation and fade. See
+typewriter-regressions.xml. JavaScript syntax checking and Git whitespace
+checks passed.
+
+The full repository run covered 1,572 tests across four local shards.
+It recorded 1,560 passes, 10 failures and 2 skips, with 207 passing
+subtests. All 32 typewriter Edge tests passed in that run as well.
+The failures concerned compact expansion, keyboard shortcuts, the Shortcuts
+gallery, smart titles and voice. The full results are in full-suite.xml.
+All ten failures reproduced on the task-start snapshot. Eight also failed
+on the final isolated rerun. The compact expansion check and the keyboard
+command-menu outside-click check passed on that rerun. See
+full-suite-task-start-rerun.xml and full-suite-final-rerun-failures.xml.
+
+The Edge runs covered 320, 390, 768 and 1440 px viewports, native text editing
+and selection, slow and rapid typing, typing pauses, English and Hindi,
+IME composition/cancel/commit, Backspace, Enter, wrapped and scrolled drafts,
+both modes and expanded Compact. They also exercised Sound preference and
+Web Audio scheduling, opt-in Haptics and reduced-motion behavior.
+
+6. Limits and delivery
+
+The mobile layout checks used Edge emulation. Physical mobile keyboards,
+OS-level Hindi candidate selection, hardware vibration, listening tests and
+system clipboard workflows were outside this local verification. Browser
+native composition and clipboard event handling were exercised.
+
+No Git commit, push, or deployment occurred. The patch is
+task01-typewriter.patch. The before/after contact sheet is edge-before-after.png.

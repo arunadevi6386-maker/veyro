@@ -1,0 +1,74 @@
+{
+  "mode_results": [
+    {
+      "mode": "fast",
+      "status": 200,
+      "streamed": true,
+      "deltas": 12,
+      "accepted": true,
+      "provider": {
+        "attempts": 1,
+        "provider": "gemini",
+        "model": "gemini-flash-lite-latest",
+        "fallback_used": false
+      },
+      "option_group_mode": "single",
+      "stored_on_same_conversation": true,
+      "number_of_options": 4
+    },
+    {
+      "mode": "smart",
+      "status": 200,
+      "streamed": false,
+      "deltas": 0,
+      "accepted": true,
+      "provider": {
+        "attempts": 2,
+        "provider": "gemini",
+        "model": "gemini-3-flash-preview",
+        "fallback_used": true
+      },
+      "option_group_mode": null,
+      "stored_on_same_conversation": false,
+      "verified_selection_received": false,
+      "selection_reflected_in_reply": false
+    },
+    {
+      "mode": "normal",
+      "status": 200,
+      "streamed": false,
+      "deltas": 0,
+      "accepted": true,
+      "provider": null,
+      "option_group_mode": null,
+      "stored_on_same_conversation": false
+    },
+    {
+      "mode": "think",
+      "status": 200,
+      "streamed": false,
+      "deltas": 0,
+      "accepted": true,
+      "provider": null,
+      "option_group_mode": null,
+      "stored_on_same_conversation": false,
+      "chart_types": []
+    },
+    {
+      "mode": "deep_research",
+      "status": 200,
+      "streamed": false,
+      "deltas": 0,
+      "accepted": true,
+      "provider": null,
+      "option_group_mode": null,
+      "stored_on_same_conversation": false
+    }
+  ],
+  "single_selection_authoritative_label_in_reply": false,
+  "openrouter_authentication": {
+    "configured": true,
+    "http": 401
+  },
+  "persisted_records": 6
+}

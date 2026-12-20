@@ -29,7 +29,7 @@ from services import ai
 
 def _completion(text):
     return MagicMock(
-        choices=[MagicMock(message=MagicMock(content=text))]
+        choices=[MagicMock(finish_reason="stop", message=MagicMock(content=text))]
     )
 
 
@@ -49,6 +49,7 @@ class OpenRouterRateLimitBoundaryTests(unittest.TestCase):
     def setUp(self):
         ai._MODEL_ROUTER.cooldown._failures.clear()
         ai._MODEL_ROUTER.cooldown._cooldowns.clear()
+        ai._MODEL_ROUTER.cooldown._authentication_quarantines.clear()
 
     @patch("services.ai.cloudflare_text")
     @patch("services.ai.openrouter_client.chat.completions.create")
@@ -191,6 +192,7 @@ class AskUpstreamRateLimitTests(unittest.TestCase):
     def setUp(self):
         ai._MODEL_ROUTER.cooldown._failures.clear()
         ai._MODEL_ROUTER.cooldown._cooldowns.clear()
+        ai._MODEL_ROUTER.cooldown._authentication_quarantines.clear()
         self.client = app.test_client()
         suffix = uuid.uuid4().hex[:10]
         self.email = f"upstream-{suffix}@example.com"

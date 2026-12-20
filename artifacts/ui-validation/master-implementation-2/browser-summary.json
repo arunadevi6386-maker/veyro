@@ -1,0 +1,24 @@
+{
+  "origin": "http://127.0.0.1:5147",
+  "console_errors": [],
+  "page_errors": [],
+  "http_errors": [],
+  "network_failures": [],
+  "browser_version": "159.0.4402.55",
+  "automation_gallery_cards": 72,
+  "automation_red_action": "rgb(225, 72, 77)",
+  "cross_tab_theme_change": true,
+  "permissions_before": {
+    "camera": "prompt",
+    "microphone": "prompt"
+  },
+  "permissions_after": {
+    "camera": "prompt",
+    "microphone": "prompt"
+  },
+  "permission_states_unchanged": true,
+  "reflection_layout_stable": true,
+  "enhanced_prompt_http": 200,
+  "normal_chat_reply_rendered": true,
+  "passed": true
+}

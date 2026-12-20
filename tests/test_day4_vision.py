@@ -82,14 +82,16 @@ class Day4VisionImageTests(unittest.TestCase):
         import requests
 
         mock_nv.side_effect = requests.exceptions.Timeout("nvidia timed out")
-        self.assertEqual(complete_vision("what", "abc", "image/jpeg"), "cf-ok")
+        with patch("services.ai._cloudflare_text_configured", return_value=True):
+            self.assertEqual(complete_vision("what", "abc", "image/jpeg"), "cf-ok")
         mock_nv.assert_called_once()
         mock_cf.assert_called_once()
 
     @patch("services.ai.nvidia_vision", side_effect=RuntimeError("nvidia down"))
     @patch("services.ai.cloudflare_vision", return_value="cf-ok")
     def test_nvidia_failure_falls_back_to_cloudflare(self, mock_cf, mock_nv):
-        self.assertEqual(complete_vision("what", "abc", "image/jpeg"), "cf-ok")
+        with patch("services.ai._cloudflare_text_configured", return_value=True):
+            self.assertEqual(complete_vision("what", "abc", "image/jpeg"), "cf-ok")
         mock_cf.assert_called_once()
 
     @patch("services.ai.nvidia_vision", side_effect=RuntimeError("nvidia down"))
@@ -179,7 +181,7 @@ class Day4VisionImageTests(unittest.TestCase):
     @patch("services.ai.openrouter_client.chat.completions.create")
     def test_normal_text_request_still_works(self, mock_create):
         mock_create.return_value.choices = [
-            type("C", (), {"message": type("M", (), {"content": "hello"})()})()
+            type("C", (), {"finish_reason": "stop", "message": type("M", (), {"content": "hello"})()})()
         ]
         reply = complete_text([{"role": "user", "content": "hi"}])
         self.assertEqual(reply, "hello")

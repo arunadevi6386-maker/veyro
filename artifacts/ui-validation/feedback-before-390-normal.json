@@ -1,0 +1,139 @@
+{
+  "initial": {
+    "top": 818,
+    "height": 9,
+    "width": 4,
+    "headTop": 816,
+    "transform": "none",
+    "carriage": {
+      "x": 25,
+      "y": 824,
+      "width": 28,
+      "height": 10,
+      "top": 824,
+      "right": 53,
+      "bottom": 834,
+      "left": 25
+    },
+    "rail": {
+      "x": 31,
+      "y": 829,
+      "width": 328,
+      "height": 4,
+      "top": 829,
+      "right": 359,
+      "bottom": 833,
+      "left": 31
+    }
+  },
+  "character": {
+    "top": 812.92724609375,
+    "height": 14.07275390625,
+    "width": 4,
+    "headTop": 809.7999674479166,
+    "transform": "matrix(1, 0, 0, 1.56364, 0, 0)",
+    "carriage": {
+      "x": 75,
+      "y": 824,
+      "width": 28,
+      "height": 10,
+      "top": 824,
+      "right": 103,
+      "bottom": 834,
+      "left": 75
+    },
+    "rail": {
+      "x": 31,
+      "y": 829,
+      "width": 328,
+      "height": 4,
+      "top": 829,
+      "right": 359,
+      "bottom": 833,
+      "left": 31
+    },
+    "duration": 95
+  },
+  "character-rest": {
+    "top": 818,
+    "height": 9,
+    "width": 4,
+    "headTop": 816,
+    "transform": "none",
+    "carriage": {
+      "x": 75,
+      "y": 824,
+      "width": 28,
+      "height": 10,
+      "top": 824,
+      "right": 103,
+      "bottom": 834,
+      "left": 75
+    },
+    "rail": {
+      "x": 31,
+      "y": 829,
+      "width": 328,
+      "height": 4,
+      "top": 829,
+      "right": 359,
+      "bottom": 833,
+      "left": 31
+    }
+  },
+  "word": {
+    "top": 811.1272583007812,
+    "height": 15.87274169921875,
+    "width": 4,
+    "headTop": 807.5999823676216,
+    "transform": "matrix(1, 0, 0, 1.76364, 0, 0)",
+    "carriage": {
+      "x": 85,
+      "y": 824,
+      "width": 28,
+      "height": 10,
+      "top": 824,
+      "right": 113,
+      "bottom": 834,
+      "left": 85
+    },
+    "rail": {
+      "x": 31,
+      "y": 829,
+      "width": 328,
+      "height": 4,
+      "top": 829,
+      "right": 359,
+      "bottom": 833,
+      "left": 31
+    },
+    "duration": 150
+  },
+  "word-rest": {
+    "top": 818,
+    "height": 9,
+    "width": 4,
+    "headTop": 816,
+    "transform": "none",
+    "carriage": {
+      "x": 85,
+      "y": 824,
+      "width": 28,
+      "height": 10,
+      "top": 824,
+      "right": 113,
+      "bottom": 834,
+      "left": 85
+    },
+    "rail": {
+      "x": 31,
+      "y": 829,
+      "width": 328,
+      "height": 4,
+      "top": 829,
+      "right": 359,
+      "bottom": 833,
+      "left": 31
+    }
+  }
+}

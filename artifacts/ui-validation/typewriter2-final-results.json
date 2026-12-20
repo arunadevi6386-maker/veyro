@@ -1,0 +1,57 @@
+{
+  "final_results_by_unique_test": {
+    "passed": 166,
+    "failed": 0,
+    "skipped": 0
+  },
+  "sources_in_execution_order": [
+    "typewriter2-results.xml",
+    "typewriter2-sound-results.xml"
+  ],
+  "rerun_reason": "Sound persistence test waited on the old document after reload; added a document sentinel and reran that test successfully.",
+  "environment": "Installed Microsoft Edge, headless CDP; localhost Flask; disposable SQLite; no live AI calls.",
+  "visual_review": "Inspected full screenshots and the position contact sheet for desktop/phone Normal/Compact, idle, letters, Space strike and multiline.",
+  "screenshots": [
+    "typewriter2-1440-compact-H.png",
+    "typewriter2-1440-compact-He.png",
+    "typewriter2-1440-compact-Hel.png",
+    "typewriter2-1440-compact-Hell.png",
+    "typewriter2-1440-compact-Hello-Veyro.png",
+    "typewriter2-1440-compact-Hello.png",
+    "typewriter2-1440-compact-idle.png",
+    "typewriter2-1440-compact-multiline.png",
+    "typewriter2-1440-compact-space.png",
+    "typewriter2-1440-normal-H.png",
+    "typewriter2-1440-normal-He.png",
+    "typewriter2-1440-normal-Hel.png",
+    "typewriter2-1440-normal-Hell.png",
+    "typewriter2-1440-normal-Hello-Veyro.png",
+    "typewriter2-1440-normal-Hello.png",
+    "typewriter2-1440-normal-idle.png",
+    "typewriter2-1440-normal-multiline.png",
+    "typewriter2-1440-normal-space.png",
+    "typewriter2-390-compact-H.png",
+    "typewriter2-390-compact-He.png",
+    "typewriter2-390-compact-Hel.png",
+    "typewriter2-390-compact-Hell.png",
+    "typewriter2-390-compact-Hello-Veyro.png",
+    "typewriter2-390-compact-Hello.png",
+    "typewriter2-390-compact-idle.png",
+    "typewriter2-390-compact-multiline.png",
+    "typewriter2-390-compact-space.png",
+    "typewriter2-390-normal-H.png",
+    "typewriter2-390-normal-He.png",
+    "typewriter2-390-normal-Hel.png",
+    "typewriter2-390-normal-Hell.png",
+    "typewriter2-390-normal-Hello-Veyro.png",
+    "typewriter2-390-normal-Hello.png",
+    "typewriter2-390-normal-idle.png",
+    "typewriter2-390-normal-multiline.png",
+    "typewriter2-390-normal-space.png",
+    "typewriter2-position-contact-sheet.png"
+  ],
+  "limitations": [
+    "Phone widths are emulated, not physical phone tests.",
+    "Native audio buffers verified; audible quality and physical vibration not verified."
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "database": "disposable SQLite",
+  "mode_checks": [
+    {
+      "mode": "fast",
+      "http": 200,
+      "request_class": "text_fast",
+      "accepted": true,
+      "effective_mode": "fast",
+      "delta_frames": 2,
+      "final_streamed": true,
+      "final_reply": true,
+      "saved_message_count": 2,
+      "same_conversation_persisted": true,
+      "continuity_phrase_found": null,
+      "error_code": null,
+      "provider_diagnostics": {
+        "provider": "gemini",
+        "model": "gemini-flash-lite-latest",
+        "attempts": 1,
+        "fallback_used": false
+      },
+      "source_count_in_stream_frame": 0
+    },
+    {
+      "mode": "normal",
+      "http": 200,
+      "request_class": "text_general",
+      "accepted": true,
+      "effective_mode": "normal",
+      "delta_frames": 2,
+      "final_streamed": true,
+      "final_reply": true,
+      "saved_message_count": 4,
+      "same_conversation_persisted": true,
+      "continuity_phrase_found": true,
+      "error_code": null,
+      "provider_diagnostics": {
+        "provider": "gemini",
+        "model": "gemini-3-flash-preview",
+        "attempts": 2,
+        "fallback_used": true
+      },
+      "source_count_in_stream_frame": 0
+    },
+    {
+      "mode": "smart",
+      "http": 200,
+      "request_class": "text_reasoning",
+      "accepted": true,
+      "effective_mode": "smart",
+      "delta_frames": 3,
+      "final_streamed": true,
+      "final_reply": true,
+      "saved_message_count": 6,
+      "same_conversation_persisted": true,
+      "continuity_phrase_found": null,
+      "error_code": null,
+      "provider_diagnostics": {
+        "provider": "gemini",
+        "model": "gemini-3-flash-preview",
+        "attempts": 1,
+        "fallback_used": false
+      },
+      "source_count_in_stream_frame": 0
+    },
+    {
+      "mode": "think",
+      "http": 200,
+      "request_class": "text_reasoning",
+      "accepted": true,
+      "effective_mode": "think",
+      "delta_frames": 4,
+      "final_streamed": true,
+      "final_reply": true,
+      "saved_message_count": 8,
+      "same_conversation_persisted": true,
+      "continuity_phrase_found": null,
+      "error_code": null,
+      "provider_diagnostics": {
+        "provider": "gemini",
+        "model": "gemini-3-flash-preview",
+        "attempts": 1,
+        "fallback_used": false
+      },
+      "source_count_in_stream_frame": 0
+    },
+    {
+      "mode": "deep_research",
+      "http": 200,
+      "request_class": "text_reasoning",
+      "accepted": true,
+      "effective_mode": "deep_research",
+      "delta_frames": 4,
+      "final_streamed": true,
+      "final_reply": true,
+      "saved_message_count": 10,
+      "same_conversation_persisted": true,
+      "continuity_phrase_found": null,
+      "error_code": null,
+      "provider_diagnostics": {
+        "provider": "gemini",
+        "model": "gemini-3-flash-preview",
+        "attempts": 1,
+        "fallback_used": false
+      },
+      "source_count_in_stream_frame": 0
+    }
+  ],
+  "provider_authentication": {
+    "openrouter": {
+      "configured": true,
+      "http": 401
+    }
+  },
+  "total_persisted_turns": 5,
+  "research_source_evidence": "live-research-and-enhanced-prompt.json checks the persisted sources endpoint."
+}

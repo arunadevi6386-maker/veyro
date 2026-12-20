@@ -1,0 +1,63 @@
+[
+  {
+    "mode": "normal",
+    "http": 200,
+    "final": false,
+    "streamed": false,
+    "error_code": "ai_rate_limited",
+    "retry_after_seconds": null,
+    "same_conversation": false,
+    "provider": {
+      "attempts": 2,
+      "provider": "gemini",
+      "model": "gemini-3-flash-preview",
+      "fallback_used": true
+    }
+  },
+  {
+    "mode": "smart",
+    "http": 200,
+    "final": false,
+    "streamed": false,
+    "error_code": "ai_service_unavailable",
+    "retry_after_seconds": null,
+    "same_conversation": false,
+    "provider": null
+  },
+  {
+    "mode": "think",
+    "http": 200,
+    "final": false,
+    "streamed": false,
+    "error_code": "ai_service_unavailable",
+    "retry_after_seconds": null,
+    "same_conversation": false,
+    "provider": null
+  },
+  {
+    "mode": "deep_research",
+    "http": 200,
+    "final": false,
+    "streamed": false,
+    "error_code": "ai_service_unavailable",
+    "retry_after_seconds": null,
+    "same_conversation": false,
+    "provider": null
+  },
+  {
+    "mode": "fast",
+    "http": 200,
+    "final": true,
+    "streamed": true,
+    "error_code": null,
+    "retry_after_seconds": null,
+    "same_conversation": true,
+    "provider": {
+      "attempts": 1,
+      "provider": "gemini",
+      "model": "gemini-flash-lite-latest",
+      "fallback_used": false
+    },
+    "hindi_delivered": true
+  }
+]

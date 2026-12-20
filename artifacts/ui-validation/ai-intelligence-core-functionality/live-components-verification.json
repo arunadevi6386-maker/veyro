@@ -1,0 +1,17 @@
+{
+  "workspace": "C:\\Users\\SUJEET~1\\AppData\\Local\\Temp\\veyro-components-live-pmjf2vxv",
+  "calculator": {
+    "http_status": 200,
+    "success": true,
+    "reply": "```veyro\n{\"version\":1,\"type\":\"calculator\",\"title\":\"Interactive EMI Calculator\",\"fields\":[{\"id\":\"principal\",\"label\":\"Principal Amount\",\"kind\":\"number\",\"required\":false,\"min\":10000,\"max\":1000000,\"step\":5000,\"value\":100000,\"unit\":\"₹\"},{\"id\":\"rate\",\"label\":\"Annual Interest Rate\",\"kind\":\"number\",\"required\":false,\"min\":1,\"max\":30,\"step\":0.5,\"value\":12,\"unit\":\"%\"},{\"id\":\"months\",\"label\":\"Duration\",\"kind\":\"number\",\"required\":false,\"min\":1,\"max\":360,\"step\":1,\"value\":12,\"unit\":\"months\"}],\"outputs\":[{\"id\":\"emi\",\"label\":\"Monthly EMI\",\"unit\":\"₹\",\"expression\":{\"op\":\"emi\",\"args\":[{\"input\":\"principal\"},{\"input\":\"rate\"},{\"input\":\"months\"}]}},{\"id\":\"total_repayment\",\"label\":\"Total Repayment\",\"unit\":\"₹\",\"expression\":{\"op\":\"multiply\",\"args\":[{\"input\":\"emi\"},{\"input\":\"months\"}]}},{\"id\":\"total_interest\",\"label\":\"Total Interest\",\"unit\":\"₹\",\"expression\":{\"op\":\"subtract\",\"args\":[{\"input\":\"total_repayment\"},{\"input\":\"principal\"}]}}],\"chart\":true}\n```",
+    "generated_files": [],
+    "frames": 3
+  },
+  "references": {
+    "http_status": 200,
+    "success": true,
+    "reply": "This response component could not be displayed.",
+    "generated_files": [],
+    "frames": 4
+  }
+}

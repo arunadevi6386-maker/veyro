@@ -1,0 +1,175 @@
+{
+  "tests": 170,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "measurements": [
+    {
+      "viewport": 1440,
+      "mode": "normal",
+      "sequence": [
+        "H",
+        "He",
+        "Hel",
+        "Hell",
+        "Hello",
+        "space",
+        "Hello-V",
+        "Hello-Ve",
+        "Hello-Veyro"
+      ],
+      "carriage_viewport_x": [
+        426,
+        435,
+        445,
+        455,
+        465,
+        475,
+        485,
+        495,
+        525
+      ],
+      "spotlight_field_x": [
+        10,
+        20,
+        30,
+        40,
+        50,
+        60,
+        70,
+        80,
+        110
+      ],
+      "space_strike_rise_px": 8.57
+    },
+    {
+      "viewport": 1440,
+      "mode": "compact",
+      "sequence": [
+        "H",
+        "He",
+        "Hel",
+        "Hell",
+        "Hello",
+        "space",
+        "Hello-V",
+        "Hello-Ve",
+        "Hello-Veyro"
+      ],
+      "carriage_viewport_x": [
+        465,
+        475,
+        485,
+        495,
+        505,
+        515,
+        525,
+        535,
+        565
+      ],
+      "spotlight_field_x": [
+        13,
+        23,
+        33,
+        43,
+        53,
+        63,
+        73,
+        83,
+        113
+      ],
+      "space_strike_rise_px": 2.8
+    },
+    {
+      "viewport": 390,
+      "mode": "normal",
+      "sequence": [
+        "H",
+        "He",
+        "Hel",
+        "Hell",
+        "Hello",
+        "space",
+        "Hello-V",
+        "Hello-Ve",
+        "Hello-Veyro"
+      ],
+      "carriage_viewport_x": [
+        35,
+        45,
+        55,
+        65,
+        75,
+        85,
+        95,
+        105,
+        135
+      ],
+      "spotlight_field_x": [
+        24,
+        34,
+        44,
+        54,
+        64,
+        74,
+        84,
+        94,
+        124
+      ],
+      "space_strike_rise_px": 6.67
+    },
+    {
+      "viewport": 390,
+      "mode": "compact",
+      "sequence": [
+        "H",
+        "He",
+        "Hel",
+        "Hell",
+        "Hello",
+        "space",
+        "Hello-V",
+        "Hello-Ve",
+        "Hello-Veyro"
+      ],
+      "carriage_viewport_x": [
+        62,
+        72,
+        82,
+        92,
+        102,
+        112,
+        122,
+        132,
+        162
+      ],
+      "spotlight_field_x": [
+        12,
+        22,
+        32,
+        42,
+        52,
+        62,
+        72,
+        82,
+        112
+      ],
+      "space_strike_rise_px": 2.8
+    }
+  ],
+  "evidence": "repair-before-* and repair-after-* PNG/JSON; full sequence, idle/focus, actual paused Space strike, backward, scaled, zoomed, multiline, dark",
+  "limitations": [
+    "Installed Edge headless with emulated phone viewport; no physical phone verification.",
+    "Sound synthesis and preference regression tests passed; physical haptics and audible quality not evaluated."
+  ],
+  "test_sources": [
+    "typewriter-repair-results.xml",
+    "typewriter-repair-final-browser.xml"
+  ],
+  "final_clearance_fix": "Expanded Compact uses the existing gap above toolbar; verified resting hammer clears last line at desktop and mobile widths.",
+  "final_unique_tests": {
+    "passed": 170,
+    "failed": 0,
+    "skipped": 0
+  }
+}

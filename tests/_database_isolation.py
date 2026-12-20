@@ -6,17 +6,18 @@ database from there therefore ensures the Flask application's module-level
 """
 
 import atexit
+import importlib
 import os
 import shutil
 import tempfile
 from pathlib import Path
 
-import database as database_module
 from services.nvidia_models import NVIDIA_NEMOTRON_35_LIGHTNING_MODEL_ID
 
 
 _test_database_root = None
 _test_database_path = None
+database_module = None
 
 
 def activate_test_database():
@@ -26,17 +27,34 @@ def activate_test_database():
     still call it at module import time.  The schema is always created through
     the application's real ``init_db`` path, not hand-written test DDL.
     """
-    global _test_database_root, _test_database_path
+    global _test_database_root, _test_database_path, database_module
     if _test_database_root is not None:
         return _test_database_path
     _test_database_root = tempfile.mkdtemp(prefix="veyro-unittest-")
     _test_database_path = os.path.join(_test_database_root, "chat_history.db")
 
-    # Test configuration is explicit rather than inheriting DATABASE_URL from
-    # a developer shell or .env.  No PostgreSQL connection can be selected.
+    # Establish the backend boundary before importing database.py.  Several
+    # application modules load dotenv at import time, so changing module
+    # globals after an early import is not a sufficient isolation guarantee.
+    os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+    os.environ["DATABASE_URL"] = ""
+    os.environ["DATABASE_PATH"] = _test_database_path
+    database_module = importlib.import_module("database")
+
+    # Retain explicit module-level assertions for legacy tests that reload or
+    # monkeypatch database.py after the suite bootstrap.
     database_module.DATABASE_BACKEND = "sqlite"
     database_module.DATABASE_URL = None
     database_module.DATABASE = _test_database_path
+    configured_path = Path(database_module.DATABASE).resolve()
+    expected_path = Path(_test_database_path).resolve()
+    if (
+        database_module.DATABASE_BACKEND != "sqlite"
+        or database_module.DATABASE_URL is not None
+        or configured_path != expected_path
+        or configured_path.parent != Path(_test_database_root).resolve()
+    ):
+        raise RuntimeError("Disposable SQLite isolation could not be proven before test initialization.")
     database_module.init_db()
     return _test_database_path
 

@@ -1,4 +1,5 @@
 import pathlib
+import sqlite3
 import unittest
 import uuid
 
@@ -13,6 +14,7 @@ from database import (
     create_user,
     delete_user,
     get_user_by_email,
+    _migrate_user_preferences,
 )
 
 
@@ -63,6 +65,8 @@ class SettingsApiTests(unittest.TestCase):
             "desktop_sidebar_mode": "normal",
             "desktop_sidebar_width": 300,
             "composer_mode": "normal",
+            "voice_profile": "female",
+            "voice_fallback_mode": "browser",
         })
         second = self.client.get("/api/settings")
         self.assertEqual(second.status_code, 200)
@@ -74,6 +78,56 @@ class SettingsApiTests(unittest.TestCase):
             self.client.patch("/api/settings", json={"send_with_enter": False}).status_code,
             401,
         )
+
+    def test_voice_profile_persists_and_is_user_scoped(self):
+        self._login(self.user_a)
+        changed = self.client.patch("/api/settings", json={"voice_profile": "male"})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.get_json()["preferences"]["voice_profile"], "male")
+        self.assertEqual(self.client.get("/api/settings").get_json()["preferences"]["voice_profile"], "male")
+        self._login(self.user_b)
+        self.assertEqual(self.client.get("/api/settings").get_json()["preferences"]["voice_profile"], "female")
+        invalid = self.client.patch("/api/settings", json={"voice_profile": "robot"})
+        self.assertEqual(invalid.status_code, 400)
+
+    def test_voice_fallback_mode_persists_and_is_user_scoped(self):
+        self._login(self.user_a)
+        changed = self.client.patch("/api/settings", json={"voice_fallback_mode": "text_only"})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.get_json()["preferences"]["voice_fallback_mode"], "text_only")
+        self.assertEqual(
+            self.client.get("/api/settings").get_json()["preferences"]["voice_fallback_mode"],
+            "text_only",
+        )
+        self._login(self.user_b)
+        self.assertEqual(
+            self.client.get("/api/settings").get_json()["preferences"]["voice_fallback_mode"],
+            "browser",
+        )
+        invalid = self.client.patch("/api/settings", json={"voice_fallback_mode": "automatic"})
+        self.assertEqual(invalid.status_code, 400)
+
+    def test_legacy_sqlite_preferences_gain_a_constrained_voice_default(self):
+        connection = sqlite3.connect(":memory:")
+        connection.execute(
+            "CREATE TABLE user_preferences (user_id INTEGER PRIMARY KEY, "
+            "send_with_enter INTEGER DEFAULT 1, confirm_chat_delete INTEGER DEFAULT 1, "
+            "auto_scroll_latest INTEGER DEFAULT 1, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+        )
+        connection.execute("INSERT INTO user_preferences (user_id) VALUES (1)")
+        _migrate_user_preferences(connection.cursor(), connection)
+        _migrate_user_preferences(connection.cursor(), connection)
+        self.assertEqual(
+            connection.execute(
+                "SELECT voice_profile, voice_fallback_mode FROM user_preferences"
+            ).fetchone(),
+            ("female", "browser"),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            connection.execute("UPDATE user_preferences SET voice_profile = 'robot'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            connection.execute("UPDATE user_preferences SET voice_fallback_mode = 'automatic'")
+        connection.close()
 
     def test_supported_boolean_updates_are_persistent_and_user_scoped(self):
         self._login(self.user_a)
@@ -97,6 +151,8 @@ class SettingsApiTests(unittest.TestCase):
             "desktop_sidebar_mode": "normal",
             "desktop_sidebar_width": 300,
             "composer_mode": "normal",
+            "voice_profile": "female",
+            "voice_fallback_mode": "browser",
         })
         self.assertEqual(
             self.client.get("/api/settings").get_json()["preferences"],
@@ -119,6 +175,8 @@ class SettingsApiTests(unittest.TestCase):
             "desktop_sidebar_mode": "normal",
             "desktop_sidebar_width": 300,
             "composer_mode": "normal",
+            "voice_profile": "female",
+            "voice_fallback_mode": "browser",
         })
 
     def test_settings_rejects_unknown_fields_wrong_types_and_client_user_ids(self):
@@ -155,6 +213,21 @@ class SettingsApiTests(unittest.TestCase):
         self.assertIn('id="settingsAccountSection"', settings_panel)
         self.assertNotIn('user_id', settings_panel)
 
+    def test_settings_voice_selector_uses_the_authoritative_preference_pipeline(self):
+        template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
+        script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        for profile in ("female", "male"):
+            self.assertIn(f'data-voice-setting="{profile}"', template)
+        self.assertIn('data-voice-profile="{{ user_preferences.voice_profile }}"', template)
+        self.assertIn('saveUserPreference("voice_profile", value, control)', script)
+        self.assertIn('voice_profile: "female"', script)
+        for fallback in ("browser", "text_only"):
+            self.assertIn(f'data-voice-fallback-setting="{fallback}"', template)
+        self.assertIn('data-voice-fallback-mode="{{ user_preferences.voice_fallback_mode }}"', template)
+        self.assertIn('saveUserPreference("voice_fallback_mode", value, control)', script)
+        self.assertIn('voice_fallback_mode: "browser"', script)
+        self.assertNotIn('localStorage.setItem("veyro-voice', script)
+
 
 class SettingsFrontendContractTests(unittest.TestCase):
     def test_settings_workspace_has_real_sections_and_one_copy_of_each_control(self):
@@ -163,9 +236,12 @@ class SettingsFrontendContractTests(unittest.TestCase):
         template = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
 
         self.assertIn('class="settings-nav"', template)
-        for section in ("general", "appearance", "interface", "account", "privacy"):
-            self.assertIn(f'data-settings-section="{section}"', template)
-            self.assertIn(f'data-settings-panel="{section}"', template)
+        for section in (
+            "general", "appearance", "interface", "typewriter", "keyboard",
+            "account", "subscription", "limits", "privacy",
+        ):
+            self.assertEqual(template.count(f'data-settings-section="{section}"'), 1)
+            self.assertEqual(template.count(f'data-settings-panel="{section}"'), 1)
         self.assertGreater(
             template.index('id="settingsAppearanceSection"'),
             template.index('id="settingsPanel"'),
@@ -211,7 +287,8 @@ class SettingsFrontendContractTests(unittest.TestCase):
         self.assertIn("function toggleResponseStyleSelect()", script)
         self.assertIn("setResponseStyleOpen(!isResponseStyleOpen());", script)
         self.assertIn(".veyro-select-options[hidden]", css)
-        self.assertIn('selectSettingsSection(initialSection === "limits"', script)
+        self.assertIn('selectSettingsSection(initialSection);', script)
+        self.assertIn('openSettingsPanel("limits")', script)
 
     def test_composer_delete_scroll_and_sidebar_use_saved_settings_contracts(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
@@ -243,7 +320,8 @@ class SettingsFrontendContractTests(unittest.TestCase):
         self.assertIn('id="settingsAccountSection"', template)
         self.assertIn('accountProfileBtn.addEventListener("click"', script)
         self.assertIn('openSettingsPanel("account")', script)
-        self.assertIn("settingsAccountSection.scrollIntoView", script)
+        self.assertIn("account: settingsAccountSection", script)
+        self.assertIn('target.scrollIntoView({ block: "nearest" })', script)
         self.assertIn("sidebar-account-copy", css)
         self.assertIn("text-overflow: ellipsis", css)
         self.assertIn(".sidebar.collapsed .sidebar-account-row", css)
@@ -253,7 +331,8 @@ class SettingsFrontendContractTests(unittest.TestCase):
         self.assertIn("max-height: calc(100dvh - 100px)", css)
         self.assertIn("position: sticky", css)
         self.assertIn("scrollbar-width: thin", css)
-        self.assertIn(".settings-toggle-row input:checked", css)
+        toggle_css = (ROOT / "static" / "liquid_toggle.css").read_text(encoding="utf-8")
+        self.assertIn(".liquid-toggle-field > input[data-liquid-toggle]:checked", toggle_css)
         self.assertIn("html[data-theme=\"dark\"] .settings-panel", css)
         self.assertIn("html[data-theme=\"light\"] .settings-panel", css)
         self.assertIn("html[data-theme=\"glass\"] .settings-panel", css)

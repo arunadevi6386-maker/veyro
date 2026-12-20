@@ -1,0 +1,17 @@
+{
+  "research_http": 200,
+  "research_streamed": true,
+  "research_deltas": 4,
+  "persisted_sources_http": 200,
+  "source_count": 5,
+  "source_domains": [
+    "science.nasa.gov",
+    "verfiai.app",
+    "web.archive.org",
+    "www.nesdis.noaa.gov",
+    "www.youtube.com"
+  ],
+  "enhanced_prompt_http": 200,
+  "enhanced_prompt_generated": true,
+  "enhancement_preserved_chat_history": true
+}

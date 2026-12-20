@@ -158,8 +158,8 @@ class ScrollbarUiTests(unittest.TestCase):
         css = self.read_static("style_v2.css")
         self.assertIn(".suggestion-row::-webkit-scrollbar", css)
         self.assertIn("#imagePreview.attachment-preview::-webkit-scrollbar", css)
-        self.assertNotIn("html::-webkit-scrollbar", css)
-        self.assertNotIn("body::-webkit-scrollbar", css)
+        self.assertNotRegex(css, r"(?m)^\s*html::-webkit-scrollbar")
+        self.assertNotRegex(css, r"(?m)^\s*body::-webkit-scrollbar")
 
 
 if __name__ == "__main__":

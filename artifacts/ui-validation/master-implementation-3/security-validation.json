@@ -1,0 +1,10 @@
+{
+  "unsigned_option_submission_http": 401,
+  "wrong_owner_option_submission_http": 403,
+  "wrong_owner_history_http": 403,
+  "unsafe_media_rejected": true,
+  "invalid_option_group_rejected": true,
+  "model_action_discarded": true,
+  "malformed_block_rejected": true,
+  "conversation_unchanged_after_rejects": true
+}

@@ -121,9 +121,9 @@ def test_phone_keyboard_and_microphone_architectures_are_not_broadened():
 
 
 def test_tablet_assets_are_versioned_without_touching_composer_bundle():
-    assert "style_v2.css', v='final-ui-v5'" in TEMPLATE
+    assert "style_v2.css', v='final-ui-v6'" in TEMPLATE
     assert "sidebar_polish.css', v='sidebar-v2'" in TEMPLATE
-    assert "script_v2.js', v='final-ui-v6'" in TEMPLATE
-    assert "composer_compact.css', v='composer-islands-v20'" in TEMPLATE
-    assert "speech_to_text.js', v='live-transcription-v9'" in TEMPLATE
+    assert "script_v2.js', v='final-ui-v10'" in TEMPLATE
+    assert "composer_compact.css', v='composer-islands-v21'" in TEMPLATE
+    assert "speech_to_text.js', v='live-transcription-v14'" in TEMPLATE
     assert "notice_lifetime.js', v='notice-v3'" in TEMPLATE

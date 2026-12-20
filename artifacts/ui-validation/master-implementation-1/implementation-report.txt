@@ -1,0 +1,133 @@
+VEYRO MASTER IMPLEMENTATION 1/3
+
+Task 12 — PASS — AI response modes
+
+Fast was already succeeding through Gemini Flash-Lite. With the local
+configuration, Normal and the reasoning request class had only OpenRouter
+eligible. OpenRouter returned HTTP 401 and the router quarantined its
+credential for the process. Smart and Think shared the reasoning route.
+Research retrieved web sources, then failed on the same reasoning route.
+
+General and reasoning each now have a configurable Gemini fallback through
+the existing router. The verified Gemini 3 Flash model uses MINIMAL thinking
+for Normal and LOW for Smart, Think, and Research. Fast keeps its existing
+model. OpenRouter remains the configured primary and its invalid credential
+is quarantined without retrying another model using that credential. The
+app can also start with OpenRouter unconfigured. Full Gemini completions
+now exclude thought parts, as the streaming adapter already did. An
+unsupported streaming route gets one full-completion attempt.
+The live Gemini SSE endpoint omitted a charset, so the HTTP client
+interpreted Hindi as Latin-1. The adapter now decodes SSE as UTF-8.
+A separate live request confirmed that the Hindi greeting arrived intact.
+
+The live check used disposable SQLite, real provider credentials already
+configured locally and five requests on one conversation. Every mode
+returned a final streamed frame. Research included verified Tavily sources.
+
+Mode       Live final response     Provider/model in use
+Fast       PASS                    Gemini Flash-Lite, Fast configuration
+Normal     PASS                    Gemini 3 Flash Preview, MINIMAL
+Smart      PASS                    Gemini 3 Flash Preview, LOW
+Think      PASS                    Gemini 3 Flash Preview, LOW
+Research   PASS                    Tavily and Gemini 3 Flash Preview, LOW
+
+Task 01 — PASS — Typewriter settings
+
+The effects were scattered in Appearance and the composer had no master
+switch. Appearance Reset could also change the Typewriter preferences.
+Settings now has its own Typewriter tab. The four independently saved
+preferences are Typewriter, Warm Spotlight, Sound, and Haptics. The master
+switch restores the native composer and preserves the other three choices.
+Sound resumes from a trusted enabling gesture or typing and keeps one
+current source. Haptics uses the browser's vibration capability and safely
+handles unsupported devices. The rail, strike, caret, warm glow, and native
+editing paths remain the existing implementations.
+
+Task 02 — PASS — Veyro Automation
+
+The Shortcuts page used its own palette and a separate light/dark toggle.
+The chat workspace and Automation now use the same appearance runtime,
+storage keys, and theme tokens. Open Automation tabs update when the chat
+theme, accent, or glass opacity changes. System follows the OS scheme.
+The Veyro Automation brand appears in the workspace and command results.
+The existing /shortcuts route, workflow objects, builder, and saved data
+continue to use their existing contracts. Keyboard Shortcuts remains its
+own Settings category, with the existing bindings and behavior.
+
+Task 03 — PASS — selective monochrome accents
+
+Black & White previously kept several selected controls and the response
+mode indicator neutral. Selected settings controls, the active mode,
+important keyboard focus and primary actions now use the saved accent.
+Red can be chosen directly in the existing appearance picker. Shared
+tokens keep base surfaces and text neutral. Selected switch indicators
+and Automation primary actions use contrast-aware foregrounds.
+
+Changed implementation files
+
+.env.example
+app.py
+services/ai.py
+services/model_router.py
+static/appearance.js
+static/appearance_tokens.css
+static/composer_compact.css
+static/keyboard_shortcuts.js
+static/monochrome_theme.css
+static/script_v2.js
+static/shortcuts.css
+static/shortcuts.js
+static/style_v2.css
+templates/index_v2.html
+templates/shortcuts.html
+
+Changed test files
+
+tests/test_composer_tools_menu.py
+tests/test_final_ui_browser.py
+tests/test_gemini_fast_fallback.py
+tests/test_history_management.py
+tests/test_keyboard_shortcuts.py
+tests/test_monochrome_theme.py
+tests/test_monochrome_typewriter_edge.py
+tests/test_premium_liquid_glass.py
+tests/test_provider_router_foundation.py
+tests/test_shortcuts_browser.py
+tests/test_speech_transcription.py
+tests/test_typed_chat_streaming.py
+tests/test_typewriter_input_lifecycle_edge.py
+tests/test_typewriter_rail_edge.py
+tests/test_voice_orb.py
+
+Local verification
+
+JavaScript syntax checks, Python compilation and CSS parsing passed. The
+Flask application started with the isolated QA launcher. The repository
+has no configured bundler, linter or standalone type-checking command.
+The live chat checks used the real configured provider. The separate
+browser check used the standard offline QA provider to verify composer
+behavior and normal reply rendering against a disposable database.
+Browser Sound scheduling and the Haptics API were tested. Speaker output,
+physical vibration, and mobile keyboard hardware were outside this run.
+
+The focused runs passed 101 provider and response-mode tests, 33 Typewriter
+Edge tests, 66 Automation and appearance checks, and 233 integration
+contract checks. These groups share some tests. The isolated browser run
+recorded zero console errors, uncaught page errors, or local request
+failures. Its screenshots and browser-summary.json are in this directory.
+
+The full run collected 1,577 tests before the last follow-up changes. It
+recorded 1,554 passes, 21 failures and 2 skips, with 207 passing subtests.
+All 17 failures selected for follow-up passed against the final code.
+Four other failures match the recorded baseline from the preceding task.
+They cover command-menu recovery, Smart Titles polling, voice playback,
+and voice interruption metrics. The provider test count above includes
+the additional UTF-8 regression added after the full run started.
+See full-suite.xml and full-final-reruns.xml for the recorded results.
+
+The changed-source list was checked against the task-start snapshot.
+The OpenRouter credential still receives HTTP 401. The live mode checks
+passed over the configured Gemini fallback. No credentials or production
+configuration were changed.
+
+Production deployment status — NOT DEPLOYED

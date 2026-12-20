@@ -235,8 +235,8 @@ def test_mobile_hidden_topbar_uses_one_compact_sidebar_brand_control():
     topbar_script = script.split("// Top bar presentation uses", 1)[1]
 
     assert 'id="mobileMenuBtn"' in topbar
-    assert '<h2 id="topbarBrand">Veyro</h2>' in topbar
-    assert topbar.count("Veyro") == 1
+    assert 'id="sidebarBrandName">Veyro</strong>' in template
+    assert "Veyro" not in topbar
     assert 'aria-label="Open sidebar" title="Open sidebar"' in hidden_control
     assert 'class="topbar-mobile-brand" aria-hidden="true">Veyro</span>' in hidden_control
     assert hidden_control.count("Veyro") == 1

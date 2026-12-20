@@ -125,6 +125,20 @@
     min-width: 0;
 }
 
+.attach-menu :is([data-attach-top], [data-attach-compact], [data-attach-media])[hidden] {
+    display: none !important;
+}
+
+.attach-menu.show {
+    max-height: min(520px, calc(100dvh - 32px), var(--attach-menu-room, 520px)) !important;
+}
+
+.attach-menu [data-media-availability] {
+    margin-inline-start: auto;
+    color: var(--surface-muted);
+    font-size: 10px;
+}
+
 .attach-menu-section + .attach-menu-section {
     margin-top: 4px;
     padding-top: 6px;
@@ -480,10 +494,21 @@ html[data-theme] .mobile-compact-quick-action[data-mobile-compact-quick-action="
     animation: none !important;
 }
 
-html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="idle"] {
-    color: var(--surface-muted);
-    cursor: default;
-    opacity: .78;
+.bottom #sendBtn[data-primary-action="voice"] > i,
+.bottom #sendBtn[data-primary-action="send"] > i,
+.bottom #sendBtn[data-primary-action="media"] > i {
+    position: relative;
+    z-index: 2;
+    display: inline-block !important;
+    visibility: visible !important;
+    color: inherit;
+    opacity: 1 !important;
+}
+
+html[data-theme] .bottom #sendBtn[data-primary-action="voice"] {
+    color: var(--surface-text, #fff);
+    cursor: pointer;
+    opacity: 1;
 }
 
 html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="recording"],
@@ -502,10 +527,10 @@ html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="finaliz
     background: color-mix(in srgb, var(--accent-color) 14%, var(--compact-island-bg));
 }
 
-html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="idle"]::before {
-    border-color: var(--compact-island-border);
-    background: var(--compact-island-bg);
-    box-shadow: var(--compact-island-shadow);
+html[data-theme] .bottom #sendBtn[data-primary-action="voice"]::before {
+    border-color: var(--compact-island-border, var(--surface-divider));
+    background: var(--surface-control, var(--workspace-control-bg));
+    box-shadow: var(--compact-island-shadow, none);
     backdrop-filter: blur(14px) saturate(1.08);
     -webkit-backdrop-filter: blur(14px) saturate(1.08);
 }
@@ -978,11 +1003,14 @@ html[data-composer-mode="compact"] .bottom #attachBtn.is-menu-open {
         -webkit-backdrop-filter: blur(20px) saturate(1.12);
     }
 
-    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="idle"] {
+    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="voice"] {
         opacity: 1;
     }
 
-    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="send"]::before,
+    html[data-composer-mode="compact"] .bottom #sendBtn:is(
+        [data-primary-action="send"],
+        [data-primary-action="media"]
+    )::before,
     html[data-composer-mode="compact"] .bottom #sendBtn.is-sent::before {
         border-color: color-mix(in srgb, var(--accent-color) 58%, var(--workspace-border));
         background: linear-gradient(
@@ -1324,7 +1352,7 @@ html[data-composer-mode="compact"] .bottom #attachBtn.is-menu-open {
         user-select: none;
     }
 
-    /* The action button remains one pseudo-element surface.  Its idle material
+    /* The action button remains one pseudo-element surface.  Its Voice material
        is deliberately based on the solid workspace token so chat glyphs cannot
        remain legible through the circle, even before backdrop blur is applied. */
     html[data-composer-mode="compact"] .bottom #sendBtn::before {
@@ -1333,11 +1361,14 @@ html[data-composer-mode="compact"] .bottom #attachBtn.is-menu-open {
         -webkit-backdrop-filter: blur(18px) saturate(1.12);
     }
 
-    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="idle"] {
+    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="voice"] {
         opacity: 1;
     }
 
-    html[data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="send"]::before,
+    html[data-composer-mode="compact"] .bottom #sendBtn:is(
+        [data-primary-action="send"],
+        [data-primary-action="media"]
+    )::before,
     html[data-composer-mode="compact"] .bottom #sendBtn.is-sent::before {
         border-color: color-mix(in srgb, var(--accent-color) 76%, var(--glass-highlight, #fff));
         background: linear-gradient(
@@ -1473,7 +1504,7 @@ html[data-composer-mode="compact"] .bottom #attachBtn.is-menu-open {
     }
 
     html[data-composer-mode="compact"] .bottom .mobile-compact-action-cluster[
-        data-primary-action="idle"
+        data-primary-action="voice"
     ][data-gesture-state="idle"] .mobile-compact-gesture-hint {
         display: flex;
         animation: mobile-compact-gesture-hint 2.8s ease-in-out infinite;
@@ -1935,4 +1966,125 @@ html[data-composer-mode="compact"] .bottom .response-mode-popover {
         width: var(--mobile-compact-action-size);
         height: var(--mobile-compact-action-size);
     }
+}
+
+/* The fixed rail and its single carriage occupy existing writing clearance. */
+html .bottom .input-box > .composer-typebar {
+    display: none;
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: var(--typewriter-width, 0px);
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    pointer-events: none;
+    z-index: 3;
+    transform: translate3d(var(--typebar-x, 0px), var(--typebar-y, 0px), 0);
+}
+@media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    html[data-theme="monochrome"]:not([data-typewriter-enabled="false"]) .bottom .input-box > #message:focus:not(.is-speech-feedback-visible) + .composer-typebar[data-caret-visible="true"] {
+        display: block;
+    }
+}
+.composer-typebar * { pointer-events: none; }
+/* Native glyphs, selection and the caret always paint above the mechanism,
+   including a partially visible last row in a scrolled draft. No layout offsets. */
+html[data-theme="monochrome"]:not([data-typewriter-enabled="false"]) .bottom .input-box > #message:has(+ .composer-typebar) {
+    position: relative;
+    z-index: 4;
+}
+.composer-typewriter-rail {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 1px;
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(#bdbdbd 0 20%, #525252 25%, #252525 65%, #747474);
+    box-shadow: 0 1px 2px #000, 0 -1px 1px #ffffff18;
+}
+.composer-typewriter-rail::before,
+.composer-typewriter-rail::after {
+    content: "";
+    position: absolute;
+    top: -1px;
+    width: 5px;
+    height: 6px;
+    border: 1px solid #696969;
+    border-radius: 3px;
+    background: linear-gradient(#585858, #202020);
+}
+.composer-typewriter-rail::before { left: 0; }
+.composer-typewriter-rail::after { right: 0; }
+.composer-typewriter-carriage {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 28px;
+    height: 10px;
+    border: 1px solid #ababab;
+    border-radius: 5px;
+    box-sizing: border-box;
+    background: linear-gradient(#606060, #292929 35%, #161616 65%, #424242);
+    box-shadow: 0 2px 3px #000b, inset 0 1px #cccccc28;
+    transform: translateX(var(--typewriter-carriage-x, 0px));
+    transition: transform 45ms ease-out;
+}
+.composer-typebar-arm {
+    --typewriter-arm-rest-height: 12px;
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    translate: -50% 0;
+    width: 5px;
+    height: var(--typewriter-arm-rest-height);
+    border-radius: 2px;
+    /* A narrow inner shaft connects the head to the carriage on longer reaches. */
+    background:
+        linear-gradient(90deg, #333, #bcbcbc 45%, #686868 70%, #292929)
+            top / 100% var(--typewriter-arm-rest-height) no-repeat,
+        linear-gradient(90deg, #343434, #646464) center / 2px 100% no-repeat;
+}
+.composer-typebar-arm::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    translate: -50% 0;
+    width: 16px;
+    height: 5px;
+    border: 1px solid #aaaaaa;
+    box-sizing: border-box;
+    border-radius: 2px;
+    background: linear-gradient(#d8d8d8, #747474 45%, #373737);
+    box-shadow: 0 1px 2px #0009;
+}
+.composer-typewriter-indicators {
+    position: absolute;
+    left: 7px;
+    top: 2px;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #dedede;
+    box-shadow: 9px 0 #a9a9a9, inset 0 1px #ffffff80;
+    opacity: .65;
+}
+html[data-composer-mode="compact"] .composer-typewriter-carriage {
+    width: 26px;
+    height: 7px;
+}
+html[data-composer-mode="compact"] .composer-typebar-arm {
+    --typewriter-arm-rest-height: 9px;
+    bottom: 2px;
+}
+html[data-composer-mode="compact"] .composer-typewriter-indicators {
+    left: 6px;
+    top: 1px;
+}
+html[data-composer-mode="compact"] .composer-typewriter-rail {
+    height: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .composer-typewriter-carriage { transition: none; }
 }

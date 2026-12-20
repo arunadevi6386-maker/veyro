@@ -253,23 +253,12 @@
         padding-left: 82px;
     }
 
-    html[data-desktop-sidebar-mode="hidden"] .topbar:not([hidden]) #topbarBrand {
-        display: none !important;
-    }
-
     html[data-desktop-sidebar-mode="hidden"][data-desktop-topbar-mode="hidden"] .sidebar-restore:not([hidden]) {
         top: 12px;
         right: auto;
         left: 10px;
     }
 
-    #sidebar.sidebar-width-full ~ .main .top-left h2 {
-        display: none !important;
-    }
-
-    #sidebar:is(.sidebar-width-compact, .sidebar-width-collapsed) ~ .main .top-left h2 {
-        display: block !important;
-    }
 }
 
 @media (max-width: 768px) {

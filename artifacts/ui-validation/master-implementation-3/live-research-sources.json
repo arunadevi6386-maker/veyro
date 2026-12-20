@@ -1,0 +1,12 @@
+{
+  "provider": "Tavily",
+  "real_sources": 5,
+  "source_domains": [
+    "retired-staging.oregoned.org",
+    "science.nasa.gov",
+    "spaceplace.nasa.gov",
+    "svs.gsfc.nasa.gov",
+    "www.geographyebooks.com"
+  ],
+  "verified_links_preserved": true
+}

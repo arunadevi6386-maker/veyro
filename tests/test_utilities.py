@@ -74,7 +74,7 @@ class UtilityApiAndReminderTests(unittest.TestCase):
             session_data["role"] = "user"
             session_data["conversation_id"] = conversation_id
 
-    def _create_reminder(self, title="Call Sam", when="2026-09-01 17:00"):
+    def _create_reminder(self, title="Call Sam", when="2099-09-01 17:00"):
         return self.client.post("/api/reminders", json={
             "title": title,
             "scheduled_for": when,
@@ -100,16 +100,16 @@ class UtilityApiAndReminderTests(unittest.TestCase):
 
     def test_reminders_create_list_cancel_due_and_owner_isolation(self):
         self._login(self.user_a, self.conversation_a)
-        created = self._create_reminder(when="2020-01-01 00:00")
+        created = self._create_reminder()
         self.assertEqual(created.status_code, 201)
         payload = created.get_json()
         reminder_id = payload["reminder"]["id"]
-        self.assertTrue(payload["scheduler_required"])
-        self.assertEqual(payload["delivery_status"], "SCHEDULER_REQUIRED")
+        self.assertFalse(payload["scheduler_required"])
+        self.assertEqual(payload["delivery_status"], "OPEN_APP_POLLING")
         self.assertTrue(payload["reminder"]["scheduled_for"].endswith("Z"))
         listed = self.client.get("/api/reminders").get_json()["reminders"]
         self.assertEqual([item["id"] for item in listed], [reminder_id])
-        self.assertEqual([item["id"] for item in self.client.get("/api/reminders/due").get_json()["reminders"]], [reminder_id])
+        self.assertEqual(self.client.get("/api/reminders/due").get_json()["reminders"], [])
 
         self._login(self.user_b, self.conversation_b)
         self.assertEqual(self.client.get("/api/reminders").get_json()["reminders"], [])
@@ -142,13 +142,16 @@ class UtilityApiAndReminderTests(unittest.TestCase):
         self.assertEqual(calculation.status_code, 200)
         self.assertEqual(calculation.get_json()["reply"], "25 * 17 = 425")
         reminder = self.client.post("/ask", data={
-            "message": "Remind me at 2026-09-01 17:00 Asia/Kolkata to call Sam"
+            "message": "Remind me at 2099-09-01 17:00 Asia/Kolkata to call Sam"
         })
         self.assertEqual(reminder.status_code, 200)
         self.assertEqual(reminder.get_json()["utility"]["capability"], "REMINDER_CREATE")
-        ambiguous = self.client.post("/ask", data={"message": "Remind me tomorrow at 5 PM to call Sam"})
-        self.assertEqual(ambiguous.status_code, 200)
-        self.assertEqual(ambiguous.get_json()["utility"]["error_code"], "reminder_schedule_required")
+        natural = self.client.post("/ask", data={
+            "message": "Remind me tomorrow at 5 PM to call Sam",
+            "timezone": "Asia/Kolkata",
+        })
+        self.assertEqual(natural.status_code, 200)
+        self.assertEqual(natural.get_json()["widget"]["type"], "reminder")
         mock_complete.assert_not_called()
 
     @patch("app.complete_text", return_value="provider reply")

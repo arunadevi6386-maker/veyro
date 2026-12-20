@@ -1,0 +1,33 @@
+{
+  "reduce": {
+    "frames": 175,
+    "median_frame_interval_ms": 16.7,
+    "p95_frame_interval_ms": 17.1,
+    "layout_shift_count": 0,
+    "layout_shift_sum": 0,
+    "long_tasks_ms": [
+      482,
+      184
+    ],
+    "active_animations_after_exit": 0,
+    "opacity": 0.24,
+    "scrollWidthStable": true
+  },
+  "no-preference": {
+    "frames": 190,
+    "median_frame_interval_ms": 16.7,
+    "p95_frame_interval_ms": 49.9,
+    "layout_shift_count": 0,
+    "layout_shift_sum": 0,
+    "long_tasks_ms": [],
+    "active_animations_after_exit": 0,
+    "opacity": 0.82,
+    "scrollWidthStable": true
+  },
+  "browser_version": "159.0.4402.55",
+  "viewport": [
+    1440,
+    900
+  ],
+  "pointer_moves_per_sample": 72
+}

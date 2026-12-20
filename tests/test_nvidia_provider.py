@@ -18,6 +18,7 @@ from services.nvidia_provider import (
     NvidiaReasoningOptions,
 )
 from services.provider_errors import (
+    ProviderAuthenticationError,
     ProviderInvalidRequestError,
     ProviderRateLimitError,
     ProviderResponseFormatError,
@@ -132,7 +133,8 @@ def test_nvidia_vision_payload_is_sent_without_route_specific_http_logic(post):
 @patch("services.nvidia_provider.requests.post")
 def test_nvidia_auth_and_server_errors_are_safe_and_fallback_compatible(post, status):
     post.return_value = _response(status_code=status)
-    with pytest.raises(ProviderUnavailableError) as error:
+    expected_error = ProviderAuthenticationError if status in {401, 403} else ProviderUnavailableError
+    with pytest.raises(expected_error) as error:
         NvidiaChatProvider("unit-test-key", 12).complete({}, "text_general")
     assert error.value.status_code == status
     assert "unit-test-key" not in str(error.value)

@@ -1,0 +1,48 @@
+{
+  "provider_fixtures": false,
+  "attempts": [
+    {
+      "label": "request multiple options",
+      "status": 200,
+      "streamed": true,
+      "error_code": null,
+      "accepted": true,
+      "deltas": 10,
+      "provider_route": "text_fast",
+      "final_persisted": true
+    },
+    {
+      "label": "continue with selected options",
+      "status": 200,
+      "streamed": true,
+      "error_code": null,
+      "accepted": true,
+      "deltas": 3,
+      "provider_route": "text_fast",
+      "final_persisted": true
+    },
+    {
+      "label": "request bar, line and pie",
+      "status": 200,
+      "streamed": true,
+      "error_code": null,
+      "accepted": true,
+      "deltas": 10,
+      "provider_route": "text_fast",
+      "final_persisted": true
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "edge": "159.0.4402.55",
+  "actual_options": 4,
+  "selected_ids_confirmed": true,
+  "selection_terms_in_live_reply": true,
+  "live_chart_types": [
+    "bar",
+    "line",
+    "pie"
+  ],
+  "selection_retained_after_reload": true,
+  "persisted_messages": 6
+}

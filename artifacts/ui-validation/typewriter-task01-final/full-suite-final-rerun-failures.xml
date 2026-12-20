@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="8" skipped="0" tests="10" time="238.514" timestamp="2026-12-13T16:39:34.739643+05:30" hostname="LAPTOP-IAEM3ET5"><testcase classname="tests.test_final_ui_browser" name="test_compact_expansion_is_repeatable_and_media_placeholders_do_not_expand" time="11.276" /><testcase classname="tests.test_voice_mode" name="test_full_voice_turn_uses_one_ask_and_one_tts_request_with_real_playback_controls" time="33.853"><failure message="playwright._impl._errors.TimeoutError: Page.wait_for_function: Timeout 30000ms exceeded.">tests\test_voice_mode.py:679: in test_full_voice_turn_uses_one_ask_and_one_tts_request_with_real_playback_controls
+    page.wait_for_function("VeyroVoiceMode.state() === VeyroVoiceMode.states.SPEAKING")
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\sync_api\_generated.py:21235: in wait_for_function
+    self._sync(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_page.py:1158: in wait_for_function
+    return await self._main_frame.wait_for_function(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_frame.py:945: in wait_for_function
+    await self._channel.send("waitForFunction", self._timeout, params)
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:636: in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E   playwright._impl._errors.TimeoutError: Page.wait_for_function: Timeout 30000ms exceeded.</failure></testcase><testcase classname="tests.test_keyboard_shortcuts_browser" name="test_command_menu_outside_click_cleans_overlay_and_restores_interaction" time="6.724" /><testcase classname="tests.test_keyboard_shortcuts_browser" name="test_failed_command_preferences_api_never_traps_user" time="39.747"><failure message="playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.&#10;Call log:&#10;  - waiting for locator(&quot;#veyroCommandMenu&quot;) to be visible&#10;    59 × locator resolved to hidden &lt;div inert=&quot;&quot; hidden=&quot;&quot; role=&quot;dialog&quot; aria-modal=&quot;true&quot; aria-hidden=&quot;true&quot; id=&quot;veyroCommandMenu&quot; class=&quot;veyro-command-menu&quot; aria-labelledby=&quot;veyroCommandMenuTitle&quot;&gt;…&lt;/div&gt;">tests\test_keyboard_shortcuts_browser.py:46: in test_failed_command_preferences_api_never_traps_user
+    page.wait_for_selector("#veyroCommandMenu")
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\sync_api\_generated.py:21370: in wait_for_selector
+    self._sync(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_page.py:431: in wait_for_selector
+    return await self._main_frame.wait_for_selector(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_frame.py:395: in wait_for_selector
+    await self._channel.send(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:636: in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E   playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("#veyroCommandMenu") to be visible
+E       59 × locator resolved to hidden &lt;div inert="" hidden="" role="dialog" aria-modal="true" aria-hidden="true" id="veyroCommandMenu" class="veyro-command-menu" aria-labelledby="veyroCommandMenuTitle"&gt;…&lt;/div&gt;</failure></testcase><testcase classname="tests.test_shortcuts_browser" name="test_shortcuts_gallery_renders_search_filters_and_details" time="34.805"><failure message="playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.&#10;Call log:&#10;  - waiting for locator(&quot;#galleryGrid .shortcut-card&quot;) to be visible&#10;    61 × locator resolved to 72 elements. Proceeding with the first one: &lt;article tabindex=&quot;0&quot; data-id=&quot;ai.ask&quot; data-kind=&quot;template&quot; class=&quot;shortcut-card&quot;&gt;…&lt;/article&gt;">tests\test_shortcuts_browser.py:13: in test_shortcuts_gallery_renders_search_filters_and_details
+    page, _client, errors = open_shortcuts(ui)
+                            ^^^^^^^^^^^^^^^^^^
+tests\test_shortcuts_browser.py:8: in open_shortcuts
+    page.wait_for_selector("#galleryGrid .shortcut-card")
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\sync_api\_generated.py:21370: in wait_for_selector
+    self._sync(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_page.py:431: in wait_for_selector
+    return await self._main_frame.wait_for_selector(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_frame.py:395: in wait_for_selector
+    await self._channel.send(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:636: in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E   playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("#galleryGrid .shortcut-card") to be visible
+E       61 × locator resolved to 72 elements. Proceeding with the first one: &lt;article tabindex="0" data-id="ai.ask" data-kind="template" class="shortcut-card"&gt;…&lt;/article&gt;</failure></testcase><testcase classname="tests.test_shortcuts_browser" name="test_shortcuts_setup_required_card_has_no_run_button" time="31.616"><failure message="playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.&#10;Call log:&#10;  - waiting for locator(&quot;#galleryGrid .shortcut-card&quot;) to be visible&#10;    61 × locator resolved to 72 elements. Proceeding with the first one: &lt;article tabindex=&quot;0&quot; data-id=&quot;ai.ask&quot; data-kind=&quot;template&quot; class=&quot;shortcut-card&quot;&gt;…&lt;/article&gt;">tests\test_shortcuts_browser.py:27: in test_shortcuts_setup_required_card_has_no_run_button
+    page, _client, errors = open_shortcuts(ui)
+                            ^^^^^^^^^^^^^^^^^^
+tests\test_shortcuts_browser.py:8: in open_shortcuts
+    page.wait_for_selector("#galleryGrid .shortcut-card")
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\sync_api\_generated.py:21370: in wait_for_selector
+    self._sync(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_page.py:431: in wait_for_selector
+    return await self._main_frame.wait_for_selector(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_frame.py:395: in wait_for_selector
+    await self._channel.send(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:636: in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E   playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("#galleryGrid .shortcut-card") to be visible
+E       61 × locator resolved to 72 elements. Proceeding with the first one: &lt;article tabindex="0" data-id="ai.ask" data-kind="template" class="shortcut-card"&gt;…&lt;/article&gt;</failure></testcase><testcase classname="tests.test_shortcuts_browser" name="test_shortcuts_mobile_navigation_and_cards_fit_viewport" time="31.211"><failure message="playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.&#10;Call log:&#10;  - waiting for locator(&quot;#galleryGrid .shortcut-card&quot;) to be visible&#10;    61 × locator resolved to 72 elements. Proceeding with the first one: &lt;article tabindex=&quot;0&quot; data-id=&quot;ai.ask&quot; data-kind=&quot;template&quot; class=&quot;shortcut-card&quot;&gt;…&lt;/article&gt;">tests\test_shortcuts_browser.py:37: in test_shortcuts_mobile_navigation_and_cards_fit_viewport
+    page, _client, errors = open_shortcuts(ui)
+                            ^^^^^^^^^^^^^^^^^^
+tests\test_shortcuts_browser.py:8: in open_shortcuts
+    page.wait_for_selector("#galleryGrid .shortcut-card")
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\sync_api\_generated.py:21370: in wait_for_selector
+    self._sync(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_page.py:431: in wait_for_selector
+    return await self._main_frame.wait_for_selector(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_frame.py:395: in wait_for_selector
+    await self._channel.send(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:636: in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E   playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("#galleryGrid .shortcut-card") to be visible
+E       61 × locator resolved to 72 elements. Proceeding with the first one: &lt;article tabindex="0" data-id="ai.ask" data-kind="template" class="shortcut-card"&gt;…&lt;/article&gt;</failure></testcase><testcase classname="tests.test_shortcuts_browser" name="test_visual_builder_creates_and_edits_action_order" time="31.763"><failure message="playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.&#10;Call log:&#10;  - waiting for locator(&quot;#galleryGrid .shortcut-card&quot;) to be visible&#10;    61 × locator resolved to 72 elements. Proceeding with the first one: &lt;article tabindex=&quot;0&quot; data-id=&quot;ai.ask&quot; data-kind=&quot;template&quot; class=&quot;shortcut-card&quot;&gt;…&lt;/article&gt;">tests\test_shortcuts_browser.py:50: in test_visual_builder_creates_and_edits_action_order
+    page, _client, errors = open_shortcuts(ui)
+                            ^^^^^^^^^^^^^^^^^^
+tests\test_shortcuts_browser.py:8: in open_shortcuts
+    page.wait_for_selector("#galleryGrid .shortcut-card")
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\sync_api\_generated.py:21370: in wait_for_selector
+    self._sync(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_page.py:431: in wait_for_selector
+    return await self._main_frame.wait_for_selector(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_frame.py:395: in wait_for_selector
+    await self._channel.send(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+C:\Users\SUJEET~1\AppData\Local\Temp\veyro-monochrome-audit-playwright\playwright\_impl\_connection.py:636: in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E   playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("#galleryGrid .shortcut-card") to be visible
+E       61 × locator resolved to 72 elements. Proceeding with the first one: &lt;article tabindex="0" data-id="ai.ask" data-kind="template" class="shortcut-card"&gt;…&lt;/article&gt;</failure></testcase><testcase classname="tests.test_smart_titles_browser" name="test_smart_title_poll_updates_the_correct_sidebar_row" time="3.587"><failure message="TypeError: Page.wait_for_function() takes 2 positional arguments but 3 were given">tests\test_smart_titles_browser.py:17: in test_smart_title_poll_updates_the_correct_sidebar_row
+    page.wait_for_function(
+E   TypeError: Page.wait_for_function() takes 2 positional arguments but 3 were given</failure></testcase><testcase classname="tests.test_voice_streaming" name="test_browser_confident_speech_barges_in_and_stale_audio_cannot_restart" time="3.960"><failure message="assert None is not None">tests\test_voice_streaming.py:991: in test_browser_confident_speech_barges_in_and_stale_audio_cannot_restart
+    assert result["interruptionLatencyMs"] is not None
+E   assert None is not None</failure></testcase></testsuite></testsuites>

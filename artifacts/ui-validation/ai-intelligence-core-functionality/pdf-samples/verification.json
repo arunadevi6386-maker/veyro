@@ -1,0 +1,53 @@
+{
+  "english": {
+    "path": "C:\\Users\\Sujeet Bajpai\\Desktop\\ai-website\\artifacts\\ui-validation\\ai-intelligence-core-functionality\\pdf-samples\\english.pdf",
+    "bytes": 18185,
+    "pages": 1,
+    "text_characters": [
+      159
+    ]
+  },
+  "hindi": {
+    "path": "C:\\Users\\Sujeet Bajpai\\Desktop\\ai-website\\artifacts\\ui-validation\\ai-intelligence-core-functionality\\pdf-samples\\hindi.pdf",
+    "bytes": 30496,
+    "pages": 1,
+    "text_characters": [
+      242
+    ]
+  },
+  "mixed": {
+    "path": "C:\\Users\\Sujeet Bajpai\\Desktop\\ai-website\\artifacts\\ui-validation\\ai-intelligence-core-functionality\\pdf-samples\\mixed.pdf",
+    "bytes": 25695,
+    "pages": 1,
+    "text_characters": [
+      221
+    ]
+  },
+  "tables": {
+    "path": "C:\\Users\\Sujeet Bajpai\\Desktop\\ai-website\\artifacts\\ui-validation\\ai-intelligence-core-functionality\\pdf-samples\\tables.pdf",
+    "bytes": 21276,
+    "pages": 1,
+    "text_characters": [
+      121
+    ]
+  },
+  "visuals": {
+    "path": "C:\\Users\\Sujeet Bajpai\\Desktop\\ai-website\\artifacts\\ui-validation\\ai-intelligence-core-functionality\\pdf-samples\\visuals.pdf",
+    "bytes": 25335,
+    "pages": 2,
+    "text_characters": [
+      147,
+      53
+    ]
+  },
+  "multipage": {
+    "path": "C:\\Users\\Sujeet Bajpai\\Desktop\\ai-website\\artifacts\\ui-validation\\ai-intelligence-core-functionality\\pdf-samples\\multipage.pdf",
+    "bytes": 24409,
+    "pages": 3,
+    "text_characters": [
+      554,
+      541,
+      541
+    ]
+  }
+}

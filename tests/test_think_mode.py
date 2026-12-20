@@ -69,10 +69,12 @@ class ThinkModeRouteTests(unittest.TestCase):
             response = self.client.post("/ask", data={
                 "message": message,
                 "response_mode": "fast",
+                "effective_mode": "think",
                 "think_enabled": "true",
             })
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.get_json()["think_enabled"])
+            self.assertEqual(response.get_json()["effective_mode"], "think")
             self.assertEqual(response.get_json()["response_mode"], "fast")
             self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_REASONING)
             self.assertEqual(complete.call_args.kwargs["max_tokens"], MAX_TOKENS)
@@ -115,14 +117,18 @@ class ThinkModeFrontendTests(unittest.TestCase):
         self.assertIn('role="switch"', response_controls)
         self.assertIn('aria-checked="false"', response_controls)
 
-    def test_preference_snapshot_and_request_keep_think_independent_of_response_mode(self):
+    def test_request_snapshot_sends_one_visible_authoritative_text_mode(self):
         self.assertIn("think_enabled: false", self.script)
         self.assertIn("deep_research_enabled: false", self.script)
         self.assertIn("thinkEnabled: Boolean(userPreferences.think_enabled)", self.script)
+        self.assertIn("effectiveMode: currentEffectiveTextMode()", self.script)
+        self.assertIn('formData.append("effective_mode", snapshot.effectiveMode);', self.script)
         self.assertIn('formData.append("think_enabled", String(snapshot.thinkEnabled));', self.script)
         self.assertIn("function toggleThink()", self.script)
         self.assertIn('saveUserPreference("think_enabled"', self.script)
-        self.assertIn("return userPreferences.think_enabled || responseMode === \"smart\" ? \"think\" : \"chat\";", self.script)
+        self.assertIn('return responseMode === "smart" ? "deep_think" : "think";', self.script)
+        self.assertIn('think: "Think"', self.script)
+        self.assertIn('deep_think: "Deep Think"', self.script)
 
     def test_response_controls_are_theme_and_accent_token_based(self):
         self.assertIn(".skills-menu", self.css)

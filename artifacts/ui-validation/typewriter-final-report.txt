@@ -1,0 +1,163 @@
+VEYRO VINTAGE TYPEWRITER 2.0 - LOCAL IMPLEMENTATION REPORT
+
+Completed in the existing implementation. No commit, push, deployment, preview
+publication, dependency installation, environment-file edit, or backend edit.
+Earlier uncommitted source changes were preserved. The accompanying
+typewriter-task-changes.patch compares against the workspace at task start,
+excluding earlier changes that would otherwise appear in a normal Git diff.
+
+1. Files inspected
+
+Source and integration:
+- static/script_v2.js (typewriter, input handlers, appearance events)
+- static/composer_compact.css (existing changes and mechanism styles)
+- static/monochrome_theme.css (input typography and spotlight)
+- templates/index_v2.html (textarea, mechanism markup, sound preference, assets)
+- static/premium_liquid_glass.js (targeted searches)
+- static/speech_to_text.js (existing page-hide cleanup)
+- requirements.txt
+- scripts/start_isolated_qa.py
+
+Tests and browser infrastructure reviewed:
+- tests/conftest.py
+- tests/test_voice_edge_cdp.py
+- tests/test_premium_liquid_glass_edge.py
+- tests/test_monochrome_theme.py
+- tests/test_monochrome_typewriter_edge.py
+- tests/test_typewriter_rail_edge.py
+- tests/test_typewriter_feedback_edge.py
+- tests/test_typewriter_visual_repair_edge.py
+- tests/test_mobile_keyboard_state.py
+
+Git status and existing diffs were checked before editing. No applicable
+AGENTS.md was found in the workspace or its checked ancestor directories.
+
+2. Files modified
+
+Runtime:
+- static/script_v2.js
+- static/composer_compact.css
+- static/monochrome_theme.css
+- templates/index_v2.html (three asset cache keys only)
+
+Tests:
+- tests/test_monochrome_typewriter_edge.py
+- tests/test_typewriter_feedback_edge.py
+- tests/test_typewriter_visual_repair_edge.py
+- tests/test_typewriter_input_lifecycle_edge.py (new)
+
+Screenshots and test evidence were generated/refreshed under artifacts/ui-validation.
+
+3. What existed before
+
+The native textarea already had an aria-hidden rail, carriage, T-shaped hammer,
+mirror-based caret measurement, monospace/Devanagari font fallbacks, optional
+synthesized clicks, saved sound preference, opt-in haptics, and reduced-motion
+handling. These were continued rather than replaced. The effect remains scoped
+to the existing Black & White theme and composer.
+
+4. Corrections and completed behavior
+
+- Carriage: absolute caret tracking, clamped within the writing field, with a
+  45 ms transform transition. Deletion, selection, wrapping, scroll and scaling
+  use the native input position rather than accumulating character offsets.
+- Hammer: preserves 95 ms character and 150 ms word-boundary feedback, with
+  bounded extension (at most 1.85 times resting shaft length). Earlier-line
+  edits no longer stretch the shaft through a multiline draft. Rapid input
+  replaces/coalesces feedback rather than building an animation queue.
+- Rail: neutral dark metal, restrained highlights and neutral indicator studs.
+  Decoration remains absolute and pointer-transparent. Native text, caret and
+  selection always paint above it, including partially visible scrolled rows.
+- Spotlight: restrained warm white, active only after verified character input,
+  fading to transparent over 650 ms. Focus alone no longer leaves it lit.
+- Typography: retained the existing Courier/monospace and Hindi fallback stack,
+  native editing, native selection and native caret. No downloaded font added.
+- Sound: retained the existing off-by-default device preference and low-volume
+  18/28 ms synthesized clicks. One source at a time; no autoplay before typing;
+  unsupported/restricted audio stays silent. Finished sources disconnect.
+- Events: Enter/newlines do not strike. Paste, cut, undo/redo and synthetic input
+  update position without per-character feedback. Trusted IME input is tracked
+  through commit, producing one strike; updates/cancellation remain silent.
+  A stale queued strike is discarded if the draft/caret changes before rendering.
+- Lifecycle: repeated setup tears down prior listeners, observer, mirror, audio
+  and frame work. Visibility/page lifecycle events cancel pending feedback.
+- Accessibility: native textarea preserved; decoration remains aria-hidden;
+  reduced-motion/transparency/forced-color preferences suppress the effect.
+
+Composer sizing, anchoring, controls, mobile viewport handling and AI message
+rendering were not changed. No packages or additional settings controls added.
+
+5. Validation and actual results
+
+Baseline: 22 existing browser tests and 135 related regression tests passed.
+Intermediate checks exposed composition-end trust ordering, short-animation
+sampling races, unsettled nested layout transitions, and a clipped-last-row
+layering issue. Implementation/test corrections were made and rerun.
+
+Final result: 166 passing tests, zero failures, across two final runs:
+- 16 passed: feedback, visual repair and native typewriter browser suites.
+- 150 passed: rail/sound, nine new input/lifecycle browser cases, plus 135
+  theme/composer/mobile regression checks.
+Together these comprise 31 installed-Edge browser cases and 135 other checks.
+
+Browser: installed Edge 158.0.4370.61, headless local Flask app with disposable
+test data. Responsive widths: 320, 390, 768 and 1440, Normal and Compact modes.
+Passing cases assert no page/console errors. Screenshots were visually reviewed.
+
+Additional checks:
+- CSS parsing: passed for both affected stylesheets.
+- git diff --check on changed tracked runtime files: passed.
+- python scripts/start_isolated_qa.py --verify-only: passed; temporary SQLite,
+  dotenv disabled, mock provider enabled and outbound network blocked.
+- No TypeScript configuration, package/build manifest or configured lint runner
+  was found. No separate typecheck/lint/build command was claimed. The real
+  browser loaded/executed the JS and Flask rendered the application successfully.
+- Existing dependency warning: google.genai uses Python's deprecated
+  _UnionGenericAlias. It was present at baseline and did not fail tests.
+
+Final commands:
+
+python -m pytest tests/test_typewriter_feedback_edge.py tests/test_typewriter_visual_repair_edge.py tests/test_monochrome_typewriter_edge.py -q --tb=short --show-capture=no --maxfail=2
+
+python -m pytest tests/test_typewriter_rail_edge.py tests/test_typewriter_input_lifecycle_edge.py tests/test_monochrome_theme.py tests/test_composer_preferences.py tests/test_composer_tools_menu.py tests/test_mobile_keyboard_state.py tests/test_ios_send_button_composer.py tests/test_mobile_compact_islands.py tests/test_tablet_responsive_shell.py -q --tb=short --show-capture=no --junitxml=artifacts/ui-validation/typewriter-final-regressions.xml
+
+The XML records the second, 150-test run; the first run passed 16 tests.
+
+6. Local testing
+
+From PowerShell:
+
+Set-Location 'C:\Users\Sujeet Bajpai\Desktop\ai-website'
+python scripts/start_isolated_qa.py --port 5130
+
+Open http://127.0.0.1:5130 and register a disposable test account. Choose
+Appearance > Black & White. Try both Normal and Compact composer modes.
+Enable the existing Typewriter Sound setting only if desired.
+
+Type Hello, Veyro and Hindi text; type quickly; move/select the caret; replace a
+selection; Backspace/Delete; Shift+Enter; paste/cut a long draft; undo/redo; scroll
+and edit its first/last rows. Check that the rail stays bounded and the spotlight
+fades after typing. Send a message to inspect the unchanged mocked AI rendering.
+Toggle the OS reduced-motion preference and confirm feedback stops.
+
+The QA launcher uses disposable data and a mock provider. Ctrl+C stops it; its
+temporary database is removed by the launcher on normal shutdown.
+
+7. Remaining manual verification / limitations
+
+No implementation item is intentionally deferred. Browser emulation is not a
+physical iPhone or Android keyboard. Before production approval, manually check:
+- iPhone Safari focus/blur, keyboard open/close, safe-area anchoring, pinch zoom,
+  rotation, scrolling and controls in both composer modes.
+- Actual Hindi IME candidate selection/commit/cancel on intended devices and
+  mobile keyboard autocorrection. Edge native composition was automated.
+- Real system-clipboard paste/cut and undo/redo on intended browsers. Clipboard
+  event classification and native editing were tested without touching the
+  user's system clipboard; real OS clipboard workflows were not exercised.
+- Speaker/headphone click comfort, mute behavior and Safari audio restrictions.
+  Web Audio creation/buffers/preference/failure paths were checked, not listening.
+- Screen-reader reading/navigation on intended assistive technology. Native
+  accessible textbox metadata was checked, not a physical screen-reader session.
+
+The full repository test suite and a dedicated performance benchmark were not
+run. No real AI/provider call or production test was performed.

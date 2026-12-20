@@ -1,0 +1,14 @@
+{
+  "url": "http://127.0.0.1:5161/",
+  "browser": "Microsoft Edge 159.0.4402.55",
+  "viewport": {
+    "width": 360,
+    "height": 780
+  },
+  "status": 200,
+  "workspace_controls": 10,
+  "response_mode_range_present": true,
+  "response_switches_present": 2,
+  "think_state_persisted_after_reload": true,
+  "page_errors": []
+}

@@ -1,0 +1,12 @@
+{
+  "real_provider": true,
+  "mode": "fast",
+  "browser_errors": [],
+  "first_streamed": true,
+  "first_error_code": null,
+  "selection_streamed": true,
+  "selected_exactly_one": true,
+  "reply_named_selection": true,
+  "selection_error_code": null,
+  "reload_verified": true
+}

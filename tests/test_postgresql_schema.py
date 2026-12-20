@@ -5,8 +5,21 @@ from services import admin_repository
 from services.postgresql_schema import (
     POSTGRESQL_SCHEMA_VERSION,
     _VERSION_1_STATEMENTS,
+    _VERSION_7_STATEMENTS,
+    _VERSION_9_STATEMENTS,
+    _VERSION_10_STATEMENTS,
+    _VERSION_12_STATEMENTS,
     initialize_postgresql_schema,
 )
+
+
+def test_postgresql_v10_contains_realtime_voice_turn_contract():
+    ddl = " ".join(_VERSION_10_STATEMENTS).lower()
+    assert "create table if not exists realtime_voice_turns" in ddl
+    assert "turn_id text primary key" in ddl
+    assert "user_message_id bigint references chats(id)" in ddl
+    assert "assistant_message_id bigint references chats(id)" in ddl
+    assert "idx_realtime_voice_turns_user_conversation" in ddl
 
 
 class _Cursor:
@@ -82,6 +95,41 @@ def test_postgresql_schema_uses_postgresql_only_ddl_and_preserves_constraints():
     assert "INSERT OR IGNORE" not in ddl
     assert "BEGIN IMMEDIATE" not in ddl
     assert "DATETIME(" not in ddl
+
+
+def test_postgresql_voice_profile_upgrade_is_constrained_and_versioned():
+    connection = FakePostgreSQLConnection()
+    connection.schema_version = 6
+    initialize_postgresql_schema(connection)
+    initialize_postgresql_schema(connection)
+    executed_sql = "\n".join(statement for statement, _params in connection.statements)
+    assert len(_VERSION_7_STATEMENTS) == 1
+    assert executed_sql.count("ADD COLUMN IF NOT EXISTS voice_profile") == 1
+    assert "CHECK (voice_profile IN ('female', 'male'))" in executed_sql
+    assert connection.schema_version == POSTGRESQL_SCHEMA_VERSION
+
+
+def test_postgresql_voice_fallback_upgrade_is_constrained_and_versioned():
+    connection = FakePostgreSQLConnection()
+    connection.schema_version = 11
+    initialize_postgresql_schema(connection)
+    initialize_postgresql_schema(connection)
+    executed_sql = "\n".join(statement for statement, _params in connection.statements)
+    assert len(_VERSION_12_STATEMENTS) == 1
+    assert executed_sql.count("ADD COLUMN IF NOT EXISTS voice_fallback_mode") == 1
+    assert "CHECK (voice_fallback_mode IN ('browser', 'text_only'))" in executed_sql
+    assert connection.schema_version == POSTGRESQL_SCHEMA_VERSION
+
+
+def test_postgresql_calendar_widget_upgrade_expands_the_type_constraint():
+    connection = FakePostgreSQLConnection()
+    connection.schema_version = 8
+    initialize_postgresql_schema(connection)
+    executed_sql = "\n".join(statement for statement, _params in connection.statements)
+    assert len(_VERSION_9_STATEMENTS) == 2
+    assert "DROP CONSTRAINT IF EXISTS assistant_message_widgets_widget_type_check" in executed_sql
+    assert "('clock','timer','reminder','calendar')" in executed_sql
+    assert connection.schema_version == POSTGRESQL_SCHEMA_VERSION
 
 
 def test_failed_postgresql_bootstrap_rolls_back_without_leaking_diagnostics():

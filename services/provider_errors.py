@@ -27,12 +27,13 @@ SAFE_TRANSPORT_ERROR_CATEGORIES = frozenset({
 class ProviderRateLimitError(Exception):
     """Safe representation of an upstream HTTP 429."""
 
-    def __init__(self, provider, stage, status_code=429, retry_after=None):
+    def __init__(self, provider, stage, status_code=429, retry_after=None, quota_category=None):
         super().__init__("Upstream AI provider rate limit")
         self.provider = provider
         self.stage = stage
         self.status_code = status_code
         self.retry_after = retry_after
+        self.quota_category = quota_category
 
 
 class ProviderOutputSafetyError(Exception):
@@ -62,7 +63,7 @@ class ProviderResponseFormatError(RuntimeError):
 
 
 class ProviderUnavailableError(RuntimeError):
-    """Safe provider-neutral transport, auth, timeout, or 5xx failure."""
+    """Safe provider-neutral transport, timeout, or 5xx failure."""
 
     def __init__(self, provider, stage, status_code=503, transport_error_category=None):
         super().__init__("Upstream AI provider is unavailable")
@@ -77,6 +78,21 @@ class ProviderUnavailableError(RuntimeError):
             if transport_error_category in SAFE_TRANSPORT_ERROR_CATEGORIES
             else None
         )
+
+
+class ProviderAuthenticationError(RuntimeError):
+    """A provider rejected its server-side credential.
+
+    This is safe to route around using an independent provider, but must never
+    be retried against another model that shares the same credential.
+    """
+
+    def __init__(self, provider, stage, status_code=401):
+        super().__init__("Upstream AI provider authentication failed")
+        self.provider = provider
+        self.stage = stage
+        self.status_code = status_code
+        self.retry_after = None
 
 
 class ProviderInvalidRequestError(ValueError):
@@ -122,6 +138,11 @@ def provider_http_semantics(error):
             502, "The AI service returned an invalid response. Please try again.",
             "ai_provider_response_invalid", True,
         )
+    if isinstance(error, ProviderAuthenticationError):
+        return ProviderHttpSemantics(
+            503, "The configured AI service is unavailable.",
+            "ai_provider_authentication_failed", False,
+        )
     if isinstance(error, ProviderInvalidRequestError):
         return ProviderHttpSemantics(
             502, "The AI service could not process this request. Please try again.",
@@ -139,7 +160,12 @@ def provider_failure_allows_fallback(error):
     """Central fallback policy; no input or output-safety bypasses."""
     return isinstance(
         error,
-        (ProviderRateLimitError, ProviderUnavailableError, ProviderResponseFormatError),
+        (
+            ProviderRateLimitError,
+            ProviderUnavailableError,
+            ProviderResponseFormatError,
+            ProviderAuthenticationError,
+        ),
     )
 
 
@@ -175,7 +201,32 @@ def raise_normalized_provider_error(provider, stage, response):
     """Raise a safe error from status/headers only, never response content."""
     status_code = getattr(response, "status_code", 0) or 0
     if status_code == 429:
-        raise ProviderRateLimitError(provider, stage, status_code, retry_after_seconds(response))
+        # Inspect only fixed provider quota identifiers, never retain raw bodies,
+        # project numbers, URLs, credentials, or user content in diagnostics.
+        category = None
+        retry = retry_after_seconds(response)
+        if provider == 'gemini':
+            try:
+                details = response.json().get('error', {}).get('details', [])
+                for item in details[:10]:
+                    if not isinstance(item, dict):
+                        continue
+                    delay = item.get('retryDelay')
+                    if isinstance(delay, str) and delay.endswith('s'):
+                        seconds = float(delay[:-1])
+                        if math.isfinite(seconds) and 0 <= seconds <= 86400:
+                            retry = max(retry or 0, math.ceil(seconds))
+                    for violation in item.get('violations', [])[:10]:
+                        identifier = str(violation.get('quotaId', '')).lower()
+                        if 'perday' in identifier:
+                            category = 'daily'
+                        elif category != 'daily' and 'perminute' in identifier:
+                            category = 'tokens_per_minute' if 'token' in identifier else 'requests_per_minute'
+            except (ValueError, TypeError, AttributeError, OverflowError):
+                pass
+        raise ProviderRateLimitError(provider, stage, status_code, retry, category)
+    if status_code in {401, 403}:
+        raise ProviderAuthenticationError(provider, stage, status_code)
     if status_code in {400, 404, 422}:
         raise ProviderInvalidRequestError(provider, stage, status_code)
     raise ProviderUnavailableError(provider, stage, status_code or 503)

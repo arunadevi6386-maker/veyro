@@ -1,0 +1,16 @@
+{
+  "image": {
+    "status": 503,
+    "body": {
+      "error": "AI service timed out or is unavailable. Please try again.",
+      "error_code": "ai_service_unavailable",
+      "retryable": true
+    }
+  },
+  "pdf": {
+    "status": 503,
+    "content_type": "application/json",
+    "body": "{\"error\":\"AI service timed out or is unavailable. Please try again.\",\"error_code\":\"ai_service_unavailable\",\"retryable\":true}\n"
+  },
+  "browser": "159.0.4402.55"
+}

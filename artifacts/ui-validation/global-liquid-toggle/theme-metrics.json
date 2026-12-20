@@ -1,0 +1,102 @@
+{
+  "dark": {
+    "track": [
+      74,
+      36,
+      "22px"
+    ],
+    "thumb": [
+      34,
+      28,
+      "18px"
+    ],
+    "inset": [
+      4,
+      4
+    ],
+    "thumbColor": "rgb(255, 255, 255)",
+    "thumbOpacity": "1",
+    "trackColor": "rgb(225, 72, 77)",
+    "dx": 32
+  },
+  "light": {
+    "track": [
+      74,
+      36,
+      "22px"
+    ],
+    "thumb": [
+      34,
+      28,
+      "18px"
+    ],
+    "inset": [
+      4,
+      4
+    ],
+    "thumbColor": "rgb(255, 255, 255)",
+    "thumbOpacity": "1",
+    "trackColor": "rgb(225, 72, 77)",
+    "dx": 32
+  },
+  "glass": {
+    "track": [
+      74,
+      36,
+      "22px"
+    ],
+    "thumb": [
+      34,
+      28,
+      "18px"
+    ],
+    "inset": [
+      4,
+      4
+    ],
+    "thumbColor": "rgb(255, 255, 255)",
+    "thumbOpacity": "1",
+    "trackColor": "rgb(225, 72, 77)",
+    "dx": 32
+  },
+  "monochrome": {
+    "track": [
+      74,
+      36,
+      "22px"
+    ],
+    "thumb": [
+      34,
+      28,
+      "18px"
+    ],
+    "inset": [
+      4,
+      4
+    ],
+    "thumbColor": "rgb(255, 255, 255)",
+    "thumbOpacity": "1",
+    "trackColor": "rgb(225, 72, 77)",
+    "dx": 32
+  },
+  "system": {
+    "track": [
+      74,
+      36,
+      "22px"
+    ],
+    "thumb": [
+      34,
+      28,
+      "18px"
+    ],
+    "inset": [
+      4,
+      4
+    ],
+    "thumbColor": "rgb(255, 255, 255)",
+    "thumbOpacity": "1",
+    "trackColor": "rgb(225, 72, 77)",
+    "dx": 32
+  }
+}

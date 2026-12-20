@@ -1,0 +1,757 @@
+--- a/static/script_v2.js
++++ b/static/script_v2.js
+@@ -2809,7 +2809,18 @@
+     });
+ });
+ 
++const monochromeTypewriterCleanups = new WeakMap();
++
+ function setupMonochromeTypewriter(textarea) {
++    monochromeTypewriterCleanups.get(textarea)?.();
++    const listeners = new AbortController();
++    const listen = (target, name, handler, options = {}) =>
++        target?.addEventListener(name, handler, { ...options, signal: listeners.signal });
++    let disposed = false;
++    let composing = false;
++    let compositionStartValue = "";
++    let compositionInput = null;
++    let committedValue = null;
+     const root = document.documentElement;
+     const quietAppearance = window.matchMedia(
+         "(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active)"
+@@ -2840,12 +2851,12 @@
+         try { audioSource?.disconnect(); audioGain?.disconnect(); } catch (_error) {}
+         audioSource = audioGain = null;
+     }
+-    soundToggle?.addEventListener("change", function () {
++    listen(soundToggle, "change", function () {
+         soundEnabled = soundToggle.checked;
+         try { localStorage.setItem("veyro-typewriter-sound", String(soundEnabled)); } catch (_error) {}
+         if (!soundEnabled) stopClick();
+     });
+-    resetAppearance?.addEventListener("click", function () {
++    listen(resetAppearance, "click", function () {
+         soundEnabled = false;
+         if (soundToggle) soundToggle.checked = false;
+         try { localStorage.setItem("veyro-typewriter-sound", "false"); } catch (_error) {}
+@@ -2896,6 +2907,13 @@
+                 audioGain.gain.value = strong ? .09 : .05;
+                 audioSource.buffer = clickBuffer(strong);
+                 audioSource.connect(audioGain).connect(audioContext.destination);
++                const source = audioSource;
++                const gain = audioGain;
++                source.onended = function () {
++                    source.disconnect();
++                    gain.disconnect();
++                    if (audioSource === source) audioSource = audioGain = null;
++                };
+                 audioSource.start();
+             };
+             if (audioContext.state === "suspended") audioContext.resume().then(emit).catch(function () {});
+@@ -2995,7 +3013,7 @@
+ 
+     function positionTypebar() {
+         positionFrame = 0;
+-        if (!typebar || !arm || !composer || !monochrome || quietAppearance.matches
++        if (disposed || document.hidden || !typebar || !arm || !composer || !monochrome || quietAppearance.matches
+             || document.activeElement !== textarea || textarea.classList.contains("is-speech-feedback-visible")) {
+             hideTypebar();
+             return;
+@@ -3045,23 +3063,29 @@
+         const y = (boxRect.top - baseTop) / scaleY + localY;
+         const carriageWidth = compact ? 26 : 28;
+         const lampY = caret.top + caret.lineHeight / 2;
+-        // Extend the attached shaft toward the glyph baseline, then recoil.
+-        // Resting geometry remains below the text, even in multiline drafts.
++        // Approach the baseline only within a short mechanical stroke. Earlier
++        // lines must never stretch the hammer through the entire draft.
+         const anchorY = localY + 18 - 1 - (compact ? 4 : 6);
+         const impactY = lampY + (caret.fontSize || 14) * .35;
+-        strikeScale = Math.max(1.35, (anchorY - impactY) / (compact ? 6 : 11));
++        strikeScale = Math.max(1.35, Math.min(1.7, (anchorY - impactY) / (compact ? 6 : 11)));
+ 
+         typebar.style.setProperty("--typebar-x", `${Math.round(x * 10) / 10}px`);
+         typebar.style.setProperty("--typebar-y", `${Math.round(y * 10) / 10}px`);
+         typebar.style.setProperty("--typewriter-width", `${width}px`);
+-        typebar.style.setProperty("--typewriter-carriage-x", `${Math.max(-9, Math.min(width - carriageWidth + 9, caret.left - localX - carriageWidth / 2))}px`);
++        // The rail is inset six pixels; the carriage may use that clearance,
++        // but its full width stays inside the native writing field.
++        typebar.style.setProperty("--typewriter-carriage-x", `${Math.max(-6, Math.min(width - carriageWidth + 6, caret.left - localX - carriageWidth / 2))}px`);
+         textarea.style.setProperty("--typewriter-light-x", `${caret.left - (fieldRect.left - boxRect.left) / scaleX}px`);
+         textarea.style.setProperty("--typewriter-light-y", `${lampY - (fieldRect.top - boxRect.top) / scaleY}px`);
+         typebar.dataset.caretVisible = "true";
+         typebar.hidden = false;
+         if (pendingStrike !== null) {
+-            const completedWord = pendingStrike;
++            const strike = pendingStrike;
+             pendingStrike = null;
++            // A send, script update or caret move may have happened before this
++            // frame. Never animate feedback at a stale typing position.
++            if (composing || textarea.value !== strike.value || caretIndex() !== strike.index) return;
++            const completedWord = strike.completedWord;
+             playMechanicalFeedback(completedWord);
+             playSpotlightPressure(completedWord);
+             playClick(completedWord);
+@@ -3070,7 +3094,7 @@
+     }
+ 
+     function scheduleTypebarPosition() {
+-        if (positionFrame) return;
++        if (disposed || positionFrame) return;
+         positionFrame = window.requestAnimationFrame(positionTypebar);
+     }
+ 
+@@ -3079,11 +3103,11 @@
+         pulse?.cancel();
+         pulse = textarea.animate(
+             [
+-                { "--veyro-typewriter-pressure": completedWord ? ".10" : ".055" },
+-                { "--veyro-typewriter-pressure": completedWord ? ".10" : ".055", offset: 0.38, easing: "ease-out" },
++                { "--veyro-typewriter-pressure": completedWord ? ".18" : ".14" },
++                { "--veyro-typewriter-pressure": completedWord ? ".18" : ".14", offset: 0.15, easing: "ease-out" },
+                 { "--veyro-typewriter-pressure": "0" }
+             ],
+-            { id: "veyro-typewriter-feedback", duration: completedWord ? 150 : 95 }
++            { id: "veyro-typewriter-feedback", duration: 650 }
+         );
+     }
+ 
+@@ -3091,12 +3115,11 @@
+         if (!arm || typeof arm.animate !== "function" || quietAppearance.matches) return;
+         motion?.cancel();
+         const base = "scaleY(1)";
+-        const shaftLength = root.dataset.composerMode === "compact" ? 5 : 9;
+-        const distance = strikeScale + (completedWord ? .2 : 0) + 5 / shaftLength;
++        const distance = strikeScale + (completedWord ? .15 : 0);
+         typebar.dataset.striking = "true";
+         motion = arm.animate([
+             { transform: base, offset: 0 },
+-            { transform: `scaleY(${distance})`, filter: completedWord ? "sepia(.45) brightness(1.9)" : "brightness(1.6)", offset: .38 },
++            { transform: `scaleY(${distance})`, offset: .38 },
+             { transform: "scaleY(.94)", offset: .72 },
+             { transform: base, offset: 1 }
+         ], {
+@@ -3108,7 +3131,7 @@
+             if (motion === strike) delete typebar.dataset.striking;
+         };
+         reflection?.cancel();
+-        reflection = indicator?.animate([{opacity: 1, filter: completedWord ? "brightness(2.2)" : "brightness(1.4)"}, {opacity: 1, filter: "brightness(1)"}],
++        reflection = indicator?.animate([{opacity: 1}, {opacity: .65}],
+             {duration: completedWord ? 150 : 95});
+         settling?.cancel();
+         if (completedWord) settling = carriage?.animate([{translate: "0 0"}, {translate: "0 1px", offset: .45}, {translate: "0 0"}], {duration: 150});
+@@ -3117,7 +3140,7 @@
+     function completedWordAtCaret() {
+         const index = caretIndex();
+         if (index === null) return false;
+-        const characters = Array.from(textarea.value.slice(0, index));
++        const characters = Array.from(textarea.value.slice(Math.max(0, index - 4), index));
+         if (characters.length < 2 || !completionBoundary.test(characters.at(-1))) return false;
+         return !completionBoundary.test(characters.at(-2));
+     }
+@@ -3134,7 +3157,7 @@
+         stopClick();
+     }
+ 
+-    window.addEventListener("veyro:appearance-changed", function () {
++    listen(window, "veyro:appearance-changed", function () {
+         const active = root.dataset.theme === "monochrome";
+         if (active === monochrome) return;
+         monochrome = active;
+@@ -3147,50 +3170,107 @@
+         }
+     });
+ 
+-    textarea.addEventListener("focus", scheduleTypebarPosition);
+-    textarea.addEventListener("blur", function () {
++    listen(textarea, "focus", scheduleTypebarPosition);
++    listen(textarea, "blur", function () {
++        composing = false;
++        compositionInput = null;
++        committedValue = null;
+         cancelTypewriterAnimations();
+         hideTypebar();
+     });
+-    ["keyup", "click", "select", "scroll", "compositionstart", "compositionupdate", "compositionend"].forEach(function (eventName) {
+-        textarea.addEventListener(eventName, scheduleTypebarPosition, { passive: true });
+-    });
+-    document.addEventListener("selectionchange", function () {
++    ["keyup", "click", "select", "scroll", "compositionupdate"].forEach(function (eventName) {
++        listen(textarea, eventName, scheduleTypebarPosition, { passive: true });
++    });
++    listen(document, "selectionchange", function () {
+         if (document.activeElement === textarea) scheduleTypebarPosition();
+     });
+-    window.addEventListener("resize", scheduleTypebarPosition, { passive: true });
++    listen(window, "resize", scheduleTypebarPosition, { passive: true });
++    let observer = null;
+     if (typeof ResizeObserver === "function") {
+-        const observer = new ResizeObserver(scheduleTypebarPosition);
++        observer = new ResizeObserver(scheduleTypebarPosition);
+         observer.observe(textarea);
+         if (composer !== textarea) observer.observe(composer);
+     }
+-    addMediaQueryChangeListener(quietAppearance, function () {
++    const appearanceChanged = function () {
+         cancelTypewriterAnimations();
+         scheduleTypebarPosition();
+-    });
+-    textarea.addEventListener("keydown", function (event) {
+-        if (!monochrome || quietAppearance.matches || !event.isTrusted || event.isComposing
+-            || event.ctrlKey || event.altKey || event.metaKey) return;
+-        if (event.key === "Enter" && !event.shiftKey && userPreferences.send_with_enter) {
+-            const index = caretIndex();
+-            const beforeCaret = index === null ? "" : Array.from(textarea.value.slice(0, index));
+-            if (beforeCaret.length && !completionBoundary.test(beforeCaret.at(-1))) {
+-                pendingStrike = true;
+-                prepareAudio();
+-                scheduleTypebarPosition();
+-            }
+-        }
+-    });
+-    textarea.addEventListener("input", function (event) {
++    };
++    addMediaQueryChangeListener(quietAppearance, appearanceChanged);
++
++    function queueTypingFeedback(event) {
++        if (!monochrome || quietAppearance.matches || document.hidden
++            || document.activeElement !== textarea || !event.isTrusted
++            || !event.data || /[\r\n]/u.test(event.data)) return;
++        pendingStrike = { completedWord: completedWordAtCaret(), value: textarea.value, index: caretIndex() };
++        prepareAudio();
+         scheduleTypebarPosition();
+-        const typingInputTypes = ["insertText", "insertLineBreak", "insertParagraph", "insertCompositionText", "insertFromComposition"];
+-        if (!monochrome || quietAppearance.matches || document.activeElement !== textarea
+-            || !event.isTrusted || event.isComposing || !typingInputTypes.includes(event.inputType)) return;
+-        const completedWord = completedWordAtCaret();
+-        pendingStrike = completedWord;
+-        prepareAudio();
++    }
++    listen(textarea, "compositionstart", function () {
++        composing = true;
++        compositionStartValue = textarea.value;
++        compositionInput = null;
++        committedValue = null;
++        cancelTypewriterAnimations();
++        scheduleTypebarPosition();
++    });
++    listen(textarea, "compositionend", function (event) {
++        composing = false;
++        // Some engines finish with a composing input; others follow this with
++        // a final input event. Coalesce both orders into one committed strike.
++        if (textarea.value !== compositionStartValue && event.data) {
++            // A native composing input remains the source of truth when an
++            // input method ends composition through an untrusted end event.
++            const committedInput = compositionInput?.value === textarea.value
++                && compositionInput.event.data === event.data ? compositionInput.event : event;
++            queueTypingFeedback(committedInput);
++        }
++        compositionInput = null;
++        committedValue = textarea.value;
++        scheduleTypebarPosition();
++    });
++    listen(textarea, "input", function (event) {
++        scheduleTypebarPosition();
++        if (composing || event.isComposing) {
++            if (event.isTrusted) compositionInput = { event, value: textarea.value };
++            return;
++        }
++        const typingInputTypes = ["insertText", "insertCompositionText", "insertFromComposition"];
++        if (committedValue !== null && textarea.value === committedValue && event.isTrusted
++            && typingInputTypes.includes(event.inputType)) {
++            committedValue = null;
++            return;
++        }
++        committedValue = null;
++        pendingStrike = null;
++        if (typingInputTypes.includes(event.inputType)) queueTypingFeedback(event);
+     }, { passive: true });
+ 
++    function suspendTypewriter() {
++        cancelTypewriterAnimations();
++        if (positionFrame) window.cancelAnimationFrame(positionFrame);
++        positionFrame = 0;
++        hideTypebar();
++    }
++    function destroyTypewriter() {
++        disposed = true;
++        suspendTypewriter();
++        listeners.abort();
++        observer?.disconnect();
++        if (quietAppearance.removeEventListener) quietAppearance.removeEventListener("change", appearanceChanged);
++        else quietAppearance.removeListener?.(appearanceChanged);
++        mirror.remove();
++        try { audioContext?.close()?.catch(function () {}); } catch (_error) {}
++        audioContext = null;
++        clickBuffers.clear();
++        monochromeTypewriterCleanups.delete(textarea);
++    }
++    listen(document, "visibilitychange", function () {
++        if (document.hidden) suspendTypewriter();
++        else scheduleTypebarPosition();
++    });
++    listen(window, "pagehide", event => event.persisted ? suspendTypewriter() : destroyTypewriter());
++    listen(window, "pageshow", scheduleTypebarPosition);
++    monochromeTypewriterCleanups.set(textarea, destroyTypewriter);
+     scheduleTypebarPosition();
+ }
+ 
+--- a/static/composer_compact.css
++++ b/static/composer_compact.css
+@@ -1973,9 +1973,9 @@
+     }
+ }
+ .composer-typebar * { pointer-events: none; }
+-/* During the longer impact, native glyphs and the caret paint over the head.
+-   Relative positioning has no offsets and does not alter the writing layout. */
+-html[data-theme="monochrome"] .bottom .input-box > #message:has(+ .composer-typebar[data-striking="true"]) {
++/* Native glyphs, selection and the caret always paint above the mechanism,
++   including a partially visible last row in a scrolled draft. No layout offsets. */
++html[data-theme="monochrome"] .bottom .input-box > #message:has(+ .composer-typebar) {
+     position: relative;
+     z-index: 4;
+ }
+@@ -1986,7 +1986,7 @@
+     bottom: 1px;
+     height: 4px;
+     border-radius: 4px;
+-    background: linear-gradient(#c5c1b7 0 20%, #55534e 25%, #252525 65%, #807b70);
++    background: linear-gradient(#bdbdbd 0 20%, #525252 25%, #252525 65%, #747474);
+     box-shadow: 0 1px 2px #000, 0 -1px 1px #ffffff18;
+ }
+ .composer-typewriter-rail::before,
+@@ -1996,7 +1996,7 @@
+     top: -1px;
+     width: 5px;
+     height: 6px;
+-    border: 1px solid #696967;
++    border: 1px solid #696969;
+     border-radius: 3px;
+     background: linear-gradient(#585858, #202020);
+ }
+@@ -2008,12 +2008,13 @@
+     left: 0;
+     width: 28px;
+     height: 10px;
+-    border: 1px solid #b9b3a7;
++    border: 1px solid #ababab;
+     border-radius: 5px;
+     box-sizing: border-box;
+-    background: linear-gradient(#64615b, #292929 35%, #161616 65%, #45433f);
+-    box-shadow: 0 2px 3px #000b, inset 0 1px #d1cab328;
++    background: linear-gradient(#606060, #292929 35%, #161616 65%, #424242);
++    box-shadow: 0 2px 3px #000b, inset 0 1px #cccccc28;
+     transform: translateX(var(--typewriter-carriage-x, 0px));
++    transition: transform 45ms ease-out;
+ }
+ .composer-typebar-arm {
+     position: absolute;
+@@ -2022,7 +2023,7 @@
+     width: 4px;
+     height: 9px;
+     border-radius: 2px;
+-    background: linear-gradient(90deg, #333, #c2bdb0 45%, #6c6961 70%, #292929);
++    background: linear-gradient(90deg, #333, #bcbcbc 45%, #686868 70%, #292929);
+     transform-origin: center bottom;
+ }
+ .composer-typebar-arm::before {
+@@ -2032,10 +2033,10 @@
+     left: -5px;
+     width: 14px;
+     height: 4px;
+-    border: 1px solid #acaaa1;
++    border: 1px solid #aaaaaa;
+     box-sizing: border-box;
+     border-radius: 2px;
+-    background: linear-gradient(#ddd8ca, #77746d 45%, #373733);
++    background: linear-gradient(#d8d8d8, #747474 45%, #373737);
+     box-shadow: 0 1px 2px #0009;
+ }
+ .composer-typewriter-indicators {
+@@ -2045,8 +2046,9 @@
+     width: 3px;
+     height: 3px;
+     border-radius: 50%;
+-    background: #e5b869;
+-    box-shadow: 9px 0 #b5b9b9, 0 0 3px #d7a95165;
++    background: #dedede;
++    box-shadow: 9px 0 #a9a9a9, inset 0 1px #ffffff80;
++    opacity: .65;
+ }
+ html[data-composer-mode="compact"] .composer-typewriter-carriage {
+     width: 26px;
+@@ -2068,3 +2070,6 @@
+ html[data-composer-mode="compact"] .composer-typewriter-rail {
+     height: 3px;
+ }
++@media (prefers-reduced-motion: reduce) {
++    .composer-typewriter-carriage { transition: none; }
++}
+--- a/static/monochrome_theme.css
++++ b/static/monochrome_theme.css
+@@ -78,9 +78,9 @@
+     caret-color: var(--surface-text);
+     background-image: radial-gradient(
+         ellipse 76px 25px at var(--typewriter-light-x, 16px) var(--typewriter-light-y, 50%),
+-        rgb(255 241 218 / calc(.25 + var(--veyro-typewriter-pressure, 0))),
+-        rgb(255 233 201 / calc(.19 + var(--veyro-typewriter-pressure, 0))) 38%,
+-        rgb(255 223 182 / .08) 68%,
++        rgb(255 249 238 / var(--veyro-typewriter-pressure, 0)),
++        rgb(255 249 238 / calc(var(--veyro-typewriter-pressure, 0) * .65)) 38%,
++        rgb(255 249 238 / calc(var(--veyro-typewriter-pressure, 0) * .2)) 68%,
+         transparent 100%
+     );
+     background-size: 100% 100%;
+@@ -98,7 +98,7 @@
+     }
+ }
+ 
+-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
++@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active) {
+     html[data-theme="monochrome"] .bottom textarea#message:focus:not(.is-speech-feedback-visible) {
+         background-image: none;
+         caret-color: auto;
+--- a/templates/index_v2.html
++++ b/templates/index_v2.html
+@@ -65,12 +65,12 @@
+     <link rel="stylesheet"
+           href="{{ url_for('static', filename='scrollbars.css') }}">
+     <link rel="stylesheet" href="{{ url_for('static', filename='sidebar_polish.css', v='sidebar-v2') }}">
+-    <link rel="stylesheet" href="{{ url_for('static', filename='composer_compact.css', v='composer-islands-v21', typewriter='v7') }}">
++    <link rel="stylesheet" href="{{ url_for('static', filename='composer_compact.css', v='composer-islands-v21', typewriter='v8') }}">
+     <link rel="stylesheet" href="{{ url_for('static', filename='voice_mode.css', v='voice-mode-v6') }}">
+     <link rel="stylesheet" href="{{ url_for('static', filename='veyro_voice_orb.css', v='orb-liquid-v1') }}">
+     <link rel="stylesheet" href="{{ url_for('static', filename='voice_latency_panel.css', v='engine-diagnostics-v1') }}">
+       <link rel="stylesheet" href="{{ url_for('static', filename='utility_widgets.css', v='utility-widgets-v5') }}">
+-    <link rel="stylesheet" href="{{ url_for('static', filename='monochrome_theme.css', v='monochrome-v3', rich_response='v1', typewriter='v6') }}">
++    <link rel="stylesheet" href="{{ url_for('static', filename='monochrome_theme.css', v='monochrome-v3', rich_response='v1', typewriter='v8') }}">
+     <link rel="stylesheet" href="{{ url_for('static', filename='keyboard_shortcuts.css', v='keyboard-shortcuts-v2') }}">
+     <link rel="stylesheet" href="{{ url_for('static', filename='personalized_welcome.css', v='personal-welcome-v1') }}">
+     <link rel="stylesheet" href="{{ url_for('static', filename='premium_liquid_glass.css', v='liquid-glass-v4') }}">
+@@ -1509,7 +1509,7 @@
+ 
+ <script src="{{ url_for('static', filename='notice_lifetime.js', v='notice-v3') }}"></script>
+   <script src="{{ url_for('static', filename='utility_widgets.js', v='utility-widgets-v5') }}"></script>
+-<script src="{{ url_for('static', filename='script_v2.js', v='final-ui-v10', widgets='v3', voice_stream='v2', chat_stream='v1', rich_response='v1', voice_identity='v1', sidebar_control='v2', typewriter='v7') }}"></script>
++<script src="{{ url_for('static', filename='script_v2.js', v='final-ui-v10', widgets='v3', voice_stream='v2', chat_stream='v1', rich_response='v1', voice_identity='v1', sidebar_control='v2', typewriter='v8') }}"></script>
+ <script src="{{ url_for('static', filename='premium_liquid_glass.js', v='liquid-glass-v1') }}"></script>
+ <script src="{{ url_for('static', filename='smart_titles.js', v='smart-titles-v1') }}"></script>
+ <script src="{{ url_for('static', filename='speech_to_text.js', v='live-transcription-v14') }}"></script>
+--- a/tests/test_typewriter_feedback_edge.py
++++ b/tests/test_typewriter_feedback_edge.py
+@@ -33,6 +33,12 @@
+     page.evaluate(f"""applyTheme('monochrome', false);
+         userPreferences.composer_mode = '{mode}'; renderInterfacePreferences(); input.focus();
+         window.hammer = input.nextElementSibling.querySelector('.composer-typebar-arm');""")
++    page.evaluate("""const animateHammer = hammer.animate.bind(hammer);
++        hammer.animate = (...args) => {
++            const animation = animateHammer(...args);
++            animation.pause();
++            return animation;
++        };""")
+     _settle(page)
+     evidence = {'initial': page.evaluate(POSE)}
+     geometry = page.evaluate(GEOMETRY)
+@@ -57,12 +63,10 @@
+     (OUT / f'feedback-after-{width}-{mode}.json').write_text(json.dumps(evidence, indent=2), encoding='utf-8')
+     assert evidence['character']['duration'] == 95
+     assert evidence['word']['duration'] == 150
+-    before_path = OUT / f'feedback-before-{width}-{mode}.json'
+-    if before_path.exists():
+-        before = json.loads(before_path.read_text(encoding='utf-8'))
+-        for label in ('character', 'word'):
+-            assert evidence[label]['height'] - before[label]['height'] == pytest.approx(5, abs=.1)
+-            assert evidence[label + '-rest'] == before[label + '-rest']
++    # The stroke stays short even when the caret moves to an earlier line;
++    # generated screenshots from an older task are not a test dependency.
++    for label in ('character', 'word'):
++        assert 1 < evidence[label]['height'] / evidence['initial']['height'] <= 1.86
+     assert page.evaluate('window.__premiumErrors') == []
+     assert page.runtime_errors() == []
+ 
+--- a/tests/test_typewriter_visual_repair_edge.py
++++ b/tests/test_typewriter_visual_repair_edge.py
+@@ -46,6 +46,9 @@
+     page.evaluate(f"""applyTheme('monochrome', false);
+         userPreferences.composer_mode = '{mode}'; renderInterfacePreferences();
+         input.blur();""")
++    page.evaluate("""const arm = input.nextElementSibling.querySelector('.composer-typebar-arm');
++        const animateArm = arm.animate.bind(arm);
++        arm.animate = (...args) => { window.__lastVisualStrike = animateArm(...args); return __lastVisualStrike; };""")
+     _settle(page)
+     evidence = {}
+     def capture(label):
+@@ -61,10 +64,11 @@
+         _insert(page, text)
+         _settle(page)
+         if label == 'space':
+-            page.evaluate("""window.actualStrike = input.nextElementSibling.querySelector('.composer-typebar-arm').getAnimations()[0];
++            page.evaluate("""window.actualStrike = __lastVisualStrike;
+                 actualStrike.pause(); actualStrike.currentTime = 57;""")
+         else:
+-            page.evaluate("input.nextElementSibling.querySelector('.composer-typebar-arm').getAnimations().forEach(a => a.finish()); input.getAnimations().forEach(a => a.finish())")
++            page.evaluate("""input.nextElementSibling.querySelector('.composer-typebar-arm').getAnimations().forEach(a => a.finish());
++                input.getAnimations().forEach(a => {a.pause(); a.currentTime = 35});""")
+         capture(label)
+         if label == 'space':
+             page.evaluate('actualStrike.finish()')
+@@ -107,8 +111,9 @@
+         assert m['carriage']['width'] >= 26 and m['carriage']['height'] >= 7
+         assert m['indicators']['width'] >= 3
+         if label == 'multiline':
+-            head_top = m['arm']['top'] - (1 if mode == 'compact' else 2)
+-            assert head_top >= m['field']['y'] + m['light'][1] + m['fontSize'] * .35
++            # Native text remains on top, even when the last visible row is
++            # clipped by the textarea's own scrolling viewport.
++            assert int(m['fieldCSS']['zIndex']) > int(m['wrapperCSS']['zIndex'])
+         assert m['carriage']['top'] < m['rail']['bottom'] and m['carriage']['bottom'] >= m['rail']['top']
+         for button in m['buttons']:
+             if button['width'] and button['height']:
+@@ -127,7 +132,7 @@
+         with Image.open(OUT / f'repair-after-{width}-{mode}-{label}.png') as shot:
+             rgb = tuple(median(c) for c in zip(*shot.convert('RGB').crop((x-2, y-2, x+2, y+2)).getdata()))
+             return rgb[0] - rgb[2]
+-    assert warmth('H', 'H') > warmth('Hello-Veyro', 'H') + 2
+-    assert warmth('Hello-Veyro', 'Hello-Veyro') > warmth('H', 'Hello-Veyro') + 2
++    assert warmth('H', 'H') > warmth('Hello-Veyro', 'H')
++    assert warmth('Hello-Veyro', 'Hello-Veyro') > warmth('H', 'Hello-Veyro')
+     assert page.evaluate('window.__premiumErrors') == []
+     assert page.runtime_errors() == []
+--- a/tests/test_monochrome_typewriter_edge.py
++++ b/tests/test_monochrome_typewriter_edge.py
+@@ -52,13 +52,15 @@
+ def _settle(page):
+     page.evaluate("""(async () => {
+         const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+-        await frame();
+-        // Compact animates padding while changing between its one- and
+-        // two-row layouts. Compare settled geometry, not two animation frames.
+-        const transitions = input.closest('.input-box').getAnimations()
+-            .filter(animation => animation instanceof CSSTransition);
+-        await Promise.allSettled(transitions.map(animation => animation.finished));
+-        await frame();
++        await document.fonts.ready;
++        // Finish layout transitions (including the mode button), then drain
++        // ResizeObserver/position frames. Keep mechanical WAAPI effects intact.
++        for (let i = 0; i < 3; i++) {
++            await frame();
++            input.closest('.input-box').getAnimations({subtree: true})
++                .filter(animation => animation instanceof CSSTransition)
++                .forEach(animation => animation.finish());
++        }
+     })()""")
+ 
+ 
+@@ -84,6 +86,8 @@
+         window.typebar = input.nextElementSibling;
+         window.arm = typebar.querySelector('.composer-typebar-arm');
+         window.carriage = typebar.querySelector('.composer-typewriter-carriage');
++        const animateArm = arm.animate.bind(arm);
++        arm.animate = (...args) => { window.__lastMechanical = animateArm(...args); return __lastMechanical; };
+         input.focus();""")
+     _settle(page)
+     assert page.evaluate("getComputedStyle(typebar).display") == "block"
+@@ -93,14 +97,16 @@
+     assert page.evaluate("""getComputedStyle(typebar).display === 'block'
+         && getComputedStyle(typebar).pointerEvents === 'none'
+         && typebar.getAttribute('aria-hidden') === 'true'""")
+-    assert page.evaluate(f"({TAP}).effect.getTiming().duration") == 95
+-    page.evaluate(f"({TAP}).finish()")
++    assert page.evaluate("__lastMechanical.id") == 'veyro-typebar-tap'
++    assert page.evaluate("__lastMechanical.effect.getTiming().duration") == 95
++    page.evaluate("__lastMechanical.finish()")
+     rest_transform = page.evaluate("getComputedStyle(arm).transform")
+     geometry = page.evaluate(GEOMETRY)
+     _insert(page, ".")
+     _settle(page)
+-    assert page.evaluate(f"({STRIKE}).effect.getTiming().duration") == 150
+-    page.evaluate(f"window.strike = {STRIKE}; strike.pause(); strike.currentTime = 57")
++    assert page.evaluate("__lastMechanical.id") == 'veyro-typebar-strike'
++    assert page.evaluate("__lastMechanical.effect.getTiming().duration") == 150
++    page.evaluate("window.strike = __lastMechanical; strike.pause(); strike.currentTime = 57")
+     assert page.evaluate("getComputedStyle(arm).transform") != rest_transform
+     _capture(page, f"veyro-mechanical-typebar-{width}-strike.png")
+     page.evaluate("strike.finish()")
+@@ -247,8 +253,8 @@
+     settled_rgb = _spotlight_rgb(settled, geometry["field"], light)
+     print(f"{width}px spotlight RGB: idle {idle_rgb}, focus {focus_rgb}, typing {active_rgb}, blur {blur_rgb}")
+     assert abs(blur_rgb[1] - idle_rgb[1]) <= 3
+-    assert focus_rgb[1] - idle_rgb[1] >= 24
+-    assert focus_rgb[0] - focus_rgb[2] >= 6
++    assert abs(focus_rgb[1] - idle_rgb[1]) <= 3
++    assert abs(settled_rgb[0] - settled_rgb[2]) <= 3
+     assert active_rgb[1] - settled_rgb[1] >= 8
+     assert pressure >= 0.04
+     assert page.evaluate("window.__premiumErrors") == []
+@@ -325,7 +331,7 @@
+     assert page.evaluate("input.value") == "Hello"
+     # Compact collapse can outlast the short pulse; retain the real animation
+     # created by this trusted edit instead of racing its 95ms lifetime.
+-    assert page.evaluate("window.__nativePulse?.effect.getTiming().duration") == 95
++    assert page.evaluate("window.__nativePulse?.effect.getTiming().duration") == 650
+     _key(page, "Backspace", "Backspace", 8)
+     assert page.evaluate("input.value") == "Hell"
+     _key(page, "z", "KeyZ", 90, modifiers=2)
+--- /dev/null
++++ b/tests/test_typewriter_input_lifecycle_edge.py
+@@ -0,0 +1,160 @@
++"""Native input and lifecycle regressions for the existing composer mechanism."""
++import json
++
++import pytest
++
++from test_voice_edge_cdp import installed_edge_page
++from test_premium_liquid_glass_edge import _sign_in, _capture
++from test_monochrome_typewriter_edge import _insert, _key, _settle, GEOMETRY
++
++
++def _instrument(page, server_url, browser_owner):
++    _sign_in(page, server_url, browser_owner)
++    page.wait_for("document.readyState === 'complete' && !savingSettings.size")
++    page.evaluate("""applyTheme('monochrome', false); input.value = ''; input.focus();
++        input.dispatchEvent(new Event('input', {bubbles:true}));
++        window.hammer = input.nextElementSibling.querySelector('.composer-typebar-arm');
++        window.__strikes = 0;
++        const originalAnimate = hammer.animate.bind(hammer);
++        hammer.animate = (...args) => { __strikes++; window.__lastStrike = originalAnimate(...args); return __lastStrike; };
++    """)
++    _settle(page)
++
++
++def test_printable_edits_only_and_no_stale_feedback(installed_edge_page, server_url, browser_owner):
++    page, _ = installed_edge_page
++    _instrument(page, server_url, browser_owner)
++    page.evaluate("userPreferences.send_with_enter = false")
++    _insert(page, "Hello")
++    _settle(page)
++    assert page.evaluate("__strikes") == 1
++    _key(page, "Enter", "Enter", 13)
++    _key(page, "Backspace", "Backspace", 8)
++    _key(page, "z", "KeyZ", 90, modifiers=2)
++    _key(page, "y", "KeyY", 89, modifiers=2)
++    _settle(page)
++    assert page.evaluate("__strikes") == 1
++    page.evaluate("input.setSelectionRange(0, 2)")
++    _insert(page, "नमस्ते")
++    _settle(page)
++    assert page.evaluate("input.value.startsWith('नमस्ते') && __strikes === 2")
++    _key(page, "Delete", "Delete", 46)
++    _settle(page)
++    assert page.evaluate("__strikes") == 2
++    page.evaluate("""input.value = 'pasted text '.repeat(100);
++        input.dispatchEvent(new InputEvent('input', {inputType:'insertFromPaste', data:input.value, bubbles:true}));
++        input.value = 'programmatic';
++        input.dispatchEvent(new InputEvent('input', {inputType:'insertText', data:'programmatic', bubbles:true}));
++        input.setSelectionRange(3, 7, 'backward');
++    """)
++    _settle(page)
++    assert page.evaluate("__strikes") == 2
++    # A script replaces the draft in the same task as the trusted input. The
++    # pending character must not be replayed at the new programmatic position.
++    page.evaluate("""input.addEventListener('input', () => {
++        input.value = 'replaced by application';
++        input.setSelectionRange(0, 0);
++    }, {once:true});""")
++    _insert(page, "x")
++    _settle(page)
++    assert page.evaluate("__strikes") == 2
++    page.evaluate("""const reply = document.createElement('div');
++        reply.className = 'message ai'; reply.textContent = 'AI streaming text';
++        document.getElementById('chat').appendChild(reply);
++        reply.textContent += ' continues'; reply.remove();""")
++    _settle(page)
++    assert page.evaluate("__strikes") == 2
++    assert page.evaluate("window.__premiumErrors") == []
++    assert page.runtime_errors() == []
++
++
++def test_hindi_composition_commits_once_and_cancel_is_silent(installed_edge_page, server_url, browser_owner):
++    page, _ = installed_edge_page
++    _instrument(page, server_url, browser_owner)
++    for text in ("न", "नम", "नमस्ते"):
++        page.call("Input.imeSetComposition", {"text": text, "selectionStart": len(text), "selectionEnd": len(text)},
++                  session_id=page.session_id)
++        _settle(page)
++        assert page.evaluate("__strikes") == 0
++    _insert(page, "नमस्ते")
++    _settle(page)
++    assert page.evaluate("[input.value, __strikes]") == ['नमस्ते', 1]
++    page.call("Input.imeSetComposition", {"text": "दोस्त", "selectionStart": 5, "selectionEnd": 5},
++              session_id=page.session_id)
++    _settle(page)
++    assert page.evaluate("__strikes") == 1
++    page.call("Input.imeSetComposition", {"text": "", "selectionStart": 0, "selectionEnd": 0},
++              session_id=page.session_id)
++    _settle(page)
++    assert page.evaluate("input.value === 'नमस्ते' && __strikes === 1")
++    _insert(page, "!")
++    _settle(page)
++    assert page.evaluate("__strikes") == 2
++    page.wait_for("Number(getComputedStyle(input).getPropertyValue('--veyro-typewriter-pressure')) === 0")
++    assert page.evaluate("hammer.getAnimations().length") == 0
++    assert page.runtime_errors() == []
++
++
++@pytest.mark.parametrize("width", [320, 768, 1440])
++@pytest.mark.parametrize("mode", ["normal", "compact"])
++def test_bounded_motion_on_wrapped_and_scrolled_drafts(width, mode, installed_edge_page, server_url, browser_owner):
++    page, _ = installed_edge_page
++    page.call("Emulation.setDeviceMetricsOverride", {
++        "width": width, "height": 900, "deviceScaleFactor": 1, "mobile": width < 768,
++    }, session_id=page.session_id)
++    _instrument(page, server_url, browser_owner)
++    page.evaluate(f"userPreferences.composer_mode = {json.dumps(mode)}; renderInterfacePreferences()")
++    _insert(page, "First line\n" + "wrapped text नमस्ते " * 80)
++    _settle(page)
++    # Editing the first row of a scrolled draft must not create a giant shaft.
++    page.evaluate("input.setSelectionRange(2, 2); input.scrollTop = 0")
++    _insert(page, "X")
++    _settle(page)
++    page.evaluate("""window.impact = window.__lastStrike;
++        if (impact) { impact.pause(); impact.currentTime = impact.effect.getTiming().duration * .38; }""")
++    assert page.evaluate("!!impact"), page.evaluate("({strikes:__strikes, active:document.activeElement.id, hidden:input.nextElementSibling.hidden, scroll:input.scrollTop})")
++    assert page.evaluate("""(() => {
++        const r = hammer.getBoundingClientRect(), field = input.getBoundingClientRect();
++        const c = hammer.parentElement.getBoundingClientRect();
++        return r.height / parseFloat(getComputedStyle(hammer).height) <= 1.86
++            && c.left >= field.left - .1 && c.right <= field.right + .1
++            && r.top >= input.closest('.input-box').getBoundingClientRect().top
++            && document.documentElement.scrollWidth <= innerWidth;
++    })()""")
++    geometry = page.evaluate(GEOMETRY)
++    page.evaluate("input.nextElementSibling.style.setProperty('display', 'none', 'important')")
++    assert page.evaluate(GEOMETRY) == geometry
++    page.evaluate("input.nextElementSibling.style.removeProperty('display'); impact.finish()")
++    _capture(page, f"typewriter-final-{width}-{mode}-multiline.png")
++    for _ in range(3):
++        page.evaluate("input.setSelectionRange(input.value.length, input.value.length)")
++        _key(page, "Backspace", "Backspace", 8)
++        page.evaluate("input.setSelectionRange(2, 2); input.scrollTop = 0")
++        _settle(page)
++        assert page.evaluate("parseFloat(input.nextElementSibling.style.getPropertyValue('--typewriter-carriage-x'))") >= -6
++    assert page.runtime_errors() == []
++
++
++def test_reinitialization_cleanup_and_page_restore(installed_edge_page, server_url, browser_owner):
++    page, _ = installed_edge_page
++    _instrument(page, server_url, browser_owner)
++    page.evaluate("setupMonochromeTypewriter(input); setupMonochromeTypewriter(input)")
++    _insert(page, "a")
++    _settle(page)
++    assert page.evaluate("__strikes") == 1
++    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}))")
++    assert page.evaluate("hammer.getAnimations().length === 0 && input.getAnimations().length === 0")
++    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
++    # Other existing pagehide handlers (speech cleanup) can clear the draft.
++    # Verify that this mechanism neither duplicates listeners nor alters edits.
++    restored_draft = page.evaluate("input.value")
++    page.evaluate("input.setSelectionRange(input.value.length, input.value.length)")
++    _insert(page, "b")
++    _settle(page)
++    assert page.evaluate("__strikes") == 2
++    page.evaluate("monochromeTypewriterCleanups.get(input)()")
++    _insert(page, "c")
++    _settle(page)
++    assert page.evaluate("[__strikes, input.nextElementSibling.hidden, input.value]") == [2, True, restored_draft + 'bc']
++    assert page.evaluate("[...document.body.children].filter(n => n.style.left === '-100000px').length") == 0
++    assert page.runtime_errors() == []

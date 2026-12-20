@@ -22,6 +22,7 @@ from database import (
     get_user_by_email,
     save_message,
 )
+from services.ai import _gemini_text_payload
 from services.model_router import (
     RESPONSE_MODE_FAST,
     RESPONSE_MODE_NORMAL,
@@ -34,7 +35,9 @@ from services.model_router import (
 )
 from services import prompts as prompt_engine
 from services.provider_adapters import (
+    build_cloudflare_text_payload,
     build_cloudflare_vision_payload,
+    build_nvidia_text_payload,
     build_nvidia_vision_payload,
 )
 
@@ -139,13 +142,66 @@ class VeyroPromptContentTests(unittest.TestCase):
         # Smart must not imply relaxed safety.
         self.assertIn("Does not change safety rules", smart)
 
-    def test_response_style_has_professional_markdown_and_link_honesty_guidance(self):
+    def test_normal_text_has_adaptive_direct_response_contract(self):
         content = prompt_engine.compose_system_prompt()
-        self.assertIn("Markdown: descriptive headings", content)
+        self.assertIn("Answer the user's actual request immediately", content)
+        self.assertIn("Let the request determine the length and depth", content)
+        self.assertIn("Use natural paragraphs by default", content)
+        self.assertIn("lead with the likely root cause", content)
+        self.assertIn("lead with the practical recommendation", content)
+        self.assertIn("the request is fully answered, stop", content)
         self.assertIn("Never invent a URL", content)
-        self.assertIn("Roman Hinglish", content)
-        self.assertIn('"Solution",', content)
-        self.assertIn('"Final Answer" when appropriate.', content)
+        self.assertIn("Roman Hindi or Hinglish", content)
+
+    def test_normal_text_rejects_a_rigid_universal_template(self):
+        content = prompt_engine.compose_system_prompt()
+        self.assertIn("Never force a universal section template", content)
+        self.assertIn("unless they are useful for this specific request", content)
+        self.assertNotIn('giving them a useful Markdown heading such as "Solution"', content)
+        self.assertNotIn('"Final Answer" when appropriate', content)
+
+    def test_fast_think_and_deep_research_keep_their_specific_contracts(self):
+        fast = prompt_engine.compose_system_prompt("fast")
+        think = prompt_engine.compose_system_prompt("normal", think_enabled=True)
+        deep_think = prompt_engine.compose_system_prompt("smart", think_enabled=True)
+        research = prompt_engine.compose_system_prompt(
+            "smart", deep_research_enabled=True,
+        )
+
+        self.assertIn("Let the request determine the length and depth", fast)
+        self.assertIn("Prioritize speed", fast)
+        self.assertIn("Do not add reasoning or structure purely for presentation", fast)
+        self.assertIn(prompt_engine.THINK_MODE_BLOCK.strip(), think)
+        self.assertIn("Response mode: Smart", deep_think)
+        self.assertIn(prompt_engine.THINK_MODE_BLOCK.strip(), deep_think)
+        self.assertIn(prompt_engine.DEEP_RESEARCH_BLOCK.strip(), research)
+        self.assertIn("source links are attached by the application", research)
+
+    def test_provider_text_payloads_keep_one_shared_style_block(self):
+        messages = [{
+            "role": "system",
+            "content": prompt_engine.compose_system_prompt(),
+        }, {
+            "role": "user",
+            "content": "Explain Flask briefly.",
+        }]
+
+        nvidia = build_nvidia_text_payload("test-model", messages, 0.3, 512)
+        cloudflare = build_cloudflare_text_payload(messages, 0.3, 512)
+        gemini = _gemini_text_payload(messages, 0.3, 512)
+
+        self.assertEqual(
+            sum(message["content"].count("Response Style") for message in nvidia["messages"]),
+            1,
+        )
+        self.assertEqual(
+            sum(message["content"].count("Response Style") for message in cloudflare["messages"]),
+            1,
+        )
+        self.assertEqual(
+            sum(part["text"].count("Response Style") for part in gemini["systemInstruction"]["parts"]),
+            1,
+        )
 
 class VeyroVisionPromptTests(unittest.TestCase):
     """Verify that every live vision payload receives Veyro's canonical prompt."""
@@ -217,6 +273,7 @@ class VeyroPromptRetryAndBuilderTests(unittest.TestCase):
         messages = build_chat_messages(self.conversation)
         self.assertIs(messages[0]["content"], SYSTEM_PROMPT["content"])
         self.assertIn("Your name is Veyro.", messages[0]["content"])
+        self.assertIn("Let the request determine the length and depth", messages[0]["content"])
 
     def test_builder_injects_requested_mode_into_system_prompt(self):
         messages = build_chat_messages(self.conversation, response_mode="fast")
@@ -259,6 +316,7 @@ class VeyroPromptRetryAndBuilderTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         messages = complete.call_args.args[0]
         self.assertIs(messages[0]["content"], SYSTEM_PROMPT["content"])
+        self.assertIn("Never force a universal section template", messages[0]["content"])
 
     @patch("app.enforce_limit", return_value=None)
     @patch("app.complete_text", return_value="regenerated reply")
@@ -274,6 +332,7 @@ class VeyroPromptRetryAndBuilderTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         messages = complete.call_args.args[0]
         self.assertIs(messages[0]["content"], SYSTEM_PROMPT["content"])
+        self.assertIn("Let the request determine the length and depth", messages[0]["content"])
         self.assertEqual(complete.call_args.kwargs["request_class"], TEXT_FAST)
 
 

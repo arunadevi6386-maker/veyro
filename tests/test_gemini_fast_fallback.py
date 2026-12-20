@@ -1,20 +1,30 @@
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 
+import requests
+
 from services import ai
-from services.model_router import TEXT_FAST, TEXT_GENERAL, TEXT_REASONING, VeyroModelRouter
+from services.model_router import (
+    DEFAULT_GEMINI_CHAT_MODEL,
+    TEXT_FAST,
+    TEXT_GENERAL,
+    TEXT_REASONING,
+    ProviderCooldown,
+    VeyroModelRouter,
+)
 
 
 def _gemini_response(text):
     return MagicMock(
         status_code=200,
         headers={},
-        json=lambda: {"candidates": [{"content": {"parts": [{"text": text}]}}]},
+        json=lambda: {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]},
     )
 
 
 def _openrouter_response(text):
-    return MagicMock(choices=[MagicMock(message=MagicMock(content=text))])
+    return MagicMock(choices=[MagicMock(finish_reason="stop", message=MagicMock(content=text))])
 
 
 class GeminiFastFallbackTests(unittest.TestCase):
@@ -55,6 +65,7 @@ class GeminiFastFallbackTests(unittest.TestCase):
             {"role": "user", "parts": [{"text": "Current question"}]},
         ])
 
+    @patch.object(ai, "GEMINI_API_KEY", "test-only-no-network")
     @patch("services.ai.requests.post")
     def test_gemini_output_normalizes_before_shared_final_output_safety(self, post):
         post.return_value = _gemini_response(
@@ -68,6 +79,7 @@ class GeminiFastFallbackTests(unittest.TestCase):
             "Safe answer",
         )
 
+    @patch.object(ai, "GEMINI_API_KEY", "test-only-no-network")
     @patch("services.ai.requests.post")
     def test_gemini_malformed_response_is_not_fake_success(self, post):
         post.return_value = MagicMock(status_code=200, headers={}, json=lambda: {"candidates": []})
@@ -92,6 +104,27 @@ class GeminiFastFallbackTests(unittest.TestCase):
             self.assertEqual(ai.complete_text([], request_class=TEXT_FAST), "openrouter answer")
         openrouter.assert_called_once()
 
+    def test_fast_still_completes_while_reasoning_openrouter_model_is_cooling_down(self):
+        cooldown = ProviderCooldown(1, 30)
+        router = VeyroModelRouter({
+            "GEMINI_API_KEY": "gemini-test-key",
+            "OPENROUTER_API_KEY": "openrouter-test-key",
+        }, cooldown=cooldown)
+        cooldown.record_transient_failure("openrouter", "openrouter/free")
+
+        with patch.object(ai, "_MODEL_ROUTER", router), patch(
+            "services.ai.gemini_text",
+            return_value=ai.normalized_text_result(
+                "gemini", "gemini-flash-lite-latest", "fast remains available", TEXT_FAST,
+            ),
+        ) as gemini:
+            self.assertEqual(
+                ai.complete_text([], request_class=TEXT_FAST),
+                "fast remains available",
+            )
+
+        gemini.assert_called_once()
+
     def test_openrouter_429_skips_later_openrouter_aliases(self):
         with patch.object(ai, "_MODEL_ROUTER", self.router), patch(
             "services.ai.gemini_text", side_effect=ai.ProviderUnavailableError("gemini", TEXT_FAST),
@@ -102,7 +135,7 @@ class GeminiFastFallbackTests(unittest.TestCase):
                 ai.complete_text([], request_class=TEXT_FAST)
         openrouter.assert_called_once()
 
-    def test_normal_and_smart_do_not_use_gemini(self):
+    def test_normal_and_smart_keep_working_primary_provider(self):
         with patch.object(ai, "_MODEL_ROUTER", self.router), patch(
             "services.ai.gemini_text",
         ) as gemini, patch(
@@ -112,6 +145,41 @@ class GeminiFastFallbackTests(unittest.TestCase):
             self.assertEqual(ai.complete_text([], request_class=TEXT_REASONING), "ok")
         gemini.assert_not_called()
         self.assertEqual([call.args[0] for call in openrouter.call_args_list], [TEXT_GENERAL, TEXT_REASONING])
+
+    @patch.object(ai, "GEMINI_API_KEY", "test-only-no-network")
+    @patch("services.ai.requests.post")
+    def test_general_and_reasoning_recover_from_openrouter_authentication(self, post):
+        post.return_value = MagicMock(status_code=200, json=lambda: {
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [
+                {"text": "Private notes", "thought": True}, {"text": "Final text"}
+            ]}}],
+        })
+        with patch.object(ai, "_MODEL_ROUTER", self.router), patch(
+            "services.ai._openrouter_completion",
+            side_effect=ai.ProviderAuthenticationError("openrouter", TEXT_GENERAL),
+        ) as primary:
+            for task, level in ((TEXT_GENERAL, "MINIMAL"), (TEXT_REASONING, "LOW")):
+                self.assertEqual(ai.complete_text([], request_class=task), "Final text")
+                self.assertIn(f"/{DEFAULT_GEMINI_CHAT_MODEL}:generateContent", post.call_args.args[0])
+                generation = post.call_args.kwargs["json"]["generationConfig"]
+                self.assertEqual(generation["thinkingConfig"], {"thinkingLevel": level})
+        primary.assert_called_once()
+
+    @patch.object(ai, "GEMINI_API_KEY", "test-only-no-network")
+    @patch("services.ai.requests.post")
+    def test_gemini_sse_uses_utf8_and_keeps_thoughts_private(self, post):
+        response = requests.Response()
+        response.status_code = 200
+        response.encoding = "ISO-8859-1"
+        text = "नमस्ते, this is the final answer."
+        payload = {"candidates": [{"finishReason": "STOP", "content": {"parts": [
+            {"text": "Private reasoning", "thought": True}, {"text": text}
+        ]}}]}
+        response._content = f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8")
+        response._content_consumed = True
+        post.return_value = response
+        deltas = ai._gemini_text_deltas([], .3, 512, DEFAULT_GEMINI_CHAT_MODEL, TEXT_GENERAL)
+        self.assertEqual(list(deltas), [text])
 
 
 if __name__ == "__main__":

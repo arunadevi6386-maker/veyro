@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080d19">
+  <title>Veyro Voice 2.0 · Premium Liquid Orb</title>
+  <link rel="stylesheet" href="veyro-voice-orb.css">
+  <style>
+    * {box-sizing:border-box} :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    body{margin:0;min-height:100vh;color:#eaf1ff;background:radial-gradient(ellipse 62% 48% at 51% 22%,#16213b 0%,#0b1424 44%,#080d19 100%);display:grid;place-items:center;padding:18px}
+    .layout{width:min(100%,530px);display:grid;gap:18px}
+    .head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 8px}
+    .brand{display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.24em;font-weight:750}
+    .brand-mark{width:32px;height:32px;display:grid;place-items:center;border:1px solid #354560;background:#181f35;border-radius:12px;color:#ecabc9;font-size:19px;letter-spacing:0}
+    .version{color:#7b8ca9;font-size:10px;font-weight:550;letter-spacing:.12em;text-align:right}
+    .modal{position:relative;border:1px solid #29364f;border-radius:32px;background:linear-gradient(160deg,rgba(23,34,55,.97),rgba(9,16,30,.98));box-shadow:0 25px 85px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.04);overflow:hidden;padding:24px 24px 26px;text-align:center}
+    .modal::before{content:"";position:absolute;top:-80px;left:18%;width:64%;height:180px;border-radius:50%;background:#293458;filter:blur(96px);opacity:.32;pointer-events:none}
+    .modal-head{position:relative;display:flex;align-items:center;justify-content:space-between;color:#dce4f3;text-align:left;font-size:15px;font-weight:650}
+    .modal-head .name{display:flex;align-items:center;gap:9px}
+    .mini-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:12px;background:#3b2c43;color:#f6acc9;font-size:17px}
+    .indicator{display:flex;align-items:center;gap:7px;color:#97a8c1;font-size:10px;letter-spacing:.13em;text-transform:uppercase}
+    .dot{background:#61b4ff;width:6px;height:6px;border-radius:50%;box-shadow:0 0 12px #61b4ff}
+    .visual{position:relative;margin:5px auto -5px;min-height:350px;display:grid;place-items:center}
+    h1{position:relative;margin:0 0 8px;font-size:clamp(27px,6vw,35px);letter-spacing:-.05em;font-weight:650;line-height:1.16}
+    p.subtitle{position:relative;color:#9babbe;font-size:14px;line-height:1.6;min-height:24px;margin:0 0 17px}
+    .bottom{display:flex;justify-content:center;align-items:center;gap:7px;color:#8294ad;font-size:11px}
+    .bottom span{width:5px;height:5px;border-radius:50%;background:#526882}
+    .hint{font-size:12px;color:#8292ad;text-align:center;line-height:1.6;margin:0 4px}
+    body[data-theme="light"]{color:#19243b;background:radial-gradient(ellipse 62% 48% at 51% 22%,#e2eafc 0%,#f4f7fd 47%,#ffffff 100%)}
+    body[data-theme="light"] .modal{background:linear-gradient(160deg,#ffffff,#eaf0fa);border-color:#ccd7e7;box-shadow:0 25px 65px rgba(29,53,104,.1)}
+    body[data-theme="light"] .modal-head,body[data-theme="light"] h1{color:#24314b}
+    body[data-theme="light"] .controls{background:#f8faff;border-color:#cdd9e9}
+    body[data-theme="light"] .controls-title,body[data-theme="light"] .brand{color:#25324d}
+    body[data-theme="light"] button{background:#fff;color:#2d3c56;border-color:#bfcde1;color-scheme:light}
+    body[data-theme="light"] button[aria-pressed="true"]{background:#dceafd;color:#203957}
+    .appearance{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:#91a3ba}
+    .appearance select{border:1px solid #344258;background:#182438;color:#aebdd2;border-radius:9px;padding:9px;font:inherit}
+    .appearance input[type=color]{width:42px;height:34px;border:0;background:transparent;cursor:pointer}
+    body[data-theme="light"] .appearance select{color:#24314b;background:#fff;border-color:#bacce2}
+    .controls{background:#111a2c;border:1px solid #28354d;border-radius:18px;padding:15px;display:grid;gap:13px}
+    .controls-title{display:flex;justify-content:space-between;color:#c3d0e5;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.12em}
+    .controls-title small{font-weight:400;color:#71829a;text-transform:none;letter-spacing:0}
+    .states{display:flex;flex-wrap:wrap;gap:7px}
+    button{border:1px solid #344258;background:#182438;color:#aebdd2;font:inherit;font-size:12px;padding:10px 12px;border-radius:12px;cursor:pointer;transition:background .18s,border-color .18s;color-scheme:dark}
+    button:hover{background:#24334e}button:focus-visible{outline:2px solid #64d1ff;outline-offset:3px}
+    button[aria-pressed="true"]{background:#1e4160;border-color:#4f9ed6;color:#effcff}
+    .cycle{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.cycle span{font-size:11px;color:#8797b2}.cycle button{border-color:#38517b;color:#bee9ff}
+    .meters{display:flex;align-items:center;gap:16px;justify-content:space-between;flex-wrap:wrap;color:#889ab3;font-size:12px}
+    input[type=range]{accent-color:#5bcff1;flex:1;min-width:110px;cursor:pointer}
+    .micdemo{display:flex;align-items:center;gap:7px}.micdemo button{padding:8px 12px}
+    #mic-state{font-size:11px;color:#8d9eb8}
+    @media (max-width:480px){.modal{padding:20px 14px 22px;border-radius:24px}.visual{min-height:310px}.controls{padding:12px}.layout{gap:12px}}
+    @media (prefers-reduced-motion:reduce){button{transition:none}}
+  </style>
+</head>
+<body>
+  <main class="layout">
+    <header class="head"><div class="brand"><span class="brand-mark">⌁</span> VEYRO</div><div class="version">VOICE 2.0 / THEME REACTIVE</div></header>
+    <section class="modal" aria-label="Voice Mode animation preview">
+      <div class="modal-head"><div class="name"><span class="mini-icon">⌁</span> Voice Mode</div><span class="indicator"><i class="dot" id="status-dot"></i><span id="status-mini">Listening</span></span></div>
+      <div class="visual" id="orb-host"></div>
+      <h1 id="state-title" aria-live="polite">Listening</h1>
+      <p class="subtitle" id="state-description">I'm listening. Take your time.</p>
+      <div class="bottom"><span></span> Veyro · Context aware · Real-time ready <span></span></div>
+    </section>
+    <section class="controls" aria-label="Interactive voice-state preview">
+      <div class="controls-title">Preview controls <small>GPU fluid · offline · no API calls</small></div>
+      <div class="states" id="state-buttons">
+        <button type="button" data-state="idle" aria-pressed="false">Idle</button>
+        <button type="button" data-state="listening" aria-pressed="true">Listening</button>
+        <button type="button" data-state="thinking" aria-pressed="false">Thinking</button>
+        <button type="button" data-state="speaking" aria-pressed="false">Speaking</button>
+        <button type="button" data-state="error" aria-pressed="false">Error</button>
+      </div>
+      <div class="cycle"><button type="button" id="auto-cycle">▶ Auto showcase: OFF</button><span>States transition smoothly · 1–5 keyboard shortcuts</span></div>
+      <div class="appearance" aria-label="Theme preview"><label for="theme-selector">Appearance theme</label><select id="theme-selector"><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select><label for="accent-selector">Your accent</label><input type="color" id="accent-selector" value="#7b8cff" aria-label="Appearance accent colour"><button id="restore-accent" type="button">Reset</button></div>
+      <div class="meters"><label for="intensity">Audio intensity</label><input type="range" id="intensity" min="0" max="100" value="43" aria-label="Simulated audio intensity"><span id="intensity-label">43%</span></div>
+      <div class="micdemo"><button type="button" id="mic-button">Use real microphone (optional)</button><span id="mic-state">Off · Requires permission</span></div>
+    </section>
+    <div class="hint">True animated liquid inside the orb — responsive to audio and voice states. No API calls. Ready for event-based integration with Veyro.</div>
+  </main>
+  <script src="veyro-voice-orb.js"></script>
+  <script>
+    const captions={
+      idle:['Ready when you are','Tap the microphone to begin.'],
+      listening:['Listening','The liquid responds while you speak.'],
+      thinking:['Thinking','Light currents move through the core.'],
+      speaking:['Speaking','The inner energy follows every word.'],
+      error:['Connection needs attention','Your conversation is safe. Retry when ready.']
+    };
+    const orb=window.VeyroVoiceOrb.create(document.getElementById('orb-host'),{state:'listening'});
+    window.veyroVoiceOrb=orb; // Exposed for integration demos
+    const themeSelector=document.getElementById('theme-selector'),accentSelector=document.getElementById('accent-selector');
+    function updateAppearance(){const mode=themeSelector.value==='system'?'auto':themeSelector.value;
+      document.body.dataset.theme=mode==='auto'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):mode;
+      document.documentElement.style.setProperty('--veyro-accent',accentSelector.value);
+      orb.setAppearance({mode,accent:accentSelector.value,strength:.4});
+    }
+    themeSelector.addEventListener('change',updateAppearance);
+    accentSelector.addEventListener('input',updateAppearance);
+    document.getElementById('restore-accent').addEventListener('click',()=>{accentSelector.value='#7b8cff';updateAppearance();});
+    updateAppearance();
+    const slider=document.getElementById('intensity'),mini=document.getElementById('status-mini');
+    const buttons=Array.from(document.querySelectorAll('[data-state]'));
+    let currentState='listening', microphoneStream=null;
+    function selectState(state){
+      currentState=state;orb.setState(state);
+      document.getElementById('state-title').textContent=captions[state][0];
+      document.getElementById('state-description').textContent=captions[state][1];
+      mini.textContent=state;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.state===state)));
+      document.getElementById('status-dot').style.backgroundColor=({listening:'#53d5ff',thinking:'#ba94ff',speaking:'#61efd6',error:'#ff779d',idle:'#8da9e8'})[state];
+      meter();
+    }
+    function meter(){const v=Number(slider.value)/100;document.getElementById('intensity-label').textContent=slider.value+'%';
+      if(currentState==='listening'&&!microphoneStream)orb.setInputLevel(v);
+      if(currentState==='speaking')orb.setOutputLevel(v);
+    }
+    buttons.forEach(b=>b.addEventListener('click',()=>selectState(b.dataset.state)));
+    slider.addEventListener('input',meter);
+    const micButton=document.getElementById('mic-button'),micState=document.getElementById('mic-state');
+    micButton.addEventListener('click',async()=>{
+      if(microphoneStream){orb.disconnectInput();microphoneStream.getTracks().forEach(t=>t.stop());microphoneStream=null;micButton.textContent='Use real microphone (optional)';micState.textContent='Off';meter();return;}
+      if(!navigator.mediaDevices?.getUserMedia){micState.textContent='Unavailable in this browser/context';return;}
+      try{microphoneStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+        orb.connectInputStream(microphoneStream);micButton.textContent='Stop microphone';micState.textContent='Live input';selectState('listening');
+      }catch(err){micState.textContent='Permission denied or unavailable';}
+    });
+    window.addEventListener('pagehide',()=>{if(microphoneStream)microphoneStream.getTracks().forEach(t=>t.stop());orb.destroy();});
+    let cycling=null;
+    const sequence=['listening','thinking','speaking','idle'];
+    let pos=0;
+    const cycleButton=document.getElementById('auto-cycle');
+    cycleButton.addEventListener('click',()=>{
+      if(cycling){clearInterval(cycling);cycling=null;cycleButton.textContent='▶ Auto showcase: OFF';return;}
+      cycleButton.textContent='■ Auto showcase: ON';
+      pos=0; selectState(sequence[pos]);
+      cycling=setInterval(()=>{pos=(pos+1)%sequence.length;selectState(sequence[pos]);},2800);
+    });
+    window.addEventListener('keydown',e=>{if(e.target.matches('input,textarea'))return;const idx=Number(e.key)-1;if(idx>=0&&idx<5)selectState(['idle','listening','thinking','speaking','error'][idx]);});
+    selectState('listening');
+  </script>
+</body>
+</html>

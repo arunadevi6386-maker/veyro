@@ -1,3 +1,9 @@
+{% macro liquid_toggle_track() -%}
+<span class="liquid-toggle-track" aria-hidden="true"><span class="liquid-toggle-thumb"></span></span>
+{%- endmacro %}
+{% macro liquid_toggle_field() -%}
+<span class="liquid-toggle-field">{{ caller() }}{{ liquid_toggle_track() }}</span>
+{%- endmacro %}
 <!DOCTYPE html>
 <html lang="en" data-viewport-diagnostics-enabled="{{ 'true' if viewport_diagnostics_enabled else 'false' }}"
       data-desktop-topbar-mode="{{ user_preferences.desktop_topbar_mode }}"
@@ -6,6 +12,9 @@
       data-desktop-sidebar-mode="{{ user_preferences.desktop_sidebar_mode }}"
       data-desktop-sidebar-width="{{ user_preferences.desktop_sidebar_width }}"
       data-composer-mode="{{ user_preferences.composer_mode }}"
+      data-voice-profile="{{ user_preferences.voice_profile }}"
+      data-voice-fallback-mode="{{ user_preferences.voice_fallback_mode }}"
+      data-utility-storage-scope="{{ utility_storage_scope }}"
       style="--veyro-desktop-sidebar-width: {{ user_preferences.desktop_sidebar_width }}px;">
 
 <head>
@@ -18,46 +27,33 @@
     <title>Veyro</title>
 
     <link rel="icon"
-          href="{{ url_for('static', filename='favicon.ico') }}">
+          href="{{ url_for('static', filename='favicon.svg') }}"
+          type="image/svg+xml">
 
-    <script>
-        (function () {
-            const theme = localStorage.getItem("veyro-theme");
-            const accent = localStorage.getItem("veyro-accent");
-            const glassOpacity = Number(localStorage.getItem("veyro-glass-opacity"));
-            const root = document.documentElement;
-            const themePreference = ["dark", "light", "glass", "system"].includes(theme)
-                ? theme
-                : "dark";
-            const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches !== false;
-
-            root.dataset.themePreference = themePreference;
-            root.dataset.theme = themePreference === "system"
-                ? (systemDark ? "dark" : "light")
-                : themePreference;
-
-            if (Number.isFinite(glassOpacity) && glassOpacity >= 0 && glassOpacity <= 80) {
-                root.style.setProperty("--glass-opacity", String(glassOpacity / 100));
-                root.style.setProperty("--glass-alpha", String(1 - glassOpacity / 100));
-            }
-
-            if (/^#[0-9a-f]{6}$/i.test(accent || "")) {
-                root.style.setProperty("--accent-color", accent);
-            }
-        }());
-    </script>
+    <script src="{{ url_for('static', filename='appearance.js', v='appearance-v1') }}"></script>
 
     <link rel="stylesheet"
           href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 
+    <link rel="stylesheet" href="{{ url_for('static', filename='appearance_tokens.css', v='appearance-v1') }}">
     <link rel="stylesheet"
-          href="{{ url_for('static', filename='style_v2.css', v='final-ui-v5') }}">
+          href="{{ url_for('static', filename='style_v2.css', v='final-ui-v6', chat_stream='v1', rich_response='v1', sidebar_control='v1', appearance='v2', conversations='v3', toggles='v1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='topbar_polish.css', v='topbar-v2') }}">
 
     <link rel="stylesheet"
           href="{{ url_for('static', filename='scrollbars.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='sidebar_polish.css', v='sidebar-v2') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='composer_compact.css', v='composer-islands-v20') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='sidebar_polish.css', v='sidebar-v2', branding='v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='composer_compact.css', v='composer-islands-v21', typewriter='v10', tools='v4') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='voice_mode.css', v='voice-mode-v6') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='veyro_voice_orb.css', v='orb-liquid-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='voice_latency_panel.css', v='engine-diagnostics-v1') }}">
+      <link rel="stylesheet" href="{{ url_for('static', filename='utility_widgets.css', v='utility-widgets-v5') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='monochrome_theme.css', v='monochrome-v3', rich_response='v1', typewriter='v10', toggles='v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='keyboard_shortcuts.css', v='keyboard-shortcuts-v2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='personalized_welcome.css', v='personal-welcome-v1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='premium_liquid_glass.css', v='liquid-glass-v5', reflection='v2', sidebar='v3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='liquid_toggle.css', v='v2') }}">
+    <script defer src="{{ url_for('static', filename='personalized_welcome.js', v='personal-welcome-v1') }}"></script>
 
 </head>
 
@@ -74,41 +70,34 @@
     <div class="sidebar-header">
 
         <div class="logo">
-
-            <i class="fa-solid fa-sparkles"></i>
-
-            <span>Veyro</span>
-
-        </div>
-
-        <div class="sidebar-actions">
-
-            <button
-                id="searchBtn"
-                class="icon-btn"
-                type="button"
-                aria-label="Search chats"
-                aria-expanded="false"
-                aria-controls="sidebarSearchPanel">
-
-                <i class="fa-solid fa-magnifying-glass"></i>
-
+            <img class="sidebar-brand-image" src="{{ url_for('static', filename='favicon.svg') }}"
+                 width="28" height="28" alt="">
+            <button id="sidebarToggle" class="sidebar-brand-mark" type="button" data-icon-motion="off"
+                    aria-label="Collapse or expand sidebar" aria-controls="sidebar"
+                    aria-expanded="true" title="Collapse or expand sidebar">
+                <img class="sidebar-toggle-logo" src="{{ url_for('static', filename='favicon.svg') }}"
+                     width="28" height="28" alt="" aria-hidden="true">
+                <i class="sidebar-toggle-icon" aria-hidden="true"></i>
             </button>
-
-            <button
-                id="sidebarToggle"
-                class="icon-btn"
-                type="button"
-                aria-label="Collapse or expand sidebar"
-                title="Collapse or expand sidebar">
-
-                <i class="fa-solid fa-bars"></i>
-
-            </button>
-
+            <span class="sidebar-brand-copy">
+                <strong id="sidebarBrandName">Veyro</strong>
+                <small>AI WORKSPACE</small>
+            </span>
         </div>
 
     </div>
+
+    <button
+        id="searchBtn"
+        class="sidebar-search-trigger"
+        type="button"
+        aria-label="Search chats"
+        aria-expanded="false"
+        aria-controls="sidebarSearchPanel">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <span>Search chats</span>
+        <kbd aria-label="Control K">Ctrl K</kbd>
+    </button>
 
     <section id="sidebarSearchPanel" class="sidebar-search-panel" aria-label="Search chats" hidden>
         <label class="sidebar-search-field" for="sidebarSearchInput">
@@ -155,6 +144,20 @@
             <span>Skills</span>
 
         </button>
+
+        <a
+            id="shortcutsNav"
+            class="menu-item"
+            href="/shortcuts"
+            style="text-decoration: none;"
+            aria-label="Veyro Automation"
+            title="Veyro Automation">
+
+            <i class="fa-solid fa-bolt" aria-hidden="true"></i>
+
+            <span>Veyro Automation</span>
+
+        </a>
 
         <button
             id="appearanceBtn"
@@ -265,23 +268,10 @@
 
         <header class="topbar">
 
-            <div class="top-left">
-                
-
-    <button
-        id="mobileMenuBtn"
-        class="mobile-menu-btn"
-        type="button"
-        aria-label="Open menu"
-        aria-expanded="false">
-
-        <i class="fa-solid fa-bars"></i>
-
-    </button>
-
-    <h2 id="topbarBrand">Veyro</h2>
-
-</div>
+            <button id="mobileMenuBtn" class="mobile-menu-btn" type="button"
+                aria-label="Open menu" aria-expanded="false">
+                <i class="fa-solid fa-bars" aria-hidden="true"></i>
+            </button>
 
             <div class="top-right">
 
@@ -358,19 +348,17 @@
             <!-- Welcome Screen -->
 
             <div id="welcomeScreen"
-                 class="welcome-screen">
+                 class="welcome-screen"
+                 data-display-name="{{ account_profile.display_name }}"
+                 {% if welcome_experience %}data-welcome-kind="{{ welcome_experience.kind }}"{% endif %}>
 
-                <div class="welcome-logo">
-                    <span class="veyro-logo-mark" aria-hidden="true">✦</span>
-                </div>
+                <p class="welcome-eyebrow" data-welcome-eyebrow hidden></p>
 
-                <h1>
-
-                    Veyro
-
+                <h1 class="welcome-title" data-welcome-heading>
+                    Hello!
                 </h1>
 
-                <p>
+                <p class="welcome-prompt" data-welcome-prompt>
 
                     How can I help you today?
 
@@ -379,64 +367,57 @@
                 <!-- Quick Actions -->
 
                 <div class="quick-actions">
-
-                    <button class="quick-card">
-
-                        <i class="fa-solid fa-code"></i>
-
-                        <span>Code</span>
-
+                    <button class="quick-card veyro-feature-card" type="button" data-veyro-feature="live-vision">
+                        <span class="feature-card-reflection" aria-hidden="true"></span>
+                        <span class="feature-card-icon" aria-hidden="true"><i class="fa-solid fa-display"></i><i class="fa-solid fa-play"></i></span>
+                        <span class="feature-card-copy"><strong>Live Vision</strong><small>Screen Guide</small></span>
+                        <span class="feature-card-state">Coming soon</span>
                     </button>
-
-                    <button class="quick-card">
-
-                        <i class="fa-solid fa-globe"></i>
-
-                        <span>Search</span>
-
+                    <button class="quick-card veyro-feature-card" type="button" data-veyro-feature="vision-task">
+                        <span class="feature-card-reflection" aria-hidden="true"></span>
+                        <span class="feature-card-icon" aria-hidden="true"><i class="fa-regular fa-eye"></i></span>
+                        <span class="feature-card-copy"><strong>Vision Task</strong><small>Observe &amp; Act</small></span>
+                        <span class="feature-card-state">Coming soon</span>
                     </button>
-
-                    <button class="quick-card">
-
-                        <i class="fa-solid fa-file-pdf"></i>
-
-                        <span>PDF</span>
-
+                    <button class="quick-card veyro-feature-card" type="button" data-veyro-feature="veyro-browser">
+                        <span class="feature-card-reflection" aria-hidden="true"></span>
+                        <span class="feature-card-icon" aria-hidden="true"><i class="fa-solid fa-globe"></i></span>
+                        <span class="feature-card-copy"><strong>Veyro Browser</strong><small>AI Web Browsing</small></span>
+                        <span class="feature-card-state">Coming soon</span>
                     </button>
-
-                    <button class="quick-card">
-
-                        <i class="fa-regular fa-image"></i>
-
-                        <span>Image</span>
-
-                    </button>
+                    <article class="quick-card veyro-feature-card" data-veyro-feature="live-camera">
+                        <span class="feature-card-reflection" aria-hidden="true"></span>
+                        <span class="feature-card-icon" aria-hidden="true"><i class="fa-solid fa-video"></i></span>
+                        <span class="feature-card-copy"><strong>Live Camera</strong><small>Real-time visual AI chat</small></span>
+                        <span class="feature-card-state">Coming Soon</span>
+                    </article>
 
                 </div>
 
                 <!-- Suggestions -->
 
                 <div class="suggestion-row">
-
-                    <button class="suggestion-chip">
-
-                        🚀 Build a website
-
+                    <button class="suggestion-chip" type="button" data-veyro-feature="shortcuts">
+                        <i class="fa-solid fa-bolt" aria-hidden="true"></i>
+                        <span>Veyro Automation</span>
                     </button>
-
-                    <button class="suggestion-chip">
-
-                        ✍️ Write content
-
+                    <button class="suggestion-chip" type="button" data-veyro-feature="veyro-dot">
+                        <i class="fa-solid fa-circle-nodes" aria-hidden="true"></i>
+                        <span>Veyro Dot</span>
+                        <small>Coming soon</small>
                     </button>
-
-                    <button class="suggestion-chip">
-
-                        🧠 Solve coding problem
-
+                    <button class="suggestion-chip" type="button" data-veyro-feature="video-generating">
+                        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
+                        <span>Video Generating</span>
+                    </button>
+                    <button class="suggestion-chip" type="button" data-veyro-feature="enhanced-prompt">
+                        <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+                        <span>Enhanced Prompt</span>
                     </button>
 
                 </div>
+
+                <p id="welcomeActionStatus" class="welcome-action-status" role="status" aria-live="polite" hidden></p>
 
             </div>
 
@@ -544,6 +525,7 @@
                     placeholder="Message Veyro..."
                     rows="1"
                 ></textarea>
+                <span class="composer-typebar" aria-hidden="true" hidden><span class="composer-typewriter-rail"></span><span class="composer-typewriter-carriage"><span class="composer-typebar-arm"></span><span class="composer-typewriter-indicators"></span></span></span>
                 <div
                     id="speechInputFeedback"
                     class="speech-input-feedback"
@@ -616,7 +598,7 @@
     aria-expanded="false"
     data-icon-motion="off">
 
-    <i class="fa-regular fa-image" aria-hidden="true"></i>
+    <i class="fa-solid fa-plus" aria-hidden="true"></i>
     <span class="composer-tools-glyph" aria-hidden="true">
         <span class="composer-tools-glyph-h"></span>
         <span class="composer-tools-glyph-v"></span>
@@ -625,7 +607,7 @@
 </button>
 
 <div id="attachMenu" class="attach-menu" role="menu" aria-label="Composer tools" aria-hidden="true">
-    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuAttachLabel">
+    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuAttachLabel" data-attach-top>
         <div id="attachMenuAttachLabel" class="attach-menu-section-label">Attach</div>
         <button id="attachImage" class="attach-item" type="button" role="menuitem">
             <i class="fa-regular fa-image" aria-hidden="true"></i>
@@ -642,28 +624,38 @@
         </button>
     </div>
 
-    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuCreateLabel">
+    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuCreateLabel" data-attach-compact hidden>
         <div id="attachMenuCreateLabel" class="attach-menu-section-label">Create</div>
+        <button id="attachGenerateMedia" class="attach-item" type="button" role="menuitem" aria-haspopup="menu">
+            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+            <span>Generate Image/Video</span>
+        </button>
+        <button id="generateVideoWithVoice" class="attach-item media-generate-action" type="button" role="menuitem"
+                aria-label="Video + Voice" aria-describedby="videoVoiceAvailability">
+            <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
+            <span>Video + Voice</span><small id="videoVoiceAvailability" data-media-availability="video_with_voice"></small>
+        </button>
+    </div>
+    <div class="attach-menu-section" role="group" aria-label="Generate image or video" data-attach-media hidden>
+        <button id="attachMediaBack" class="attach-item" type="button" role="menuitem">
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i><span>Back</span>
+        </button>
         <button id="generateImage" class="attach-item media-generate-action" type="button" role="menuitem">
             <span class="media-generate-image-icon" aria-hidden="true">
                 <i class="fa-solid fa-image"></i>
                 <i class="fa-solid fa-sparkles"></i>
             </span>
-            <span>Generate image</span>
+            <span>Generate image</span><small data-media-availability="image"></small>
         </button>
         <button id="generateVideo" class="attach-item media-generate-action" type="button" role="menuitem">
             <i class="fa-solid fa-film" aria-hidden="true"></i>
-            <span>Generate video</span>
-        </button>
-        <button id="generateVideoWithVoice" class="attach-item media-generate-action" type="button" role="menuitem">
-            <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
-            <span>Video + Voice</span>
+            <span>Generate video</span><small data-media-availability="video"></small>
         </button>
     </div>
 
-    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuPluginsLabel">
+    <div class="attach-menu-section" role="group" aria-labelledby="attachMenuPluginsLabel" data-attach-compact hidden>
         <div id="attachMenuPluginsLabel" class="attach-menu-section-label">Tools &amp; Plugins</div>
-        <button id="attachPlugins" class="attach-item" type="button" role="menuitem" aria-label="Open Plugins and Skills">
+        <button id="attachPlugins" class="attach-item" type="button" role="menuitem">
             <i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i>
             <span>Plugins &amp; Skills</span>
         </button>
@@ -680,7 +672,7 @@
     aria-haspopup="menu"
     aria-expanded="false">
 
-    <i class="fa-solid fa-plus"></i>
+    <i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i>
 
 </button>
 
@@ -702,27 +694,65 @@
 
                             <div id="responseModePopover" class="response-mode-popover" role="dialog" aria-label="Response mode" hidden>
                                 <div class="response-mode-popup-heading"><span>Response mode</span><strong id="responseModeValue">Normal</strong></div>
-                                <div class="response-mode-slider-shell">
-                                    <input id="responseModeSlider" class="response-mode-slider" type="range" min="0" max="2" step="1" value="1" aria-label="Response mode" aria-valuetext="Normal">
-                                    <div class="response-mode-slider-markers" aria-hidden="true">
-                                        <span data-response-mode-marker="fast"></span>
-                                        <span data-response-mode-marker="normal"></span>
-                                        <span data-response-mode-marker="smart"></span>
-                                    </div>
+                                <div id="responseModeOpticalSlider" class="response-mode-optical-slider" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1" aria-valuetext="Normal" aria-label="Response mode selector">
+                                    <svg id="responseModeOpticalSvg" class="response-mode-optical-svg" viewBox="0 0 360 83" preserveAspectRatio="none" aria-hidden="true">
+                                        <defs>
+                                            <linearGradient id="responseModeRailGradient" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="0" stop-color="#ffffff" stop-opacity=".13" />
+                                                <stop offset="1" stop-color="#ffffff" stop-opacity=".055" />
+                                            </linearGradient>
+                                            <linearGradient id="responseModeRimGradient" x1="0" y1="0" x2=".65" y2="1">
+                                                <stop offset="0" stop-color="#ffffff" stop-opacity=".93" />
+                                                <stop offset=".25" stop-color="#ffffff" stop-opacity=".28" />
+                                                <stop offset=".5" stop-color="#101725" stop-opacity=".60" />
+                                                <stop offset=".78" stop-color="#ffffff" stop-opacity=".18" />
+                                                <stop offset="1" stop-color="#ffffff" stop-opacity=".78" />
+                                            </linearGradient>
+                                            <linearGradient id="responseModeSheenGradient" x1="0" y1="0" x2="0" y2="1">
+                                                <stop offset="0" stop-color="#ffffff" stop-opacity=".12" />
+                                                <stop offset=".33" stop-color="#ffffff" stop-opacity="0" />
+                                                <stop offset=".75" stop-color="#ffffff" stop-opacity="0" />
+                                                <stop offset="1" stop-color="#ffffff" stop-opacity=".075" />
+                                            </linearGradient>
+                                            <clipPath id="responseModeLensClip"><rect x="-43" y="-25" width="86" height="50" rx="25" /></clipPath>
+                                            <filter id="responseModeOpticalFilter" x="-48" y="-30" width="96" height="60" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                                                <feImage id="responseModeDisplacementMap" x="-48" y="-30" width="96" height="60" preserveAspectRatio="none" result="map" />
+                                                <feDisplacementMap in="SourceGraphic" in2="map" scale="22" xChannelSelector="R" yChannelSelector="G" />
+                                            </filter>
+                                        </defs>
+                                        <g id="responseModeScene">
+                                            <rect class="response-mode-rail" x="43" y="33" width="274" height="17" rx="8.5" />
+                                            <circle class="response-mode-dot" cx="60" cy="41.5" r="2.5" />
+                                            <circle class="response-mode-dot" cx="180" cy="41.5" r="2.5" />
+                                            <circle class="response-mode-dot" cx="300" cy="41.5" r="2.5" />
+                                            <rect id="responseModeIndicator" class="response-mode-indicator" x="-17" y="-11.5" width="34" height="23" rx="11.5" />
+                                        </g>
+                                        <g id="responseModeOpticalLayer" class="response-mode-optical-layer" opacity="0" pointer-events="none">
+                                            <g id="responseModeOpticalSample" clip-path="url(#responseModeLensClip)" filter="url(#responseModeOpticalFilter)">
+                                                <use id="responseModeSceneSample" href="#responseModeScene" />
+                                            </g>
+                                            <rect class="response-mode-lens-sheen" x="-43" y="-25" width="86" height="50" rx="25" />
+                                            <rect class="response-mode-lens-rim" x="-42.4" y="-24.4" width="84.8" height="48.8" rx="24.4" />
+                                            <rect class="response-mode-lens-inner-rim" x="-39.5" y="-21.5" width="79" height="43" rx="21.5" />
+                                            <path class="response-mode-lens-reflection response-mode-lens-reflection-top" d="M-37 -10 Q-31 -22 -17 -22 H17 Q30 -22 35 -14" />
+                                            <path class="response-mode-lens-reflection response-mode-lens-reflection-bottom" d="M-26 19 Q0 25 26 19" />
+                                        </g>
+                                    </svg>
+                                    <input id="responseModeSlider" class="response-mode-slider" type="range" min="0" max="2" step="1" value="1" tabindex="-1" aria-hidden="true" aria-label="Response mode" aria-valuetext="Normal">
                                 </div>
-                                <div class="response-mode-slider-labels" aria-hidden="true">
-                                    <span data-response-mode-label="fast">Fast</span>
-                                    <span data-response-mode-label="normal">Normal</span>
-                                    <span data-response-mode-label="smart">Smart</span>
+                                <div class="response-mode-slider-labels" role="group" aria-label="Response mode choices">
+                                    <button type="button" data-response-mode-label="fast">Fast</button>
+                                    <button type="button" data-response-mode-label="normal">Normal</button>
+                                    <button type="button" data-response-mode-label="smart">Smart</button>
                                 </div>
                                 <div class="response-mode-capabilities" role="group" aria-label="Response controls">
-                                    <button id="thinkToggle" class="response-mode-capability-toggle" type="button" role="switch" aria-checked="false" aria-describedby="thinkCapabilityDescription">
-                                        <span><strong>Think</strong><small id="thinkCapabilityDescription">Deliberate reasoning for complex questions.</small></span>
-                                        <span id="thinkStateLabel" class="response-mode-capability-state">Off</span>
+                                    <button id="thinkToggle" class="response-mode-capability-toggle" type="button" role="switch" data-liquid-toggle aria-checked="false" aria-labelledby="thinkCapabilityLabel" aria-describedby="thinkCapabilityDescription">
+                                        <span><strong id="thinkCapabilityLabel">Think</strong><small id="thinkCapabilityDescription">Deliberate reasoning for complex questions.</small></span>
+                                        {{ liquid_toggle_track() }}
                                     </button>
-                                    <button id="deepResearchToggle" class="response-mode-capability-toggle" type="button" role="switch" aria-checked="false" aria-describedby="deepResearchCapabilityDescription">
-                                        <span><strong>Deep Research</strong><small id="deepResearchCapabilityDescription">Search, compare, and cite verified sources.</small></span>
-                                        <span id="deepResearchStateLabel" class="response-mode-capability-state">Off</span>
+                                    <button id="deepResearchToggle" class="response-mode-capability-toggle" type="button" role="switch" data-liquid-toggle aria-checked="false" aria-labelledby="deepResearchCapabilityLabel" aria-describedby="deepResearchCapabilityDescription">
+                                        <span><strong id="deepResearchCapabilityLabel">Deep Research</strong><small id="deepResearchCapabilityDescription">Search, compare, and cite verified sources.</small></span>
+                                        {{ liquid_toggle_track() }}
                                     </button>
                                 </div>
                             </div>
@@ -793,13 +823,13 @@
                                 id="sendBtn"
                                 class="send-btn"
                                 type="button"
-                                data-primary-action="idle"
+                                data-primary-action="voice"
                                 aria-controls="mobileCompactActionRail"
                                 aria-expanded="false"
-                                title="Send message"
-                                aria-label="Send message">
+                                title="Open Voice mode"
+                                aria-label="Open Voice mode">
 
-                                <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                                <i class="fa-solid fa-wave-square" aria-hidden="true"></i>
 
                             </button>
                         </div>
@@ -817,6 +847,89 @@
     </main>
 
 </div>
+
+<div
+    id="voiceModeOverlay"
+    class="voice-mode-overlay"
+    data-state="closed"
+    aria-hidden="true"
+    hidden>
+    <section
+        id="voiceModePanel"
+        class="voice-mode-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="voiceModeTitle"
+        aria-describedby="voiceModeStatus"
+        tabindex="-1">
+        <header class="voice-mode-header">
+            <button id="voiceModeDragHandle" class="voice-mode-drag-handle" type="button" aria-label="Minimize Voice Mode" title="Swipe down or tap to minimize"><span aria-hidden="true"></span></button>
+            <div class="voice-mode-identity">
+                <span class="voice-mode-brand-mark" aria-hidden="true">
+                    <i class="fa-solid fa-wave-square"></i>
+                </span>
+                <div>
+                    <p>Veyro</p>
+                    <h2 id="voiceModeTitle">Voice Mode</h2>
+                </div>
+            </div>
+            <div class="voice-mode-window-controls">
+                <button id="voiceModeMute" class="voice-mode-mute" type="button" aria-label="Mute Voice Mode microphone" title="Mute">
+                    <i class="fa-solid fa-microphone-slash" aria-hidden="true"></i><span>Mute</span>
+                </button>
+                <button id="voiceModeMinimize" class="voice-mode-minimize" type="button" aria-label="Minimize Voice Mode" title="Minimize Voice Mode"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+                <button id="voiceModeClose" class="voice-mode-close" type="button" aria-label="Close Voice Mode" title="Close Voice Mode"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+        </header>
+
+        <div class="voice-mode-content">
+            <div id="voiceModeOrb" class="veyro-voice-orb" data-voice-state="idle" role="img" aria-label="Veyro Voice orb: idle"></div>
+
+            <p id="voiceModeActionLabel" class="voice-mode-action-label">Veyro</p>
+            <p id="voiceModeStatus" class="voice-mode-status" role="status" aria-live="polite">Ready when you are.</p>
+            <p id="voiceModeSpeakerStatus" class="voice-mode-speaker-status" aria-live="polite"></p>
+            <button id="voiceModeRecord" class="voice-mode-record" type="button" aria-label="Start listening">
+                <i class="fa-solid fa-microphone" aria-hidden="true"></i>
+            </button>
+
+            <section class="voice-mode-transcript" aria-labelledby="voiceModeTranscriptLabel">
+                <span id="voiceModeTranscriptLabel">Your message</span>
+                <p id="voiceModeTranscriptText">Your final transcript will appear here.</p>
+            </section>
+
+            <div class="voice-mode-playback-controls" role="group" aria-label="Voice playback controls">
+                <button id="voiceModePause" type="button" aria-label="Pause Veyro voice" title="Pause" hidden>
+                    <i class="fa-solid fa-pause" aria-hidden="true"></i><span>Pause</span>
+                </button>
+                <button id="voiceModeResume" type="button" aria-label="Resume Veyro voice" title="Resume" hidden>
+                    <i class="fa-solid fa-play" aria-hidden="true"></i><span>Play</span>
+                </button>
+                <button id="voiceModeStop" type="button" aria-label="Stop Veyro voice" title="Stop" hidden>
+                    <i class="fa-solid fa-stop" aria-hidden="true"></i><span>Stop</span>
+                </button>
+                <button id="voiceModeRetry" type="button" aria-label="Retry Voice Mode action" title="Retry" hidden>
+                    <i class="fa-solid fa-rotate-right" aria-hidden="true"></i><span>Retry</span>
+                </button>
+            </div>
+        </div>
+
+        <p class="voice-mode-privacy-note">
+            <i class="fa-solid fa-lock" aria-hidden="true"></i>
+            Microphone capture starts only when you tap the Voice control.
+        </p>
+        <audio id="voiceModeAudio" preload="none" hidden></audio>
+        <audio id="voiceModeRealtimeAudio" autoplay playsinline hidden></audio>
+    </section>
+</div>
+
+<aside id="voiceModeMini" class="voice-mode-mini" aria-label="Voice Mode controls" aria-hidden="true" hidden>
+    <button id="voiceModeMiniExpand" class="voice-mode-mini-expand" type="button" aria-label="Expand Voice Mode">
+        <span class="voice-mode-mini-indicator" aria-hidden="true"><i class="fa-solid fa-wave-square"></i></span>
+        <span><strong id="voiceModeMiniState">Listening</strong><small>Voice Mode</small></span>
+    </button>
+    <button id="voiceModeMiniPlayback" class="voice-mode-mini-control" type="button" aria-label="Pause Veyro voice" title="Pause" hidden><i class="fa-solid fa-pause" aria-hidden="true"></i></button>
+    <button id="voiceModeMiniClose" class="voice-mode-mini-control" type="button" aria-label="Close Voice Mode" title="Close Voice Mode"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+</aside>
 
 <div
     id="settingsPanel"
@@ -840,7 +953,11 @@
             <button class="settings-nav-item is-active" type="button" role="tab" aria-selected="true" aria-controls="settingsGeneralSection" id="settingsGeneralTab" data-settings-section="general"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>General</span></button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsAppearanceSection" id="settingsAppearanceTab" data-settings-section="appearance"><i class="fa-solid fa-palette" aria-hidden="true"></i><span>Appearance</span></button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsInterfaceSection" id="settingsInterfaceTab" data-settings-section="interface"><i class="fa-solid fa-window-maximize" aria-hidden="true"></i><span>Interface</span></button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsTypewriterSection" id="settingsTypewriterTab" data-settings-section="typewriter"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i><span>Typewriter</span></button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsKeyboardSection" id="settingsKeyboardTab" data-settings-section="keyboard"><i class="fa-regular fa-keyboard" aria-hidden="true"></i><span>Keyboard Shortcuts</span></button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsAccountSection" id="settingsAccountTab" data-settings-section="account"><i class="fa-solid fa-user" aria-hidden="true"></i><span>Account</span></button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsSubscriptionSection" id="settingsSubscriptionTab" data-settings-section="subscription"><i class="fa-regular fa-credit-card" aria-hidden="true"></i><span>Subscription</span></button>
+            <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsLimitsSection" id="settingsLimitsTab" data-settings-section="limits"><i class="fa-solid fa-gauge" aria-hidden="true"></i><span>Usage &amp; Limits</span></button>
             <button class="settings-nav-item" type="button" role="tab" aria-selected="false" aria-controls="settingsPrivacySection" id="settingsPrivacyTab" data-settings-section="privacy"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>Privacy</span></button>
         </nav>
 
@@ -851,16 +968,30 @@
         <h3 id="chatBehaviorSettingsTitle">Chat behavior</h3>
         <label class="settings-toggle-row" for="sendWithEnterSetting">
             <span><strong>Send with Enter</strong><small>Enter sends; Shift+Enter adds a new line.</small></span>
-            <input id="sendWithEnterSetting" type="checkbox" data-setting="send_with_enter" checked>
+            {% call liquid_toggle_field() %}<input id="sendWithEnterSetting" type="checkbox" data-setting="send_with_enter" role="switch" data-liquid-toggle checked>{% endcall %}
         </label>
         <label class="settings-toggle-row" for="confirmChatDeleteSetting">
             <span><strong>Confirm before deleting chats</strong><small>Ask before permanently deleting a conversation.</small></span>
-            <input id="confirmChatDeleteSetting" type="checkbox" data-setting="confirm_chat_delete" checked>
+            {% call liquid_toggle_field() %}<input id="confirmChatDeleteSetting" type="checkbox" data-setting="confirm_chat_delete" role="switch" data-liquid-toggle checked>{% endcall %}
         </label>
         <label class="settings-toggle-row" for="autoScrollLatestSetting">
             <span><strong>Auto-scroll to latest response</strong><small>Follow new Veyro responses when appropriate.</small></span>
-            <input id="autoScrollLatestSetting" type="checkbox" data-setting="auto_scroll_latest" checked>
+            {% call liquid_toggle_field() %}<input id="autoScrollLatestSetting" type="checkbox" data-setting="auto_scroll_latest" role="switch" data-liquid-toggle checked>{% endcall %}
         </label>
+        <div class="settings-voice-row">
+            <span><strong>Voice</strong><small>Choose the voice used for future spoken replies.</small></span>
+            <div class="settings-voice-options" role="group" aria-label="AI voice">
+                <button type="button" data-voice-setting="female" aria-pressed="{{ 'true' if user_preferences.voice_profile == 'female' else 'false' }}">Female</button>
+                <button type="button" data-voice-setting="male" aria-pressed="{{ 'true' if user_preferences.voice_profile == 'male' else 'false' }}">Male</button>
+            </div>
+        </div>
+        <div class="settings-voice-row">
+            <span><strong>Voice fallback</strong><small>Use device speech or keep the complete answer text-only when cloud voice is unavailable.</small></span>
+            <div class="settings-voice-options" role="group" aria-label="Voice fallback">
+                <button type="button" data-voice-fallback-setting="browser" aria-pressed="{{ 'true' if user_preferences.voice_fallback_mode == 'browser' else 'false' }}">Device speech</button>
+                <button type="button" data-voice-fallback-setting="text_only" aria-pressed="{{ 'true' if user_preferences.voice_fallback_mode == 'text_only' else 'false' }}">Text only</button>
+            </div>
+        </div>
         <label class="settings-profile-field settings-response-style-field" for="responseStyleSetting">
             <span>Response style</span>
             <input id="responseStyleSetting" type="hidden" data-setting="response_style" value="default">
@@ -887,10 +1018,11 @@
         <div class="appearance-section">
             <span class="appearance-label">Theme</span>
             <div class="appearance-theme-options" role="group" aria-label="Theme">
+                <button class="appearance-theme-option" type="button" data-theme-choice="system"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i><span>System</span></button>
                 <button class="appearance-theme-option" type="button" data-theme-choice="dark"><i class="fa-solid fa-moon" aria-hidden="true"></i><span>Dark</span></button>
                 <button class="appearance-theme-option" type="button" data-theme-choice="light"><i class="fa-solid fa-sun" aria-hidden="true"></i><span>Light</span></button>
-                <button class="appearance-theme-option" type="button" data-theme-choice="system"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i><span>System</span></button>
                 <button class="appearance-theme-option" type="button" data-theme-choice="glass"><i class="fa-solid fa-gem" aria-hidden="true"></i><span>Frosted Glass</span></button>
+                <button class="appearance-theme-option" type="button" data-theme-choice="monochrome"><i class="fa-solid fa-circle" aria-hidden="true"></i><span>Black &amp; White</span></button>
             </div>
         </div>
         <div class="appearance-section appearance-size-section">
@@ -918,7 +1050,7 @@
             <label class="appearance-label" for="accentColorPicker">Accent color</label>
             <div class="accent-picker-row"><input id="accentColorPicker" class="accent-color-picker" type="color" value="#4f8cff" aria-label="Choose accent color"><span class="accent-picker-value" aria-live="polite">#4F8CFF</span></div>
             <div class="accent-presets" role="group" aria-label="Accent color presets">
-                <button type="button" class="accent-swatch" data-accent="#4f8cff" aria-label="Ocean blue" title="Ocean blue"></button><button type="button" class="accent-swatch" data-accent="#16a085" aria-label="Teal" title="Teal"></button><button type="button" class="accent-swatch" data-accent="#d9903d" aria-label="Amber" title="Amber"></button><button type="button" class="accent-swatch" data-accent="#cf6475" aria-label="Rose" title="Rose"></button><button type="button" class="accent-swatch" data-accent="#718096" aria-label="Graphite" title="Graphite"></button>
+                <button type="button" class="accent-swatch" data-accent="#4f8cff" aria-label="Ocean blue" title="Ocean blue"></button><button type="button" class="accent-swatch" data-accent="#16a085" aria-label="Teal" title="Teal"></button><button type="button" class="accent-swatch" data-accent="#d9903d" aria-label="Amber" title="Amber"></button><button type="button" class="accent-swatch" data-accent="#e1484d" aria-label="Red" title="Red"></button><button type="button" class="accent-swatch" data-accent="#cf6475" aria-label="Rose" title="Rose"></button><button type="button" class="accent-swatch" data-accent="#718096" aria-label="Graphite" title="Graphite"></button>
             </div>
             <button id="resetAppearance" class="appearance-reset" type="button">Reset Default</button>
         </div>
@@ -980,6 +1112,64 @@
         </div>
     </section>
 
+    <section id="settingsTypewriterSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsTypewriterTab" data-settings-panel="typewriter" hidden>
+        <h3>Typewriter</h3>
+        <p class="settings-section-intro">Typing effects for the Black &amp; White composer. Preferences are saved on this device.</p>
+        <label class="settings-toggle-row" for="typewriterEnabledSetting">
+            <span><strong>Typewriter</strong><small>Use the mechanical composer and monospace text.</small></span>
+            {% call liquid_toggle_field() %}<input id="typewriterEnabledSetting" type="checkbox" role="switch" data-liquid-toggle checked>{% endcall %}
+        </label>
+        <label class="settings-toggle-row" for="typewriterSpotlightSetting">
+            <span><strong>Warm Spotlight</strong><small>Warm light follows the active line while typing.</small></span>
+            {% call liquid_toggle_field() %}<input id="typewriterSpotlightSetting" type="checkbox" role="switch" data-liquid-toggle checked>{% endcall %}
+        </label>
+        <label class="settings-toggle-row" for="typewriterSoundSetting">
+            <span><strong>Sound</strong><small>Soft mechanical clicks while typing.</small></span>
+            {% call liquid_toggle_field() %}<input id="typewriterSoundSetting" type="checkbox" role="switch" data-liquid-toggle>{% endcall %}
+        </label>
+        <label class="settings-toggle-row" for="hapticFeedbackSetting">
+            <span><strong>Haptics</strong><small id="hapticFeedbackDescription">Subtle typing pulses on supported devices.</small></span>
+            {% call liquid_toggle_field() %}<input id="hapticFeedbackSetting" type="checkbox" role="switch" data-liquid-toggle aria-describedby="hapticFeedbackDescription">{% endcall %}
+        </label>
+    </section>
+
+    <section id="settingsKeyboardSection" class="settings-section settings-tab-panel keyboard-settings-section" role="tabpanel" aria-labelledby="settingsKeyboardTab" data-settings-panel="keyboard" hidden>
+        <div class="keyboard-settings-heading">
+            <div><p class="keyboard-settings-kicker">Move at the speed of thought</p><h3>Keyboard Shortcuts</h3><p class="settings-section-intro">Navigate Veyro, open tools, and perform actions faster without leaving the keyboard.</p></div>
+            <span id="keyboardShortcutState" class="keyboard-shortcut-state">Loading…</span>
+        </div>
+
+        <label class="settings-toggle-row keyboard-master-toggle" for="keyboardShortcutsEnabled">
+            <span><strong>Keyboard Shortcuts</strong><small>Use keyboard combinations to navigate Veyro, open tools, and perform actions faster.</small></span>
+            {% call liquid_toggle_field() %}<input id="keyboardShortcutsEnabled" type="checkbox" role="switch" data-liquid-toggle checked>{% endcall %}
+        </label>
+
+        <section class="keyboard-command-explainer" aria-labelledby="commandMenuExplanationTitle">
+            <div class="keyboard-command-icon" aria-hidden="true"><i class="fa-solid fa-terminal"></i></div>
+            <div class="keyboard-command-copy"><h4 id="commandMenuExplanationTitle">What is the Command Menu?</h4><p>The Command Menu helps you quickly search Veyro features and perform actions without navigating through multiple screens.</p><div class="keyboard-command-combo" aria-label="Command Menu shortcut"><kbd data-platform-mod>Ctrl</kbd><span>+</span><kbd>K</kbd></div></div>
+            <button id="tryCommandMenu" class="keyboard-primary-button" type="button">Open Command Menu</button>
+        </section>
+        <p id="keyboardDisabledNote" class="keyboard-disabled-note" hidden>Optional Veyro shortcuts are off. You can still use this Settings section with your mouse or touch.</p>
+
+        <div class="keyboard-guide-heading"><div><h4>Shortcut guide</h4><p>Application shortcuts only—browser and operating-system shortcuts stay untouched.</p></div><label class="keyboard-guide-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input id="keyboardGuideSearch" type="search" placeholder="Search shortcuts" maxlength="60"></label></div>
+        <div id="keyboardShortcutList" class="keyboard-shortcut-list" aria-live="polite"></div>
+        <div id="keyboardShortcutEmpty" class="keyboard-shortcut-empty" hidden>No matching shortcuts.</div>
+        <div class="keyboard-customization-footer"><p id="keyboardSettingsStatus" role="status" aria-live="polite"></p><button id="restoreKeyboardDefaults" class="keyboard-secondary-button" type="button">Restore defaults</button></div>
+
+        <section class="keyboard-how-to" aria-labelledby="keyboardHowToTitle">
+            <div><p class="keyboard-settings-kicker">Six simple steps</p><h4 id="keyboardHowToTitle">How to use the Command Menu</h4></div>
+            <ol>
+                <li><span>1</span><p><strong>Enable Keyboard Shortcuts</strong><small>Use the switch above whenever you want global Veyro combinations active.</small></p></li>
+                <li><span>2</span><p><strong>Open the menu</strong><small>Press <kbd data-platform-mod>Ctrl</kbd> + <kbd>K</kbd>.</small></p></li>
+                <li><span>3</span><p><strong>Start typing</strong><small>Search for an action, chat, tool, or automation.</small></p></li>
+                <li><span>4</span><p><strong>Move with arrow keys</strong><small>Up and Down change the selected result.</small></p></li>
+                <li><span>5</span><p><strong>Press Enter</strong><small>Veyro runs the selected supported command once.</small></p></li>
+                <li><span>6</span><p><strong>Press Escape</strong><small>The menu closes and returns focus to where you were.</small></p></li>
+            </ol>
+            <button id="keyboardGuideDemo" class="keyboard-demo-button" type="button"><span><i class="fa-solid fa-magnifying-glass"></i> Try searching “Shortcuts”</span><kbd data-platform-mod>Ctrl</kbd><kbd>K</kbd></button>
+        </section>
+    </section>
+
     <section id="settingsAccountSection" class="settings-section settings-tab-panel settings-account-section" role="tabpanel" aria-labelledby="settingsAccountTab" data-settings-panel="account" tabindex="-1" hidden>
         <h3 id="accountSettingsTitle">Account</h3>
         <div class="settings-account-summary">
@@ -994,13 +1184,12 @@
             <div class="settings-profile-actions"><p id="profileDisplayNameStatus" class="settings-profile-status" role="status" aria-live="polite"></p><button id="profileDisplayNameSave" type="submit" class="settings-profile-save">Save name</button></div>
         </form>
         <button id="openSubscriptionFromAccount" class="settings-link-row" type="button">
-            <span>Current plan</span>
-            <span class="settings-account-plan"><strong id="settingsAccountPlan">{{ subscription_plan_name }}</strong><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+            <span>Manage subscription</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
         </button>
         <a class="settings-link-row" href="/logout"><span>Logout</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
     </section>
 
-    <section id="settingsSubscriptionSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsAccountTab" data-settings-panel="account" hidden>
+    <section id="settingsSubscriptionSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsSubscriptionTab" data-settings-panel="subscription" hidden>
         <h3 id="subscriptionSettingsTitle">Subscription</h3>
         <div class="settings-subscription-summary">
             <div class="settings-subscription-row"><span>Current plan</span><strong id="settingsCurrentPlan">{{ subscription_plan_name }}</strong></div>
@@ -1011,7 +1200,7 @@
         <p class="subscription-testing-notice">Payments are not connected yet. Plan selection is currently available for testing.</p>
     </section>
 
-    <section id="settingsLimitsSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsAccountTab" data-settings-panel="account" tabindex="-1" hidden>
+    <section id="settingsLimitsSection" class="settings-section settings-tab-panel" role="tabpanel" aria-labelledby="settingsLimitsTab" data-settings-panel="limits" tabindex="-1" hidden>
         <h3 id="limitsSettingsTitle">Usage &amp; Limits</h3>
         <div id="settingsSubscriptionLimits" class="settings-limits-list" aria-live="polite">
             <p class="settings-loading">Loading plan allowances…</p>
@@ -1355,10 +1544,23 @@
 
 </div>
 
+<template id="liquidToggleFieldTemplate">{% call liquid_toggle_field() %}<input type="checkbox" role="switch" data-liquid-toggle>{% endcall %}</template>
+<script src="{{ url_for('static', filename='liquid_toggle.js', v='v1') }}"></script>
 <script src="{{ url_for('static', filename='notice_lifetime.js', v='notice-v3') }}"></script>
-<script src="{{ url_for('static', filename='script_v2.js', v='final-ui-v6') }}"></script>
-<script src="{{ url_for('static', filename='speech_to_text.js', v='live-transcription-v9') }}"></script>
+  <script src="{{ url_for('static', filename='utility_widgets.js', v='utility-widgets-v5') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='response_tools.css', v='1') }}">
+<script src="{{ url_for('static', filename='response_tools.js', v='1') }}"></script>
+<script src="{{ url_for('static', filename='script_v2.js', v='final-ui-v10', widgets='v3', voice_stream='v2', chat_stream='v1', rich_response='v2', voice_identity='v1', sidebar_control='v2', typewriter='v10', workspace='v2', conversations='v4', toggles='v1') }}"></script>
+<script src="{{ url_for('static', filename='premium_liquid_glass.js', v='liquid-glass-v2') }}"></script>
+<script src="{{ url_for('static', filename='smart_titles.js', v='smart-titles-v1') }}"></script>
+<script src="{{ url_for('static', filename='speech_to_text.js', v='live-transcription-v14') }}"></script>
+<script src="{{ url_for('static', filename='realtime_voice.js', v='openai-webrtc-v1', identity='v1') }}"></script>
+<script src="{{ url_for('static', filename='voice_session_controller.js', v='voice-session-v4', identity='v1') }}"></script>
+<script src="{{ url_for('static', filename='veyro_voice_orb.js', v='orb-liquid-v1') }}"></script>
+<script src="{{ url_for('static', filename='voice_mode.js', v='voice-mode-v17', stream='v6', orb='orb-liquid-v1', diagnostics='v2') }}"></script>
+<script src="{{ url_for('static', filename='voice_latency_panel.js', v='engine-diagnostics-v1') }}"></script>
 <script src="{{ url_for('static', filename='icon_motion.js', v='one-shot-v2') }}"></script>
+<script src="{{ url_for('static', filename='keyboard_shortcuts.js', v='keyboard-shortcuts-v2', automation='v1') }}"></script>
 
 </body>
 

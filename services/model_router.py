@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 import time
+import random
+import threading
 from dataclasses import dataclass
 
 from services.nvidia_models import (
@@ -42,6 +44,17 @@ RESPONSE_MODES = frozenset({
     RESPONSE_MODE_SMART,
 })
 
+TEXT_MODE_THINK = "think"
+TEXT_MODE_DEEP_THINK = "deep_think"
+TEXT_MODE_DEEP_RESEARCH = "deep_research"
+DEFAULT_GEMINI_CHAT_MODEL = "gemini-3-flash-preview"
+EFFECTIVE_TEXT_MODES = frozenset({
+    *RESPONSE_MODES,
+    TEXT_MODE_THINK,
+    TEXT_MODE_DEEP_THINK,
+    TEXT_MODE_DEEP_RESEARCH,
+})
+
 
 def normalize_response_mode(value):
     """Return a safe user-facing policy name; unknown values use Normal."""
@@ -56,6 +69,39 @@ def text_request_class_for_mode(value):
         RESPONSE_MODE_NORMAL: TEXT_GENERAL,
         RESPONSE_MODE_SMART: TEXT_REASONING,
     }[normalize_response_mode(value)]
+
+
+def resolve_effective_text_mode(
+    value,
+    *,
+    response_mode=None,
+    think_enabled=False,
+    deep_research_enabled=False,
+):
+    """Resolve one authoritative mode for a typed text turn.
+
+    New clients send ``value`` explicitly. The remaining arguments preserve
+    the pre-existing contract for older clients that have not yet reloaded.
+    """
+    candidate = str(value or "").strip().lower()
+    if candidate in EFFECTIVE_TEXT_MODES:
+        return candidate
+    base_mode = normalize_response_mode(response_mode)
+    if deep_research_enabled:
+        return TEXT_MODE_DEEP_RESEARCH
+    if think_enabled:
+        return TEXT_MODE_DEEP_THINK if base_mode == RESPONSE_MODE_SMART else TEXT_MODE_THINK
+    return base_mode
+
+
+def text_request_class_for_effective_mode(value):
+    """Map the authoritative current-turn text mode onto one router class."""
+    mode = resolve_effective_text_mode(value)
+    if mode == RESPONSE_MODE_FAST:
+        return TEXT_FAST
+    if mode == RESPONSE_MODE_NORMAL:
+        return TEXT_GENERAL
+    return TEXT_REASONING
 
 
 @dataclass(frozen=True)
@@ -79,9 +125,17 @@ class ProviderCooldown:
         self.clock = clock
         self._failures = {}
         self._cooldowns = {}
+        self._authentication_quarantines = set()
+        self._rate_limits = {}
+        self._lock = threading.RLock()
 
     def is_available(self, provider, model):
-        return self._cooldowns.get((provider, model), 0) <= self.clock()
+        return (
+            provider not in self._authentication_quarantines
+            and self._cooldowns.get((provider, model), 0) <= self.clock()
+            and self._rate_limits.get((provider, model), 0) <= self.clock()
+            and self._rate_limits.get((provider, '*'), 0) <= self.clock()
+        )
 
     def record_success(self, provider, model):
         key = (provider, model)
@@ -94,6 +148,38 @@ class ProviderCooldown:
         self._failures[key] = count
         if count >= self.threshold:
             self._cooldowns[key] = self.clock() + self.cooldown_seconds
+
+    def record_authentication_failure(self, provider):
+        """Quarantine every model sharing an invalid provider credential."""
+        self._authentication_quarantines.add(provider)
+
+    def record_rate_limit(self, provider, model, retry_after=None, quota_category=None):
+        """Back off on the first 429; subsequent user retries grow with jitter.
+
+        No worker sleeps and no additional request is scheduled. Cancellation
+        therefore cannot leave a queued provider retry running in the background.
+        """
+        with self._lock:
+            key = (provider, '*' if provider == 'openrouter' else model)
+            count = self._failures.get(key, 0) + 1
+            self._failures[key] = count
+            delay = min(3600, self.cooldown_seconds * 2 ** min(count - 1, 7))
+            delay += random.uniform(0, min(10, delay * .1))
+            if isinstance(retry_after, (int, float)) and 0 <= retry_after <= 86400:
+                delay = max(delay, retry_after)
+            if quota_category == 'daily':
+                delay = max(delay, 86400)
+            self._rate_limits[key] = self.clock() + delay
+
+    def record_unavailable_model(self, provider, model):
+        self._rate_limits[(provider, model)] = self.clock() + 86400
+
+    def clear_authentication_quarantine(self, provider):
+        """Explicit operator/test revalidation hook; success never clears auth."""
+        self._authentication_quarantines.discard(provider)
+
+    def authentication_quarantined(self, provider):
+        return provider in self._authentication_quarantines
 
 
 def _enabled(value):
@@ -144,7 +230,7 @@ class VeyroModelRouter:
         enabled_for_routing = self.provider_routing_enabled(provider)
         return ModelCandidate(
             provider, model, task, tier, cost_class, configured,
-            configured and enabled_for_routing and available,
+            configured and enabled_for_routing and available and bool(model.strip()),
             enabled_for_routing,
         )
 
@@ -215,6 +301,7 @@ class VeyroModelRouter:
         if task == TEXT_GENERAL:
             return self._with_nvidia_lightning(task, (
                 self._candidate(self.env.get("TEXT_PRIMARY_PROVIDER", "openrouter").strip().lower(), self.env.get("TEXT_MODEL", "openrouter/free").strip(), task, "existing_primary", "paid_or_unknown"),
+                self._candidate("gemini", self.env.get("VEYRO_GENERAL_GEMINI_MODEL", DEFAULT_GEMINI_CHAT_MODEL).strip(), task, "general_fallback", "paid_or_unknown"),
                 self._candidate("bluesminds", "z-ai/glm-5.1", task, "secondary", "limited_free_credit"),
                 self._candidate("bluesminds", "deepseek-v3", task, "fallback", "limited_free_credit"),
                 self._candidate("cloudflare", self.env.get("VEYRO_GENERAL_CHAT_MODEL", "@cf/google/gemma-4-26b-a4b-it"), task, "experimental", "free_allocation"),
@@ -223,6 +310,7 @@ class VeyroModelRouter:
         if task == TEXT_REASONING:
             return self._with_nvidia_lightning(task, (
                 self._candidate(self.env.get("TEXT_PRIMARY_PROVIDER", "openrouter").strip().lower(), self.env.get("TEXT_MODEL", "openrouter/free").strip(), task, "existing_primary", "paid_or_unknown"),
+                self._candidate("gemini", self.env.get("VEYRO_REASONING_GEMINI_MODEL", DEFAULT_GEMINI_CHAT_MODEL).strip(), task, "reasoning_fallback", "paid_or_unknown"),
                 self._candidate("bluesminds", "z-ai/glm-5.1", task, "secondary", "limited_free_credit"),
                 self._candidate("bluesminds", "deepseek-r1", task, "fallback", "limited_free_credit"),
                 self._candidate("cloudflare", self.env.get("VEYRO_REASONING_MODEL", "@cf/nvidia/nemotron-3-120b-a12b"), task, "experimental", "free_allocation"),
@@ -246,6 +334,7 @@ class VeyroModelRouter:
                 self._candidate(self.env.get("VISION_PRIMARY_PROVIDER", "nvidia").strip().lower(), self.env.get("VISION_PRIMARY_MODEL", "meta/llama-3.2-90b-vision-instruct").strip(), task, "existing_primary", "paid_or_unknown"),
                 self._candidate("cloudflare", self.env.get("VEYRO_VISION_MODEL", "@cf/google/gemma-4-26b-a4b-it"), task, "experimental", "free_allocation"),
                 self._candidate("cloudflare", "@cf/meta/llama-3.2-11b-vision-instruct", task, "experimental", "free_allocation", license_accepted),
+                self._candidate("gemini", self.env.get("VEYRO_VISION_GEMINI_MODEL", "gemini-flash-lite-latest").strip(), task, "compatible_recovery", "paid_or_unknown"),
                 self._nvidia_registered_candidate("nvidia_kimi_k3", task, "multimodal"),
                 self._nvidia_registered_candidate("nvidia_muse_glimmer", task, "multimodal"),
             )
@@ -281,9 +370,15 @@ class VeyroModelRouter:
         from services.model_readiness import model_for, model_is_user_eligible
         from services.operational_metrics import latency_stage
         safe_candidates = []
+        # Keep a single bounded recovery probe when every otherwise-eligible
+        # candidate is cooling down.  This prevents a stale process-local
+        # backoff from turning a transient provider 429 into a permanent 503;
+        # normal routing still prefers all candidates that are outside their
+        # cooldown window.
+        recovery_candidate = None
         with latency_stage("routing"):
             for candidate in self.candidates(task):
-                if not candidate.available or not self.cooldown.is_available(candidate.provider, candidate.model):
+                if not candidate.available:
                     continue
                 if model_for(candidate.provider, candidate.model) is not None:
                     try:
@@ -298,7 +393,13 @@ class VeyroModelRouter:
                         # An unavailable readiness store must never expose a new
                         # provider, but must not interrupt a known legacy route.
                         continue
+                if not self.cooldown.is_available(candidate.provider, candidate.model):
+                    if recovery_candidate is None and not self.cooldown.authentication_quarantined(candidate.provider):
+                        recovery_candidate = candidate
+                    continue
                 safe_candidates.append(candidate)
+        if not safe_candidates and recovery_candidate is not None:
+            safe_candidates.append(recovery_candidate)
         return tuple(safe_candidates)
 
     def catalog(self):

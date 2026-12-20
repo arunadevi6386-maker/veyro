@@ -98,7 +98,7 @@ def test_runtime_state_is_initialized_before_send_and_compact_bindings():
         "let pendingTouchSendCompatibilityClick = false;",
         "let pendingMobileCompactPrimaryClick = false;",
         "let mobileCompactPrimaryGesture = null;",
-        "let mobileCompactPrimaryUpdateQueued = false;",
+        "let primaryComposerActionUpdateQueued = false;",
     ):
         assert SCRIPT.count(declaration) == 1
         assert SCRIPT.index(declaration) < send_binding
@@ -355,7 +355,11 @@ def test_response_menu_rows_are_structurally_non_overlapping_for_every_theme():
     assert "position: static" in row
     assert 'row.className = "message-action-menu-row message-action-menu-item"' in builder
     assert 'row.setAttribute("role", "menuitem")' in builder
-    assert "row.appendChild" not in builder
+    assert 'icon.className = `message-action-menu-icon fa-${action.icon}`' in builder
+    assert 'icon.setAttribute("aria-hidden", "true")' in builder
+    assert 'label.className = "message-action-menu-label"' in builder
+    assert "row.appendChild(icon)" in builder
+    assert "row.appendChild(label)" in builder
     assert "list.appendChild(row)" in builder
     assert "inspectMessageActionMenuGeometry(menu)" in builder
 
@@ -383,9 +387,9 @@ def test_mic_and_safari_safe_plus_contracts_remain_present():
 
 
 def test_relevant_assets_are_bumped_once():
-    assert "style_v2.css', v='final-ui-v5'" in TEMPLATE
-    assert "script_v2.js', v='final-ui-v6'" in TEMPLATE
-    assert "composer_compact.css', v='composer-islands-v20'" in TEMPLATE
-    assert "speech_to_text.js', v='live-transcription-v9'" in TEMPLATE
+    assert "style_v2.css', v='final-ui-v6'" in TEMPLATE
+    assert "script_v2.js', v='final-ui-v10'" in TEMPLATE
+    assert "composer_compact.css', v='composer-islands-v21'" in TEMPLATE
+    assert "speech_to_text.js', v='live-transcription-v14'" in TEMPLATE
     assert "notice_lifetime.js', v='notice-v3'" in TEMPLATE
     assert "icon_motion.js', v='one-shot-v2'" in TEMPLATE

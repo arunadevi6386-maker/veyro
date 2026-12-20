@@ -300,11 +300,12 @@ class MobileKeyboardStateTests(unittest.TestCase):
         setup_scope = self.script.split("function initialiseViewportTraceExport()", 1)[1].split("function readViewportDebugRect", 1)[0]
         session_scope = self.script.split("function createViewportTraceSessionId()", 1)[1].split("function recordViewportTrace", 1)[0]
         payload_scope = self.script.split("function viewportTracePayload()", 1)[1].split("async function copyViewportTracePayload", 1)[0]
-        self.assertIn('id="topbarBrand"', self.template)
+        self.assertIn('id="sidebarBrandName">Veyro</strong>', self.template)
         self.assertIn("viewportTraceActive", export_scope)
         self.assertIn("viewportTraceSessionId", export_scope)
         self.assertIn("viewportTraceSessionStartedAt", export_scope)
-        self.assertIn('showSkillsPanelNotice(document.getElementById("topbarBrand"), "Viewport trace copied.")', export_scope)
+        self.assertIn('showSkillsPanelNotice(document.getElementById("sidebarBrandName"), "Viewport trace copied.")', export_scope)
+        self.assertIn('document.getElementById("sidebarBrandName")', setup_scope)
         self.assertIn('window.prompt("Copy viewport trace JSON:", payload)', export_scope)
         self.assertIn("discardViewportTraceSession();", export_scope)
         self.assertIn("createViewportTraceSessionId()", session_scope)
@@ -326,7 +327,7 @@ class MobileKeyboardStateTests(unittest.TestCase):
         self.assertIn("exportViewportTrace();", setup_scope)
         self.assertIn("startViewportTraceSession();", setup_scope)
         self.assertIn('showSkillsPanelNotice(brand, "Viewport trace started.")', setup_scope)
-        self.assertIn("final-ui-v6", self.template)
+        self.assertIn("final-ui-v10", self.template)
 
     def test_return_path_remains_outside_the_mobile_dismissal_controller(self):
         keydown = self.script.split('input.addEventListener("keydown", function (e) {', 1)[1].split('input.addEventListener("input"', 1)[0]

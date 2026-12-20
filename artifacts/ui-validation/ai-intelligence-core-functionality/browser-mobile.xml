@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="47.273" timestamp="2026-12-15T00:25:06.933765+05:30" hostname="LAPTOP-IAEM3ET5"><testcase classname="tests.test_ai_intelligence_browser" name="test_calculator_form_preview_diagram_and_table[390-844]" time="42.348"><failure message="playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.&#10;Call log:&#10;  - waiting for get_by_text(&quot;Intelligence controls&quot;, exact=True)&#10;    - locator resolved to &lt;span class=&quot;recent-chat-title&quot;&gt;Intelligence controls&lt;/span&gt;&#10;  - attempting click action&#10;    2 × waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;    - waiting 20ms&#10;    2 × waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 100ms&#10;    2 × waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;      - waiting for element to be visible, enabled and stable&#10;    - element was detached from the DOM, retrying&#10;      - locator resolved to &lt;span class=&quot;recent-chat-title&quot;&gt;Intelligence controls&lt;/span&gt;&#10;    - attempting click action&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 20ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 100ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 100ms&#10;      - waiting for element to be visible, enabled and stable&#10;      - element is not visible&#10;    - retrying click action&#10;      - waiting 500ms&#10;    18 × waiting for element to be visible, enabled and stable&#10;       - element is not visible&#10;     - retrying click action&#10;       - waiting 500ms">ui = (&lt;Page url='http://127.0.0.1:64330/'&gt;, &lt;FlaskClient &lt;Flask 'app'&gt;&gt;, [])
+browser_owner = 1
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x0000027BDC7703E0&gt;
+width = 390, height = 844
+
+    @pytest.mark.parametrize('width,height',[(1440,900),(390,844)])
+    def test_calculator_form_preview_diagram_and_table(ui, browser_owner, monkeypatch, width, height):
+        graph = {'version':1,'type':'diagram','title':'Publishing process','layout':'hierarchy', 'nodes':[{'id':'a','label':'Draft'},{'id':'b','label':'Review'},{'id':'c','label':'Publish'}],'edges':[{'from':'a','to':'b'},{'from':'b','to':'c','label':'Approved'}]}
+        table = {'version':1,'type':'table','title':'Provided data','columns':['Month','Count'],'rows':[['Jan',10],['Feb',20]]}
+        preview = {'version':1,'type':'preview','title':'Headline preview','fields':[{'id':'headline','label':'Headline','kind':'text','value':'Hello'}],'template':'Preview: {headline}'}
+        body = '\n'.join(fence(validate_tool(v)) for v in (calculator(), form(), preview, graph, table))
+        page, client, errors, conversation = open_response(ui,browser_owner,body)
+        page.set_viewport_size({'width':width,'height':height})
+        tool = page.locator('.veyro-tool-calculator')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,884.88')
+        calls = []
+        page.on('request',lambda req: calls.append(req.url) if req.url.endswith('/ask') else None)
+        tool.get_by_label('Annual rate',exact=False).fill('0')
+        expect(tool.locator('[data-output-id=payment]')).to_contain_text('8,333.33')
+        expect(tool.locator('[data-output-id=interest]')).to_contain_text('0 INR')
+        assert not calls
+        tool.scroll_into_view_if_needed(); capture(page,f'calculator-{width}')
+        tool.get_by_label('Months',exact=True).fill('0')
+        expect(tool.locator('span[role=status]')).to_contain_text('outside its range')
+        tool.get_by_label('Months',exact=True).fill('12')
+        preview_control = page.locator('.veyro-tool-preview').get_by_label('Headline',exact=True)
+        preview_control.fill('&lt;img src=x onerror=alert(1)&gt;')
+        expect(page.locator('.veyro-tool-preview .veyro-tool-results')).to_have_text('Preview: &lt;img src=x onerror=alert(1)&gt;')
+        assert page.locator('.veyro-tool-preview img').count() == 0
+        page.locator('.veyro-tool-diagram').scroll_into_view_if_needed(); capture(page,f'diagram-table-{width}')
+        assert page.locator('#chat').evaluate('el =&gt; el.scrollWidth &lt;= el.clientWidth')
+        entry = page.locator('.veyro-tool-form')
+        entry.get_by_label('Project name',exact=False).fill('Atlas')
+        entry.get_by_label('Features',exact=True).select_option(['gallery','contact'])
+        entry.get_by_label('Public preview',exact=True).check()
+        entry.scroll_into_view_if_needed(); capture(page,f'form-{width}')
+        monkeypatch.setattr('app.stream_text',lambda *a,**k: __import__('services.ai',fromlist=['ProviderTextStream']).ProviderTextStream('test','fixture',iter(['Atlas includes Gallery and Contact.'])))
+        entry.get_by_role('button',name='Next').click()
+        expect(entry.get_by_role('status')).to_have_text('Selection submitted')
+        expect(page.locator('#chat')).to_contain_text('Atlas includes Gallery and Contact.')
+        page.reload()
+&gt;       page.get_by_text('Intelligence controls',exact=True).click()
+
+tests\test_ai_intelligence_browser.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\sync_api\_generated.py:11227: in click
+    self._sync(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\locator.py:224: in click
+    return await self._frame.click(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\frame.py:575: in click
+    return await self._channel.click(
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\channel_owner.py:394: in finish
+    raise e from None
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\channel_owner.py:353: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = &lt;playwright._impl.utils.zones.Zone object at 0x0000027BDC8326C0&gt;
+func = &lt;function ChannelOwner._wrap_api_call.&lt;locals&gt;.finish.&lt;locals&gt;.&lt;lambda&gt; at 0x0000027BDC7A31C0&gt;
+
+    async def run_async(self, func: Callable[[], Awaitable[R]]) -&gt; R:
+        # Python: run() of an async function. The coroutine runs when it is awaited,
+        # so the zone must be current while it is awaited, not while it is created.
+        token = _async_local_storage.set(self)
+        try:
+&gt;           return await func()
+                   ^^^^^^^^^^^^
+E           playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E           Call log:
+E             - waiting for get_by_text("Intelligence controls", exact=True)
+E               - locator resolved to &lt;span class="recent-chat-title"&gt;Intelligence controls&lt;/span&gt;
+E             - attempting click action
+E               2 × waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E               - waiting 20ms
+E               2 × waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 100ms
+E               2 × waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E                 - waiting for element to be visible, enabled and stable
+E               - element was detached from the DOM, retrying
+E                 - locator resolved to &lt;span class="recent-chat-title"&gt;Intelligence controls&lt;/span&gt;
+E               - attempting click action
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 20ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 100ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 100ms
+E                 - waiting for element to be visible, enabled and stable
+E                 - element is not visible
+E               - retrying click action
+E                 - waiting 500ms
+E               18 × waiting for element to be visible, enabled and stable
+E                  - element is not visible
+E                - retrying click action
+E                  - waiting 500ms
+
+..\..\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\playwright\_impl\utils\zones.py:58: TimeoutError</failure></testcase></testsuite></testsuites>

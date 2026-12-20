@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = (ROOT / "templates" / "index_v2.html").read_text(encoding="utf-8")
 SCRIPT = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
 COMPACT_CSS = (ROOT / "static" / "composer_compact.css").read_text(encoding="utf-8")
-BASE_CSS = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
+APPEARANCE_TOKENS = (ROOT / "static" / "appearance_tokens.css").read_text(encoding="utf-8")
 
 
 def tools_menu_markup():
@@ -23,7 +23,8 @@ def test_tools_menu_has_three_ordered_non_action_section_labels():
     )
     assert all(label in menu for label in labels)
     assert [menu.index(label) for label in labels] == sorted(menu.index(label) for label in labels)
-    assert menu.count('class="attach-menu-section" role="group"') == 3
+    assert menu.count('class="attach-menu-section" role="group"') == 4
+    assert 'aria-label="Generate image or video" data-attach-media hidden' in menu
 
 
 def test_attach_create_and_plugins_groups_contain_existing_real_actions():
@@ -37,11 +38,11 @@ def test_attach_create_and_plugins_groups_contain_existing_real_actions():
     plugins_group = menu.split('id="attachMenuPluginsLabel"', 1)[1]
     for action_id in ("attachImage", "attachDocument", "attachCamera"):
         assert f'id="{action_id}"' in attach_group
-    for action_id in ("generateImage", "generateVideo", "generateVideoWithVoice"):
+    for action_id in ("attachGenerateMedia", "generateImage", "generateVideo", "generateVideoWithVoice"):
         assert f'id="{action_id}"' in create_group
     assert 'id="attachPlugins"' in plugins_group
     assert "Plugins &amp; Skills" in plugins_group
-    assert 'aria-label="Open Plugins and Skills"' in plugins_group
+    assert 'role="menuitem"' in plugins_group
 
 
 def test_plugins_menu_item_routes_to_the_existing_skills_panel():
@@ -153,7 +154,7 @@ def test_mobile_compact_plus_has_an_explicit_safari_safe_visible_baseline():
         "#attachBtn :is( .composer-tools-glyph-h, .composer-tools-glyph-v )"
         not in normalized_css
     )
-    assert "composer-islands-v20" in TEMPLATE
+    assert "composer-islands-v21" in TEMPLATE
 
 
 def test_mobile_compact_plus_baseline_covers_standard_iphone_widths():
@@ -216,7 +217,7 @@ def test_tools_menu_material_uses_resolved_theme_tokens():
     assert "gradient" not in hover
 
     for theme in ("dark", "light"):
-        resolved_theme = BASE_CSS.split(f'html[data-theme="{theme}"] {{', 1)[1].split("}", 1)[0]
+        resolved_theme = APPEARANCE_TOKENS.split(f'html[data-theme="{theme}"] {{', 1)[1].split("}", 1)[0]
         for variable in (
             "--surface-text:",
             "--surface-muted:",

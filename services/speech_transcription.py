@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -29,6 +30,8 @@ SPEECH_LIVE_TRANSCRIPTION_MODEL = (
     os.getenv("VEYRO_STT_GEMINI_LIVE_MODEL") or "gemini-3.5-transcribe-live"
 ).strip()
 SPEECH_TRANSCRIPTION_TIMEOUT_SECONDS = 24
+SPEECH_TRANSCRIPTION_MAX_ATTEMPTS = 2
+SPEECH_TRANSCRIPTION_TURN_BUDGET_SECONDS = 24
 SPEECH_LIVE_TOKEN_TIMEOUT_SECONDS = 12
 MAX_SPEECH_AUDIO_BYTES = 8 * 1024 * 1024
 SPEECH_LIVE_WEBSOCKET_URL = (
@@ -107,8 +110,14 @@ def normalize_speech_audio_mime(mime_type):
 
 
 def speech_transcription_capabilities():
+    from services.realtime_voice import realtime_voice_capabilities
+
     available = _configured(GEMINI_API_KEY)
-    return {
+    capabilities = {
+        "live_transcription_available": available,
+        "live_transcription_interim": available,
+        "live_transcription_provider": "gemini",
+        "live_transcription_transport": "websocket",
         "available": available,
         "engine": "gemini_multilingual_transcription",
         "language_mode": "auto",
@@ -119,6 +128,8 @@ def speech_transcription_capabilities():
         "live_model": SPEECH_LIVE_TRANSCRIPTION_MODEL,
         "live_transport": "websocket",
     }
+    capabilities.update(realtime_voice_capabilities())
+    return capabilities
 
 
 def create_speech_live_token():
@@ -316,24 +327,49 @@ def transcribe_speech(audio_bytes, mime_type):
             False,
         )
     payload = build_gemini_transcription_payload(audio_bytes, mime_type)
-    try:
-        response = requests.post(
-            "https://generativelanguage.googleapis.com/v1beta/interactions",
-            headers={
-                "x-goog-api-key": GEMINI_API_KEY,
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=SPEECH_TRANSCRIPTION_TIMEOUT_SECONDS,
-        )
-    except requests.RequestException:
+    started_at = time.monotonic()
+    response = None
+    last_transport_failure = False
+    for attempt in range(SPEECH_TRANSCRIPTION_MAX_ATTEMPTS):
+        remaining = SPEECH_TRANSCRIPTION_TURN_BUDGET_SECONDS - (time.monotonic() - started_at)
+        if remaining <= 0:
+            break
+        try:
+            response = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/interactions",
+                headers={
+                    "x-goog-api-key": GEMINI_API_KEY,
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=min(SPEECH_TRANSCRIPTION_TIMEOUT_SECONDS, max(0.1, remaining)),
+            )
+            last_transport_failure = False
+        except requests.RequestException:
+            response = None
+            last_transport_failure = True
+            if attempt + 1 < SPEECH_TRANSCRIPTION_MAX_ATTEMPTS:
+                continue
+            break
+        if 200 <= response.status_code < 300:
+            break
+        failure = _provider_error(response, payload["input"][0]["mime_type"], len(audio_bytes))
+        # Retry one fast transient 5xx only. Authentication, validation, and
+        # rate-limit responses are never repeated against the same domain.
+        if (
+            failure.retryable
+            and int(getattr(response, "status_code", 0) or 0) >= 500
+            and attempt + 1 < SPEECH_TRANSCRIPTION_MAX_ATTEMPTS
+        ):
+            continue
+        raise failure
+    if response is None or last_transport_failure:
         raise SpeechTranscriptionError(
             "speech_provider_unavailable",
             "Multilingual speech transcription is temporarily unavailable.",
             503,
             True,
         ) from None
-
     if not 200 <= response.status_code < 300:
         raise _provider_error(response, payload["input"][0]["mime_type"], len(audio_bytes))
     try:

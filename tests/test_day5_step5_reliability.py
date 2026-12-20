@@ -117,7 +117,8 @@ class Day5Step5RecoveryTests(unittest.TestCase):
 
         with patch("services.ai.nvidia_vision", side_effect=requests.exceptions.Timeout("t")):
             with patch("services.ai.cloudflare_vision", return_value="cf-ok") as mock_cf:
-                reply = complete_vision("what", "abc", "image/jpeg")
+                with patch("services.ai._cloudflare_text_configured", return_value=True):
+                    reply = complete_vision("what", "abc", "image/jpeg")
         self.assertEqual(reply, "cf-ok")
         mock_cf.assert_called_once()
 

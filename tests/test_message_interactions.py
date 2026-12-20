@@ -692,11 +692,25 @@ class MessageInteractionStaticTests(unittest.TestCase):
 
     def test_all_persisted_assistant_rendering_paths_share_the_three_action_menu(self):
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
+        css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         add_scope = script.split("function addMessage(sender, text, type, options = {})", 1)[1]
         add_scope = add_scope.split("const siteAnnouncement", 1)[0]
-        self.assertIn('label: "Regenerate response"', add_scope)
-        self.assertIn('label: "View sources"', add_scope)
-        self.assertIn('label: "Report response"', add_scope)
+        for label, icon in (
+            ("Regenerate response", "solid fa-rotate-right"),
+            ("View sources", "solid fa-file-lines"),
+            ("Report response", "solid fa-flag"),
+        ):
+            action_scope = add_scope.split(f'label: "{label}"', 1)[1].split("run:", 1)[0]
+            self.assertIn(f'icon: "{icon}"', action_scope)
+        menu_scope = script.split("function showMessageActionMenu(anchor, actions, options = {})", 1)[1]
+        menu_scope = menu_scope.split("const composer =", 1)[0]
+        self.assertIn('icon.className = `message-action-menu-icon fa-${action.icon}`', menu_scope)
+        self.assertIn('icon.setAttribute("aria-hidden", "true")', menu_scope)
+        self.assertIn('label.className = "message-action-menu-label"', menu_scope)
+        self.assertIn(".message-action-menu-icon {", css)
+        self.assertIn("flex: 0 0 18px", css)
+        self.assertIn("margin-right: 11px", css)
+        self.assertIn("color: currentColor", css)
         self.assertIn('addMessage("AI", data.reply, "ai", {', script)
         self.assertIn('msg.role === "user"\n                    ? "You"\n                    : "AI"', script)
         self.assertIn("assistant_message_id", script)
@@ -1033,7 +1047,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         css = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         self.assertIn("/message_feedback", script)
         self.assertIn("/regenerate_response", script)
-        self.assertIn("renderAssistantMarkdown(body, data.reply)", script)
+        self.assertIn('addMessage("AI", data.reply, "ai", {', script)
         self.assertIn("body.textContent = isImageFallbackLabel ? \"\" : rawText", script)
         self.assertIn(".message.ai .bubble", css)
         self.assertIn("background: transparent !important", css)
@@ -1539,7 +1553,7 @@ class MessageInteractionStaticTests(unittest.TestCase):
         )[1]
         self.assertLess(
             regenerate_scope.index("closeMessageActionMenu();"),
-            regenerate_scope.index("renderAssistantMarkdown(body, data.reply);"),
+            regenerate_scope.index('addMessage("AI", data.reply, "ai", {'),
         )
 
     def test_dark_menu_scrim_and_mobile_layering_are_portal_safe(self):

@@ -134,6 +134,34 @@ class SpeechTranscriptionServiceTests(unittest.TestCase):
         self.assertEqual(busy.exception.code, "speech_provider_busy")
         self.assertTrue(busy.exception.retryable)
 
+    def test_one_transient_5xx_is_retried_then_succeeds_within_turn_budget(self):
+        success = Mock(
+            status_code=200,
+            json=Mock(return_value={"output_text": "Recovered transcript"}),
+        )
+        unavailable = Mock(status_code=503, json=Mock(return_value={}))
+        with patch.object(speech_service, "GEMINI_API_KEY", "test-key"), patch(
+            "services.speech_transcription.requests.post",
+            side_effect=(unavailable, success),
+        ) as post:
+            self.assertEqual(
+                transcribe_speech(b"audio", "audio/webm"),
+                "Recovered transcript",
+            )
+        self.assertEqual(post.call_count, 2)
+
+    def test_authentication_failure_is_terminal_and_never_retried(self):
+        unauthorized = Mock(status_code=401, json=Mock(return_value={}))
+        with patch.object(speech_service, "GEMINI_API_KEY", "test-key"), patch(
+            "services.speech_transcription.requests.post",
+            return_value=unauthorized,
+        ) as post:
+            with self.assertRaises(SpeechTranscriptionError) as raised:
+                transcribe_speech(b"audio", "audio/webm")
+        self.assertEqual(raised.exception.code, "speech_provider_not_configured")
+        self.assertFalse(raised.exception.retryable)
+        post.assert_called_once()
+
     def test_provider_validation_error_is_logged_safely_without_key_leakage(self):
         secret = "test-secret-api-key"
         provider_response = Mock(
@@ -271,6 +299,27 @@ class SpeechTranscriptionRouteTests(unittest.TestCase):
         self.assertEqual(load_messages(self.conversation), [])
 
     @patch("app.enforce_limit", return_value=None)
+    @patch("app.transcribe_speech")
+    def test_provider_422_returns_structured_safe_recording_diagnostics(self, transcribe, _limited):
+        transcribe.side_effect = SpeechTranscriptionError(
+            "transcription_provider_error",
+            "The recording could not be transcribed. Please try again.",
+            422,
+            True,
+        )
+        response = self.client.post(
+            "/api/speech/transcriptions",
+            data={"audio": (io.BytesIO(b"valid-sized-recording"), "speech.webm", "audio/webm")},
+        )
+        self.assertEqual(response.status_code, 422)
+        payload = response.get_json()
+        self.assertEqual(payload["error_code"], "transcription_provider_error")
+        self.assertEqual(payload["error_stage"], "provider")
+        self.assertEqual(payload["mime_type"], "audio/webm")
+        self.assertEqual(payload["audio_bytes"], len(b"valid-sized-recording"))
+        self.assertNotIn("provider_message", payload)
+
+    @patch("app.enforce_limit", return_value=None)
     @patch("app.transcribe_speech", return_value="browser compatible")
     def test_media_recorder_mime_variants_reach_the_service(self, transcribe, _limited):
         cases = (
@@ -358,7 +407,7 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         filename = SPEECH_SCRIPT.split("function speechFilename", 1)[1].split(
             "async function fetchSpeechCapabilities", 1
         )[0]
-        self.assertIn("if (!blob || !blob.size)", upload)
+        self.assertIn("blob.size < MIN_RECORDED_AUDIO_BYTES", upload)
         self.assertIn('formData.append("audio", blob, speechFilename(blob.type))', upload)
         self.assertNotIn('"Content-Type"', upload)
         for mime, extension in (
@@ -373,6 +422,44 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
             '@app.route("/generate_prompt"', 1
         )[0]
         self.assertIn('request.files.get("audio")', speech_route)
+
+    def test_media_recorder_finalization_flushes_and_waits_for_final_data_before_upload(self):
+        start = SPEECH_SCRIPT.split("async function startBackendSpeechRecording", 1)[1].split(
+            "function orderedFinalSpeechTranscript", 1
+        )[0]
+        stop = SPEECH_SCRIPT.split("function stopSpeechToText", 1)[1].split(
+            "function finishAndSendSpeech", 1
+        )[0]
+        self.assertIn("recorder.start(MEDIA_RECORDER_TIMESLICE_MS)", start)
+        self.assertIn('recorder.addEventListener("dataavailable"', start)
+        self.assertIn('recorder.addEventListener("stop"', start)
+        data_listener = start.index('addEventListener("dataavailable"')
+        stop_listener = start.index('addEventListener("stop"')
+        self.assertLess(data_listener, stop_listener)
+        self.assertIn("new Blob(recorderChunks", start)
+        self.assertIn("void finalizeBackendRecording(blob, operationId)", start)
+        self.assertIn("recorder.requestData()", stop)
+        self.assertIn("window.setTimeout(function ()", stop)
+        self.assertLess(stop.index("recorder.requestData()"), stop.index("recorder.stop()"))
+
+    def test_empty_or_too_short_capture_never_posts_transcription(self):
+        upload = SPEECH_SCRIPT.split("async function transcribeSpeechBlob", 1)[1].split(
+            "function int16PcmToBase64", 1
+        )[0]
+        guard = "if (!blob || blob.size < MIN_RECORDED_AUDIO_BYTES)"
+        self.assertIn(guard, upload)
+        self.assertLess(upload.index(guard), upload.index('fetch("/api/speech/transcriptions"'))
+        self.assertIn('errorCode: "recording_too_short"', upload)
+
+    def test_transcription_error_carries_safe_code_and_cannot_finish_or_send(self):
+        upload = SPEECH_SCRIPT.split("async function transcribeSpeechBlob", 1)[1].split(
+            "function int16PcmToBase64", 1
+        )[0]
+        rejected = upload.split("if (!response.ok)", 1)[1]
+        self.assertIn("data.error_code", rejected)
+        self.assertIn("httpStatus: response.status", rejected)
+        self.assertNotIn("sendFinalizedSpeechOnce", rejected)
+        self.assertNotIn("speechSendButton.click()", rejected)
 
     def test_transcript_preserves_draft_natural_spacing_and_real_input_pipeline(self):
         joiner = SPEECH_SCRIPT.split("function joinSpeechTranscript", 1)[1].split(
@@ -396,7 +483,7 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         )[0]
         self.assertIn("input.scrollHeight", expansion)
         self.assertIn("updateGeneratePromptAvailability()", input_listener)
-        self.assertIn("scheduleMobileCompactPrimaryActionUpdate()", input_listener)
+        self.assertIn("schedulePrimaryComposerActionUpdate()", input_listener)
 
     def test_interim_and_final_segments_are_separate_and_deduplicated(self):
         fallback = SPEECH_SCRIPT.split("function startBrowserSpeechFallback", 1)[1].split(
@@ -452,7 +539,10 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         self.assertIn('setSpeechState("listening")', SPEECH_SCRIPT)
         self.assertIn('setSpeechState("finalizing")', SPEECH_SCRIPT)
         self.assertIn('setSpeechState("processing")', SPEECH_SCRIPT)
-        self.assertIn('setSpeechState("error")', SPEECH_SCRIPT)
+        self.assertIn(
+            'setSpeechState("error", { errorCode, message, retryable, httpStatus })',
+            SPEECH_SCRIPT,
+        )
         self.assertIn('setSpeechState("idle")', SPEECH_SCRIPT)
         self.assertIn('window.addEventListener("pagehide", cancelSpeechToText)', SPEECH_SCRIPT)
         self.assertIn("releaseSpeechStream()", SPEECH_SCRIPT)
@@ -542,7 +632,8 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         self.assertIn("speechAudioSource?.disconnect()", cleanup)
         self.assertIn("speechAnalyser?.disconnect()", cleanup)
         self.assertIn("context.close()", cleanup)
-        self.assertIn('if (nextState !== "listening") cleanupSpeechAnalyser()', state)
+        self.assertIn('if (nextState !== "listening" && !speechLevelMonitoring)', state)
+        self.assertIn("cleanupSpeechAnalyser({ preserveAudioContext: keepWarm })", state)
 
     def test_waveform_is_fixed_dom_and_animation_frames_only_update_transforms(self):
         renderer = SPEECH_SCRIPT.split("function renderSpeechAmplitude", 1)[1].split(
@@ -667,7 +758,7 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         self.assertNotIn("console.debug(finalText", SPEECH_SCRIPT)
         self.assertNotIn("console.debug(nextText", COMPOSER_SCRIPT)
 
-    def test_batch_fallback_is_only_selected_after_a_live_failure_or_missing_final(self):
+    def test_batch_fallback_runs_in_parallel_without_blocking_an_authoritative_live_final(self):
         live_start = SPEECH_SCRIPT.split("async function startGeminiLiveTranscription", 1)[1].split(
             "function finishGeminiLiveInput", 1
         )[0]
@@ -675,8 +766,37 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
             "async function startBackendSpeechRecording", 1
         )[0]
         self.assertNotIn('fetch("/api/speech/transcriptions"', live_start)
-        self.assertIn("if (liveFinal && normalizeSpeechTranscript(speechCommittedSpeech))", finalizer)
+        self.assertNotIn("await (speechLiveFinalPromise", finalizer)
+        self.assertIn("speechFinalizationConsumed", finalizer)
+        self.assertIn('"batch_fallback_started_in_parallel"', finalizer)
         self.assertIn("await transcribeSpeechBlob(blob, operationId)", finalizer)
+
+    def test_authoritative_live_final_can_send_before_recorder_blob_cleanup_exactly_once(self):
+        stop = SPEECH_SCRIPT.split("function stopSpeechToText", 1)[1].split(
+            "function finishAndSendSpeech", 1
+        )[0]
+        finish = SPEECH_SCRIPT.split("function finishSpeechWithTranscript", 1)[1].split(
+            "async function transcribeSpeechBlob", 1
+        )[0]
+        recorder_stop = SPEECH_SCRIPT.split('recorder.addEventListener("stop"', 1)[1].split(
+            "recorder.start(MEDIA_RECORDER_TIMESLICE_MS)", 1
+        )[0]
+        self.assertIn("speechLiveFinalPromise.then", stop)
+        self.assertIn('source: "live"', stop)
+        self.assertIn("if (speechFinalizationConsumed) return false", finish)
+        self.assertIn("speechUploadController?.abort()", finish)
+        self.assertIn('source === "live"', finish)
+        self.assertIn("if (speechFinalizationConsumed)", recorder_stop)
+        self.assertIn('recorder=cleanup_after_live_final', recorder_stop)
+
+    def test_capabilities_are_warmed_once_and_shared_with_voice_session(self):
+        capabilities = SPEECH_SCRIPT.split("async function fetchSpeechCapabilities", 1)[1].split(
+            "function speechErrorMessage", 1
+        )[0]
+        controller = (ROOT / "static" / "voice_session_controller.js").read_text(encoding="utf-8")
+        self.assertIn("if (speechCapabilitiesPromise) return speechCapabilitiesPromise", capabilities)
+        self.assertIn("capabilities: fetchSpeechCapabilities", SPEECH_SCRIPT)
+        self.assertIn("window.VeyroSpeechToText?.capabilities", controller)
 
     def test_existing_draft_committed_and_interim_are_one_real_textarea_value(self):
         state = SPEECH_SCRIPT.split("function combinedLiveSpeechTranscript", 1)[1].split(
@@ -712,8 +832,25 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         self.assertNotIn('id="speechLiveTranscript"', feedback)
         self.assertNotIn(".speech-live-transcript", COMPACT_CSS)
         self.assertEqual(TEMPLATE.count('id="speechInputFeedback"'), 1)
-        self.assertIn("composer-islands-v20", TEMPLATE)
-        self.assertIn("live-transcription-v9", TEMPLATE)
+        self.assertIn("composer-islands-v21", TEMPLATE)
+        self.assertIn("live-transcription-v14", TEMPLATE)
+
+    def test_voice_prepare_warms_capabilities_and_audio_without_opening_microphone(self):
+        prepare = SPEECH_SCRIPT.split("function prepareSpeechToText", 1)[1].split(
+            "function renderSpeechAmplitude", 1
+        )[0]
+        self.assertIn("prepareSpeechAudioContext()", prepare)
+        self.assertIn("fetchSpeechCapabilities()", prepare)
+        self.assertNotIn("getUserMedia", prepare)
+        self.assertIn("prepare: prepareSpeechToText", SPEECH_SCRIPT)
+
+    def test_retained_microphone_keeps_audio_context_warm_during_turn_finalization(self):
+        transition = SPEECH_SCRIPT.split("function setSpeechState", 1)[1].split(
+            "function clearSpeechStopTimer", 1
+        )[0]
+        self.assertIn("speechRetainMicrophone", transition)
+        self.assertIn('["finalizing", "processing", "idle"].includes(nextState)', transition)
+        self.assertIn("preserveAudioContext: keepWarm", transition)
 
     def test_final_commit_clears_interim_without_a_visible_reset(self):
         final = SPEECH_SCRIPT.split("function commitLiveFinalSpeech", 1)[1].split(
@@ -756,7 +893,7 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
 
     def test_provisional_row_is_ui_only_actionless_and_not_a_live_region(self):
         bridge = COMPOSER_SCRIPT.split("const speechPreviewState", 1)[1].split(
-            "function addMessage", 1
+            "function traceChatStream", 1
         )[0]
         self.assertIn('message.setAttribute("aria-live", "off")', bridge)
         self.assertIn('message.dataset.speechPreview = "true"', bridge)
@@ -833,7 +970,7 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         click = COMPOSER_SCRIPT.split("function handleSendButtonClick", 1)[1].split(
             "function isCompactPrimaryActionLayout", 1
         )[0]
-        render = COMPOSER_SCRIPT.split("function renderMobileCompactPrimaryAction", 1)[1].split(
+        render = COMPOSER_SCRIPT.split("function renderPrimaryComposerAction", 1)[1].split(
             "function setMobileCompactGestureState", 1
         )[0]
         self.assertIn('state === "listening" || state === "paused"', state)
@@ -958,7 +1095,9 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         )[0]
         self.assertIn('["listening", "paused"].includes(speechState)', explicit)
         self.assertIn('["listening", "paused"].includes(speechState)', stop)
-        self.assertIn("speechRecorder.stop()", stop)
+        self.assertIn("recorder.requestData()", stop)
+        self.assertIn('recorder.state !== "inactive"', stop)
+        self.assertIn("recorder.stop()", stop)
         self.assertNotIn("resumeSpeechToText", stop)
         self.assertNotIn("speechRecorder.resume()", stop)
         self.assertIn("if (!speechSendIntent || speechSendConsumed) return false", final_send)
@@ -1085,18 +1224,18 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
             normalized,
         )
 
-    def test_system_theme_resolves_to_existing_light_or_dark_tokens(self):
-        initial_theme = TEMPLATE.split("const theme = localStorage", 1)[1].split("</script>", 1)[0]
-        theme_runtime = COMPOSER_SCRIPT.split("const systemThemeQuery", 1)[1].split(
-            "function applyAccent", 1
-        )[0]
+    def test_system_theme_resolves_live_and_preserves_the_saved_preference(self):
+        theme_runtime = (ROOT / "static" / "appearance.js").read_text(encoding="utf-8")
         self.assertIn('data-theme-choice="system"', TEMPLATE)
-        self.assertIn('root.dataset.themePreference = themePreference', initial_theme)
-        self.assertIn('themePreference === "system"', initial_theme)
-        self.assertIn('theme === "system" ? (systemThemeQuery.matches ? "dark" : "light")', theme_runtime)
-        self.assertIn('document.documentElement.dataset.themePreference = preference', theme_runtime)
-        self.assertIn('localStorage.setItem("veyro-theme", preference)', theme_runtime)
-        self.assertIn('dataset.themePreference === "system"', COMPOSER_SCRIPT)
+        self.assertIn('["system", "dark", "light", "glass", "monochrome"]', theme_runtime)
+        self.assertIn('window.matchMedia("(prefers-color-scheme: light)")', theme_runtime)
+        self.assertIn('root.dataset.themePreference = preference', theme_runtime)
+        self.assertIn('root.dataset.theme = resolvedTheme', theme_runtime)
+        self.assertIn('preference === "system"', theme_runtime)
+        self.assertIn('systemTheme.matches ? "light" : "dark"', theme_runtime)
+        self.assertIn('persist(themeKey, preference)', theme_runtime)
+        self.assertIn('theme("system", false)', theme_runtime)
+        self.assertIn("VeyroAppearance.watch(", COMPOSER_SCRIPT)
 
     def test_speech_controls_cover_project_breakpoints_without_device_detection(self):
         supported_widths = (320, 375, 390, 393, 414, 430, 768, 769)
@@ -1117,7 +1256,7 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         rail = SPEECH_SCRIPT.split("function renderMobileCompactRailControls", 1)[1].split(
             "function renderSpeechControls", 1
         )[0]
-        self.assertIn('setSpeechState("error")', failure)
+        self.assertIn('setSpeechState("error", { errorCode, message, retryable, httpStatus })', failure)
         for controls in (primary, rail):
             self.assertIn('action: "vision"', controls)
             self.assertIn('iconClass: "fa-solid fa-eye"', controls)
@@ -1134,7 +1273,7 @@ class SpeechTranscriptionFrontendContracts(unittest.TestCase):
         self.assertIn("speechUploadController?.abort()", failure)
         self.assertIn("cleanupSpeechLiveSocket()", failure)
         self.assertIn("releaseSpeechStream()", failure)
-        self.assertIn('setSpeechState("error")', failure)
+        self.assertIn('setSpeechState("error", { errorCode, message, retryable, httpStatus })', failure)
 
     def test_public_start_cannot_create_a_second_active_speech_operation(self):
         start = SPEECH_SCRIPT.split("async function startSpeechToText", 1)[1].split(

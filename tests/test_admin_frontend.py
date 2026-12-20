@@ -59,9 +59,20 @@ class AdminFrontendContractTests(unittest.TestCase):
         errors = [item for item in parsed if item.type == "error"]
         self.assertEqual(errors, [])
 
-    def test_light_dark_glass_and_reduced_motion_are_supported(self):
+    def test_authoritative_appearance_themes_and_reduced_motion_are_supported(self):
         self.assertIn('data-theme="light"', self.styles)
         self.assertIn('data-theme="glass"', self.styles)
+        self.assertIn('data-theme="monochrome"', self.styles)
+        self.assertIn(
+            '["system", "dark", "light", "glass", "monochrome"].includes(theme)',
+            self.template,
+        )
+        self.assertIn("root.dataset.themePreference = preference", self.template)
+        self.assertIn('preference === "system"', self.template)
+        self.assertIn('window.matchMedia("(prefers-color-scheme: light)")', self.template)
+        self.assertIn('root.dataset.theme !== "monochrome"', self.template)
+        self.assertIn('--admin-bg: #080808', self.styles)
+        self.assertIn('--accent-color: #f2f2f2', self.styles)
         self.assertIn("prefers-reduced-motion: reduce", self.styles)
         self.assertIn("prefers-reduced-transparency: reduce", self.styles)
 

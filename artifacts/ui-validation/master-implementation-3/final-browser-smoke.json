@@ -1,0 +1,43 @@
+{
+  "console_errors": [],
+  "page_errors": [],
+  "network_errors": [],
+  "signup": true,
+  "login": true,
+  "compact_menu_viewports": [
+    {
+      "menuTop": 399,
+      "menuBottom": 780,
+      "visibleViewport": 844,
+      "scrollHeight": 379,
+      "menuHeight": 381,
+      "visibleEntries": 6
+    },
+    {
+      "menuTop": 95,
+      "menuBottom": 476,
+      "visibleViewport": 540,
+      "scrollHeight": 379,
+      "menuHeight": 381,
+      "visibleEntries": 6
+    },
+    {
+      "menuTop": 8,
+      "menuBottom": 356,
+      "visibleViewport": 420,
+      "scrollHeight": 379,
+      "menuHeight": 348,
+      "visibleEntries": 6
+    },
+    {
+      "menuTop": 8,
+      "menuBottom": 276,
+      "visibleViewport": 340,
+      "scrollHeight": 379,
+      "menuHeight": 268,
+      "visibleEntries": 6
+    }
+  ],
+  "browser_version": "159.0.4402.55",
+  "provider_backed_url": "http://127.0.0.1:5159"
+}

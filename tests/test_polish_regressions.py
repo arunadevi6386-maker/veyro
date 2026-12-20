@@ -34,11 +34,12 @@ class LegalNavigationContracts(unittest.TestCase):
 
 
 class ScopedUiPolishContracts(unittest.TestCase):
-    def test_mobile_drawer_hides_only_its_open_state_toggle(self):
+    def test_mobile_drawer_keeps_its_logo_toggle_and_hides_the_external_opener(self):
         styles = (ROOT / "static" / "style_v2.css").read_text(encoding="utf-8")
         script = (ROOT / "static" / "script_v2.js").read_text(encoding="utf-8")
-        self.assertIn(".sidebar.mobile-open #sidebarToggle", styles)
-        self.assertIn("display: none !important", styles.split(".sidebar.mobile-open #sidebarToggle", 1)[1].split("}", 1)[0])
+        self.assertNotIn(".sidebar.mobile-open #sidebarToggle", styles)
+        self.assertIn('html.mobile-sidebar-open #mobileMenuBtn[aria-expanded="true"]', styles)
+        self.assertIn('sidebarToggle.setAttribute("aria-expanded", String(expanded))', script)
         self.assertIn("shouldCloseMobileSidebarFromSwipe", script)
         self.assertIn("sidebarOverlay.classList.toggle(\"active\", open)", script)
 
@@ -85,8 +86,9 @@ class ScopedUiPolishContracts(unittest.TestCase):
         self.assertIn("overscroll-behavior: contain;", desktop_scrollport)
         self.assertIn("overflow-y: auto !important;", register)
         self.assertIn('id="visionBtn"', workspace)
-        self.assertIn('<span class="veyro-logo-mark" aria-hidden="true">✦</span>', workspace)
-        self.assertIn("script_v2.js', v='final-ui-v6'", workspace)
+        self.assertNotIn('<span class="veyro-logo-mark" aria-hidden="true">✦</span>', workspace)
+        self.assertIn('class="sidebar-brand-mark"', workspace)
+        self.assertIn("script_v2.js', v='final-ui-v10'", workspace)
         self.assertIn('id="skillsPanelMessage"', workspace)
         self.assertIn("notice-v3", workspace)
         self.assertNotIn("visionComingSoon", workspace)
@@ -104,8 +106,9 @@ class ScopedUiPolishContracts(unittest.TestCase):
         self.assertIn("var(--surface-text)", workspace_styles)
         self.assertIn("var(--accent-color)", workspace_styles)
         self.assertNotIn("vision-coming-soon", workspace_styles)
-        self.assertIn(".welcome-logo .veyro-logo-mark", workspace_styles)
-        self.assertIn("html[data-theme] .welcome-logo", workspace_styles)
+        premium_styles = (ROOT / "static" / "premium_liquid_glass.css").read_text(encoding="utf-8")
+        self.assertIn(".welcome-screen .welcome-logo { display: none !important; }", premium_styles)
+        self.assertIn(".quick-card.veyro-feature-card", premium_styles)
         self.assertIn("var(--glass-bg)", workspace_styles)
         self.assertIn('html[data-theme="glass"] .welcome-logo', workspace_styles)
 

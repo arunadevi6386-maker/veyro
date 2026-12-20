@@ -1,0 +1,1086 @@
+/*
+ * Veyro Black & White theme.
+ *
+ * The regular UI accent is deliberately neutral in this theme. Approved
+ * accent islands consume --send-accent-color, which mirrors the existing
+ * veyro-accent preference without introducing another persisted setting.
+ */
+
+html[data-theme="monochrome"] {
+    color-scheme: dark;
+    background: #090909;
+    --accent-color: #f4f4f4 !important;
+    --accent-hover: #ffffff !important;
+    --accent-soft: rgba(255, 255, 255, 0.12) !important;
+    --glass-bg: rgba(18, 18, 18, 0.96);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --glass-highlight: rgba(255, 255, 255, 0.08);
+    --glass-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
+    --glass-tint: rgba(255, 255, 255, 0.025);
+    --surface-bg: #090909;
+    --surface-text: #f7f7f7;
+    --surface-muted: #a5a5a5;
+    --muted-text: #a5a5a5;
+    --text-muted: #a5a5a5;
+    --surface-control: #1d1d1d;
+    --surface-control-hover: #2a2a2a;
+    --surface-divider: rgba(255, 255, 255, 0.14);
+    --surface-border: rgba(255, 255, 255, 0.16);
+    --sidebar-icon-color: #cacaca;
+    --sidebar-icon-hover-color: #ffffff;
+    --sidebar-icon-active-color: #ffffff;
+    --response-dialog-surface: #151515;
+    --response-dialog-control: #232323;
+    --response-dialog-subtle: #1c1c1c;
+    --response-dialog-backdrop: rgba(0, 0, 0, 0.82);
+    --workspace-bg: #111111;
+    --workspace-row-bg: #1b1b1b;
+    --workspace-control-bg: #242424;
+    --workspace-control-hover: #303030;
+    --workspace-border: rgba(255, 255, 255, 0.15);
+    --workspace-backdrop: rgba(0, 0, 0, 0.74);
+    --workspace-shadow: 0 28px 76px rgba(0, 0, 0, 0.58);
+    --workspace-selected-bg: #303030;
+    --workspace-selected-border: rgba(255, 255, 255, 0.38);
+    --workspace-danger-bg: #292929;
+    --workspace-danger-hover: #363636;
+    --workspace-danger-border: rgba(255, 255, 255, 0.24);
+    --workspace-danger-text: #ffffff;
+    --workspace-scrollbar-thumb: rgba(255, 255, 255, 0.28);
+    --settings-panel-bg: #141414;
+    --subscription-panel-bg: #141414;
+    --subscription-limit-bg: #141414;
+    --break-reminder-bg: #141414;
+    --response-mode-track: #454545;
+    --response-mode-marker: #bdbdbd;
+    --monochrome-primary-bg: #eeeeee;
+    --monochrome-primary-hover: #ffffff;
+    --monochrome-primary-text: #090909;
+    --veyro-scrollbar-track: rgba(255, 255, 255, 0.025);
+    --veyro-scrollbar-thumb: rgba(255, 255, 255, 0.24);
+    --veyro-scrollbar-thumb-hover: rgba(255, 255, 255, 0.38);
+    --veyro-scrollbar-thumb-active: rgba(255, 255, 255, 0.5);
+}
+
+/* Paint the native writing field without changing its layout metrics. */
+@property --veyro-typewriter-pressure {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
+html[data-theme="monochrome"]:not([data-typewriter-enabled="false"]) .bottom textarea#message {
+    font-family: "Courier Prime", "Courier New", "Liberation Mono", "Nirmala UI",
+        "Noto Sans Devanagari", "Kohinoor Devanagari", Mangal, monospace;
+}
+
+html[data-theme="monochrome"]:not([data-typewriter-enabled="false"]) .bottom textarea#message:focus:not(.is-speech-feedback-visible) {
+    caret-color: var(--surface-text);
+    background-image: radial-gradient(
+        ellipse 76px 25px at var(--typewriter-light-x, 16px) var(--typewriter-light-y, 50%),
+        rgb(255 216 169 / var(--veyro-typewriter-pressure, 0)),
+        rgb(255 225 189 / calc(var(--veyro-typewriter-pressure, 0) * .65)) 38%,
+        rgb(255 234 209 / calc(var(--veyro-typewriter-pressure, 0) * .2)) 68%,
+        transparent 100%
+    );
+    background-size: 100% 100%;
+    background-position: left top;
+    background-repeat: no-repeat;
+}
+
+html[data-theme="monochrome"]:not([data-typewriter-enabled="false"]) .bottom textarea#message:focus:not(.is-speech-feedback-visible)::placeholder {
+    color: #dedede;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme="monochrome"]:not([data-typewriter-enabled="false"]) .bottom textarea#message {
+        caret-animation: manual;
+    }
+}
+
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    html[data-theme="monochrome"]:not([data-typewriter-enabled="false"]) .bottom textarea#message:focus:not(.is-speech-feedback-visible) {
+        background-image: none;
+        caret-color: auto;
+    }
+}
+
+html[data-theme="monochrome"] body,
+html[data-theme="monochrome"] .app,
+html[data-theme="monochrome"] .main,
+html[data-theme="monochrome"] .chat,
+html[data-theme="monochrome"] .bottom {
+    background: #090909;
+    color: var(--surface-text);
+}
+
+html[data-theme="monochrome"] .app::before {
+    background:
+        radial-gradient(46rem 32rem at 88% -16%, rgba(255, 255, 255, 0.035), transparent 64%),
+        radial-gradient(38rem 30rem at -10% 108%, rgba(255, 255, 255, 0.02), transparent 66%);
+}
+
+html[data-theme="monochrome"] :is(
+    .sidebar,
+    .topbar,
+    .input-box,
+    .appearance-panel,
+    .attach-menu,
+    .model-menu,
+    .chat-action-menu,
+    .chat-input-modal-card,
+    .chat-delete-modal-card,
+    .settings-panel,
+    .subscription-panel-card,
+    .subscription-confirm-card,
+    .break-reminder-card,
+    .subscription-limit-card,
+    .subscription-limit-notice,
+    .media-generation-card,
+    .response-mode-popover,
+    .skills-menu,
+    .workspace-panel-card,
+    .history-row-menu
+) {
+    border-color: var(--surface-divider);
+    background: #151515;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+}
+
+/* Accent-backed controls need their own contrast pair once the UI accent is
+   neutral. Send is intentionally excluded and owns its saved accent below. */
+html[data-theme="monochrome"] :is(
+    .chat-input-modal-save,
+    .settings-profile-save,
+    .subscription-select-button,
+    .subscription-primary-button,
+    .break-reminder-primary,
+    .subscription-limit-primary,
+    .media-generation-submit,
+    .report-response-actions button:last-child,
+    .response-dialog-card .report-response-actions button:last-child,
+    .settings-voice-options button.is-active
+) {
+    border-color: rgba(255, 255, 255, 0.56);
+    background: var(--monochrome-primary-bg);
+    color: var(--monochrome-primary-text);
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] :is(
+    .chat-input-modal-save,
+    .settings-profile-save,
+    .subscription-select-button,
+    .subscription-primary-button,
+    .break-reminder-primary,
+    .subscription-limit-primary,
+    .media-generation-submit,
+    .report-response-actions button:last-child,
+    .response-dialog-card .report-response-actions button:last-child,
+    .settings-voice-options button.is-active
+):hover:not(:disabled) {
+    background: var(--monochrome-primary-hover);
+    color: #000000;
+}
+
+html[data-theme="monochrome"] :is(
+    .chat-input-modal,
+    .chat-delete-modal,
+    .settings-panel-backdrop,
+    .subscription-panel,
+    .subscription-confirm-dialog,
+    .break-reminder-dialog,
+    .subscription-limit-dialog,
+    .media-generation-panel,
+    .sidebar-overlay
+) {
+    background: rgba(0, 0, 0, 0.78);
+}
+
+html[data-theme="monochrome"] :is(
+    .menu-item.active,
+    .appearance-theme-option.active,
+    .response-mode-option[aria-checked="true"],
+    .media-generation-tabs button.active,
+    .subscription-plan-card.is-current
+) {
+    border-color: rgba(255, 255, 255, 0.36);
+    background: #303030;
+    color: #ffffff;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] :is(
+    .menu-item:hover,
+    .profile-btn:hover,
+    .quick-card:hover,
+    .suggestion-chip:hover,
+    .tool-btn:hover,
+    .model-btn:hover,
+    .appearance-theme-option:hover,
+    .appearance-reset:hover,
+    .appearance-close:hover,
+    .attach-item:hover,
+    .model-item:hover,
+    .chat-action-menu button:hover,
+    .message-action-menu-item:hover
+) {
+    border-color: rgba(255, 255, 255, 0.22);
+    background: #292929;
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] :is(
+    button,
+    a,
+    input,
+    textarea,
+    select,
+    [tabindex]
+):focus-visible {
+    outline-color: #f4f4f4;
+}
+
+/* Accent only the selected control, the active mode, and meaningful focus. */
+html[data-theme="monochrome"] :is(
+    .settings-nav-item.is-active,
+    .appearance-theme-option.active,
+    .interface-segmented button[aria-pressed="true"]
+) {
+    border-color: var(--focus-accent, #eeeeee);
+    background: color-mix(in srgb, var(--send-accent-color, #4f8cff) 14%, var(--surface-control));
+    color: var(--surface-text);
+}
+
+html[data-theme="monochrome"] .response-mode-popover :is(
+    .response-mode-popup-heading,
+    .response-mode-slider,
+    .response-mode-slider-labels
+) {
+    --accent-color: var(--focus-accent, #eeeeee);
+}
+
+html[data-theme="monochrome"] :is(
+    .settings-nav-item,
+    .appearance-theme-option,
+    .interface-segmented button,
+    .response-mode-button,
+    .response-mode-slider
+):focus-visible {
+    outline: 2px solid var(--focus-accent, #eeeeee);
+    outline-offset: 2px;
+}
+
+/* Approved accent islands reuse the single saved Veyro accent. Their surfaces
+   stay dark-tinted so arbitrary picker values retain readable white text. */
+html[data-theme="monochrome"] .new-chat-btn {
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 68%, #ffffff);
+    background: color-mix(in srgb, var(--send-accent-color, #4f8cff) 42%, #090909);
+    color: #ffffff;
+    box-shadow:
+        0 9px 22px color-mix(in srgb, var(--send-accent-color, #4f8cff) 22%, transparent),
+        inset 0 0 0 1px color-mix(in srgb, var(--send-accent-color, #4f8cff) 48%, transparent);
+}
+
+html[data-theme="monochrome"] .new-chat-btn:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--send-accent-color, #4f8cff) 50%, #090909);
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] #skillsNav.menu-item.active {
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 48%, rgba(255, 255, 255, 0.16));
+    background: color-mix(in srgb, var(--send-accent-color, #4f8cff) 18%, #1d1d1d);
+    color: #ffffff;
+    box-shadow: inset 3px 0 0 var(--send-accent-color, #4f8cff);
+}
+
+html[data-theme="monochrome"] #skillsNav.menu-item:is(:hover, :focus-visible) {
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 54%, rgba(255, 255, 255, 0.16));
+    background: color-mix(in srgb, var(--send-accent-color, #4f8cff) 22%, #1d1d1d);
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] .sidebar .recent-chat:not(.active):is(:hover, :focus-visible) {
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 38%, rgba(255, 255, 255, 0.14));
+    background: color-mix(in srgb, var(--send-accent-color, #4f8cff) 10%, #242424);
+    color: #ffffff;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .sidebar .recent-chat.active,
+html[data-theme="monochrome"] .sidebar .recent-chat.active:hover {
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 48%, rgba(255, 255, 255, 0.14));
+    background:
+        linear-gradient(90deg, color-mix(in srgb, var(--send-accent-color, #4f8cff) 20%, transparent), transparent 72%),
+        #262626;
+    color: #ffffff;
+    box-shadow: inset 3px 0 0 var(--send-accent-color, #4f8cff);
+}
+
+html[data-theme="monochrome"] .sidebar .recent-chat:focus-visible {
+    outline: none;
+    border-color: var(--send-accent-color, #4f8cff);
+    box-shadow:
+        0 0 0 3px color-mix(in srgb, var(--send-accent-color, #4f8cff) 18%, transparent),
+        inset 3px 0 0 var(--send-accent-color, #4f8cff);
+}
+
+html[data-theme="monochrome"] :is(.sidebar-account-avatar, .settings-account-avatar) {
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 42%, rgba(255, 255, 255, 0.14));
+    background: color-mix(in srgb, var(--send-accent-color, #4f8cff) 16%, #242424);
+    color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 72%, #ffffff);
+}
+
+/* Messages, markdown, attachments, menus, and notices use neutral materials. */
+html[data-theme="monochrome"] .recent-chat-tag {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: #292929;
+    color: #e8e8e8;
+}
+
+html[data-theme="monochrome"] .message.user .bubble:not(.user-message-shell),
+html[data-theme="monochrome"] .message.user .user-message-text-bubble {
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 38%, rgba(255, 255, 255, 0.14));
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.09), transparent 58%),
+        color-mix(in srgb, var(--send-accent-color, #4f8cff) 20%, #242424);
+    color: #ffffff;
+    box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="monochrome"] .message.user .user-message-text-bubble > .text {
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] .message.ai .text {
+    color: #f2f2f2;
+}
+
+html[data-theme="monochrome"] .assistant-response-actions {
+    color: #b5b5b5;
+}
+
+html[data-theme="monochrome"] :is(
+    .message-attachment-chip,
+    .attachment-preview-document,
+    .assistant-generated-file-card,
+    .veyro-code-block,
+    .veyro-copyable-section,
+    .veyro-callout,
+    .veyro-math-block,
+    .veyro-diagram,
+    .veyro-chart,
+    .veyro-response-details,
+    .veyro-status-indicator,
+    .edit-resend-notice,
+    .media-generation-job,
+    .veyro-notice-surface
+) {
+    border-color: rgba(255, 255, 255, 0.15);
+    background: #1c1c1c;
+    color: var(--surface-text);
+}
+
+html[data-theme="monochrome"] :is(
+    .veyro-callout,
+    .veyro-diagram-node,
+    .veyro-chart,
+    .veyro-math-block,
+    .veyro-response-details,
+    .veyro-status-indicator
+) {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: #202020;
+    color: #f2f2f2;
+}
+
+html[data-theme="monochrome"] :is(
+    .veyro-callout,
+    .veyro-diagram-node
+) {
+    border-left-color: #d7d7d7;
+}
+
+html[data-theme="monochrome"] :is(
+    .veyro-response-icon,
+    .veyro-diagram-arrow,
+    .veyro-chart-value,
+    .veyro-chart-label
+) {
+    color: #d7d7d7;
+}
+
+html[data-theme="monochrome"] .veyro-chart-track {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="monochrome"] .veyro-chart-fill {
+    background: #d7d7d7;
+}
+
+html[data-theme="monochrome"] .veyro-markdown mark {
+    background: #3a3a3a;
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] :is(
+    .status-dot,
+    .status-subscription .status-dot,
+    .auth-signal-status i,
+    .sidebar-search-result-mark,
+    .media-generation-job-status
+) {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: #bdbdbd;
+    box-shadow: none;
+    color: #111111;
+}
+
+html[data-theme="monochrome"] .media-generation-job:is(
+    [data-status="failed"],
+    [data-status="unavailable"],
+    [data-status="completed"]
+) .media-generation-job-status {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: #bdbdbd;
+    color: #111111;
+}
+
+html[data-theme="monochrome"] :is(
+    .status-subscription,
+    .important-link,
+    .attachment-preview-document > i,
+    .message-attachment-chip > i,
+    .assistant-generated-file-card > i,
+    .subscription-plan-price,
+    .subscription-current-button,
+    .subscription-confirm-card #subscriptionConfirmPrice,
+    .media-generation-job-icon,
+    .prompt-generation-hint,
+    .settings-profile-status,
+    .chat-input-modal-status,
+    .chat-delete-modal-status,
+    .media-generation-status,
+    .media-generation-job-error,
+    .attachment-error,
+    .history-error
+) {
+    color: #d0d0d0;
+}
+
+html[data-theme="monochrome"] :is(
+    .recent-chat-delete,
+    .history-row-menu-delete,
+    .history-delete-selected,
+    .chat-delete-modal-icon,
+    .chat-delete-modal-confirm,
+    .settings-danger-button,
+    .settings-error,
+    .subscription-error,
+    .login-error,
+    .attachment-error,
+    .utility-action-danger
+) {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: #292929;
+    color: #f2f2f2;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .settings-section:last-child .settings-link-row:last-child {
+    color: #d0d0d0;
+}
+
+/* The consistency pass is intentionally limited to Black & White. */
+html[data-theme="monochrome"] .ask-veyro-selection-action,
+html[data-theme="monochrome"] .generate-prompt-btn {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: #202020;
+    color: #f2f2f2;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .ask-veyro-selection-action:is(:hover, :focus-visible),
+html[data-theme="monochrome"] .generate-prompt-btn:is(:hover, :focus-visible):not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.5);
+    background: #303030;
+    color: #ffffff;
+    outline-color: #f4f4f4;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="monochrome"] .ask-veyro-selection-action:active,
+html[data-theme="monochrome"] .generate-prompt-btn:active:not(:disabled) {
+    background: #383838;
+}
+
+html[data-theme="monochrome"] .generate-prompt-btn:disabled {
+    border-color: rgba(255, 255, 255, 0.12);
+    background: #181818;
+    color: #8c8c8c;
+}
+
+html[data-theme="monochrome"] :is(
+    .ask-veyro-selection-action,
+    .generate-prompt-btn
+) i {
+    color: inherit;
+}
+
+html[data-theme="monochrome"] :is(
+    .chat-input-modal-close,
+    .chat-delete-modal-close,
+    .chat-input-modal-clear,
+    .chat-input-modal-cancel,
+    .chat-delete-modal-cancel,
+    .subscription-close,
+    .subscription-current-button,
+    .subscription-secondary-button
+) {
+    border-color: rgba(255, 255, 255, 0.16);
+    background: #242424;
+    color: #e6e6e6;
+}
+
+html[data-theme="monochrome"] :is(
+    .chat-input-modal-close,
+    .chat-delete-modal-close,
+    .chat-input-modal-clear,
+    .chat-input-modal-cancel,
+    .chat-delete-modal-cancel,
+    .subscription-close,
+    .subscription-current-button,
+    .subscription-secondary-button
+):hover:not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: #303030;
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] .subscription-plan-card {
+    border-color: rgba(255, 255, 255, 0.15);
+    background: #1b1b1b;
+    color: #f2f2f2;
+}
+
+html[data-theme="monochrome"] .subscription-plan-card.is-current {
+    border-color: rgba(255, 255, 255, 0.36);
+    background: #303030;
+    box-shadow: none;
+}
+
+/* Independent overlays and dialogs contain hardcoded base palettes, so their
+   final theme treatment is explicit rather than dependent on fallbacks. */
+html[data-theme="monochrome"] #imagePreview.image-preview img {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.34);
+}
+
+html[data-theme="monochrome"] .image-lightbox {
+    background: rgba(0, 0, 0, 0.94);
+}
+
+html[data-theme="monochrome"] :is(.image-lightbox-action, .image-lightbox-nav) {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: rgba(30, 30, 30, 0.88);
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] :is(.image-lightbox-action, .image-lightbox-nav):hover {
+    border-color: rgba(255, 255, 255, 0.42);
+    background: rgba(44, 44, 44, 0.94);
+}
+
+html[data-theme="monochrome"] .image-lightbox-position {
+    background: rgba(20, 20, 20, 0.86);
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] .chat-input-modal-icon {
+    background: #292929;
+    color: #eeeeee;
+}
+
+html[data-theme="monochrome"] .chat-input-modal-field:focus {
+    border-color: rgba(255, 255, 255, 0.5);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="monochrome"] .site-announcement {
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+html[data-theme="monochrome"] .report-response-overlay {
+    background: rgba(0, 0, 0, 0.76);
+}
+
+html[data-theme="monochrome"] :is(.report-response-dialog, .response-source-item) {
+    border-color: rgba(255, 255, 255, 0.15);
+    background: #1b1b1b;
+}
+
+html[data-theme="monochrome"] :is(
+    .chat-delete-modal-confirm,
+    .settings-danger-button,
+    .utility-action-danger
+):hover {
+    background: #383838;
+    color: #ffffff;
+}
+
+/* Compact and normal composer controls are neutral except for Send. */
+html[data-theme="monochrome"] .bottom :is(
+    #attachBtn,
+    #micBtn,
+    #visionBtn,
+    #responseModeButton,
+    #pluginBtn,
+    .mobile-compact-quick-action,
+    .model-btn,
+    .tool-btn
+) {
+    --accent-color: #f4f4f4;
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #d8d8d8;
+}
+
+html[data-theme="monochrome"] .bottom :is(
+    #attachBtn,
+    #micBtn,
+    #visionBtn,
+    #responseModeButton,
+    #pluginBtn,
+    .mobile-compact-quick-action,
+    .model-btn,
+    .tool-btn
+):is(:hover, :focus-visible, .is-selected, .is-listening) {
+    border-color: rgba(255, 255, 255, 0.34);
+    background: #2b2b2b;
+    color: #ffffff;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .bottom :is(
+    #visionBtn[data-speech-control="cancel"],
+    #micBtn[data-speech-control="pause"],
+    #micBtn[data-speech-control="resume"],
+    .mobile-compact-quick-action[data-speech-control="cancel"],
+    .mobile-compact-quick-action[data-speech-control="pause"],
+    .mobile-compact-quick-action[data-speech-control="resume"]
+) {
+    --accent-color: #f4f4f4;
+    border-color: rgba(255, 255, 255, 0.3);
+    background: #262626;
+    color: #ffffff;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .bottom :is(
+    #visionBtn[data-speech-control="cancel"],
+    #micBtn[data-speech-control="pause"],
+    #micBtn[data-speech-control="resume"]
+)::before {
+    border-color: rgba(255, 255, 255, 0.3);
+    background: #262626;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .speech-status[data-state="error"] {
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #c9c9c9;
+}
+
+html[data-theme="monochrome"] :is(.composer-drop-overlay, .viewport-debug-panel) {
+    border-color: rgba(255, 255, 255, 0.3);
+    background: rgba(18, 18, 18, 0.94);
+    color: #eeeeee;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .jump-to-latest {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+}
+
+/* The composer accent exception: the existing Send action and states. */
+html[data-theme="monochrome"] .bottom .send-btn {
+    --accent-color: #f4f4f4;
+    --accent-hover: #ffffff;
+    --accent-soft: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="monochrome"] .bottom .send-btn:is(
+    [data-primary-action="send"],
+    [data-primary-action="media"],
+    [data-primary-action="sending"],
+    [data-primary-action="recording"],
+    [data-primary-action="finalizing"],
+    .is-sending,
+    .is-sent
+) {
+    --accent-color: var(--send-accent-color, #4f8cff);
+    --accent-hover: color-mix(in srgb, var(--send-accent-color, #4f8cff) 84%, black);
+    --accent-soft: color-mix(in srgb, var(--send-accent-color, #4f8cff) 16%, transparent);
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 72%, white);
+    background: var(--send-accent-color, #4f8cff);
+    color: var(--send-accent-foreground, #ffffff);
+}
+
+html[data-theme="monochrome"] .bottom .send-btn[data-primary-action="voice"] {
+    border-color: rgba(255, 255, 255, 0.18);
+    background: #242424;
+    color: #eeeeee;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"][data-composer-mode="compact"] .bottom #sendBtn[data-primary-action="voice"]::before {
+    border-color: rgba(255, 255, 255, 0.18);
+    background: #242424;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="monochrome"][data-composer-mode="compact"] .bottom #sendBtn:is(
+    [data-primary-action="send"],
+    [data-primary-action="media"],
+    [data-primary-action="sending"],
+    [data-primary-action="recording"],
+    [data-primary-action="finalizing"],
+    .is-sending,
+    .is-sent
+)::before {
+    border-color: color-mix(in srgb, var(--send-accent-color, #4f8cff) 72%, white);
+    background: linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--send-accent-color, #4f8cff) 82%, #222222),
+        var(--send-accent-color, #4f8cff)
+    );
+    box-shadow:
+        0 8px 24px color-mix(in srgb, var(--send-accent-color, #4f8cff) 28%, transparent),
+        inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+/* Utility widgets: clock, timer, reminder, calendar, and notifications. */
+html[data-theme="monochrome"] .utility-widget {
+    --utility-surface: rgba(24, 24, 24, 0.96);
+    --utility-center: #111111;
+    --utility-track: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.15);
+    background:
+        radial-gradient(circle at 50% -20%, rgba(255, 255, 255, 0.055), transparent 48%),
+        var(--utility-surface);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme="monochrome"] .utility-clock-face {
+    border-color: rgba(255, 255, 255, 0.15);
+    background:
+        radial-gradient(circle at center, rgba(255, 255, 255, 0.1) 0 3%, transparent 3.5%),
+        repeating-conic-gradient(from -1deg, rgba(255, 255, 255, 0.34) 0 1deg, transparent 1deg 30deg),
+        var(--utility-center);
+    box-shadow: inset 0 0 0 7px rgba(255, 255, 255, 0.025), 0 10px 30px rgba(0, 0, 0, 0.24);
+}
+
+html[data-theme="monochrome"] :is(.utility-progress-ring, .utility-reminder-dial) {
+    background: conic-gradient(from -90deg, #eeeeee var(--utility-progress), var(--utility-track) 0);
+}
+
+html[data-theme="monochrome"] :is(.utility-clock-hand, .utility-clock-pin),
+html[data-theme="monochrome"] .calendar-day-today::after {
+    background: #eeeeee;
+}
+
+html[data-theme="monochrome"] :is(.utility-progress-ring, .utility-reminder-dial)::after {
+    background: repeating-conic-gradient(from -1deg, rgba(255, 255, 255, 0.32) 0 1deg, transparent 1deg 30deg);
+}
+
+html[data-theme="monochrome"] :is(
+    .utility-action,
+    .calendar-nav:hover,
+    .calendar-nav:focus-visible
+) {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: #262626;
+    color: #eeeeee;
+}
+
+html[data-theme="monochrome"] :is(
+    .utility-reminder-countdown,
+    .utility-reminder-status[data-status="triggered"],
+    .utility-widget-error
+) {
+    color: #d0d0d0;
+}
+
+html[data-theme="monochrome"] .calendar-day-selected {
+    background: #eeeeee;
+    box-shadow: 0 6px 16px rgba(255, 255, 255, 0.16);
+    color: #090909;
+}
+
+html[data-theme="monochrome"] .utility-notification {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: rgba(20, 20, 20, 0.98);
+    color: #f7f7f7;
+}
+
+html[data-theme="monochrome"] .utility-notification span {
+    color: #b8b8b8;
+}
+
+html[data-theme="monochrome"] :is(.calendar-result, .utility-reminder-editor) {
+    border-color: rgba(255, 255, 255, 0.15);
+}
+
+html[data-theme="monochrome"] .utility-field {
+    border-color: rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+/* Voice Mode retains its state motion while every presentation color is gray. */
+html[data-theme="monochrome"] .voice-mode-overlay {
+    background: rgba(0, 0, 0, 0.82);
+}
+
+html[data-theme="monochrome"] :is(.voice-mode-panel, .voice-mode-mini) {
+    border-color: rgba(255, 255, 255, 0.15);
+    background: #151515;
+    color: #f7f7f7;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
+}
+
+html[data-theme="monochrome"] :is(
+    .voice-mode-close,
+    .voice-mode-minimize,
+    .voice-mode-mute,
+    .voice-mode-mini-control,
+    .voice-mode-playback-controls button
+) {
+    border-color: rgba(255, 255, 255, 0.16);
+    background: #232323 !important;
+    color: #f2f2f2;
+}
+
+html[data-theme="monochrome"] :is(
+    .voice-mode-close,
+    .voice-mode-minimize,
+    .voice-mode-mute,
+    .voice-mode-mini-control,
+    .voice-mode-playback-controls button
+):is(:hover, :focus-visible) {
+    border-color: rgba(255, 255, 255, 0.34);
+    background: #303030 !important;
+    color: #ffffff;
+}
+
+html[data-theme="monochrome"] .voice-mode-transcript {
+    border-color: rgba(255, 255, 255, 0.15);
+    background: #1c1c1c;
+    color: #f2f2f2;
+}
+
+html[data-theme="monochrome"] .voice-mode-privacy-note {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: #111111;
+    color: #a5a5a5;
+}
+
+html[data-theme="monochrome"] .voice-mode-content {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.24) rgba(255, 255, 255, 0.025);
+}
+
+html[data-theme="monochrome"] .voice-mode-content::-webkit-scrollbar {
+    background: rgba(255, 255, 255, 0.025);
+}
+
+html[data-theme="monochrome"] .voice-mode-content::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.025);
+}
+
+html[data-theme="monochrome"] .voice-mode-content::-webkit-scrollbar-thumb {
+    min-height: 32px;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+    background-clip: padding-box;
+}
+
+html[data-theme="monochrome"] .voice-mode-content::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.38);
+    background-clip: padding-box;
+}
+
+html[data-theme="monochrome"] .voice-mode-content::-webkit-scrollbar-thumb:active {
+    background: rgba(255, 255, 255, 0.5);
+    background-clip: padding-box;
+}
+
+html[data-theme="monochrome"] :is(.voice-mode-brand-mark, .voice-mode-mini-indicator) {
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: #2a2a2a;
+    color: #ffffff;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .voice-mode-mini:focus-within {
+    border-color: rgba(255, 255, 255, 0.34);
+}
+
+html[data-theme="monochrome"] .voice-mode-mini-expand:hover {
+    background: #292929;
+}
+
+html[data-theme="monochrome"] .voice-mode-record,
+html[data-theme="monochrome"] .voice-mode-overlay[data-state="listening"] .voice-mode-record {
+    border-color: rgba(255, 255, 255, 0.44);
+    background: linear-gradient(145deg, #eeeeee, #a8a8a8);
+    box-shadow: 0 16px 42px rgba(255, 255, 255, 0.12);
+    color: #0a0a0a;
+}
+
+html[data-theme="monochrome"] .voice-mode-speaker-status {
+    color: #d8d8d8;
+}
+
+html[data-theme="monochrome"] :is(.voice-mode-action-label, .voice-mode-status) {
+    color: #ededed;
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-orb-halo {
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.2), rgba(180, 180, 180, 0.08) 38%, transparent 72%);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-orb-ring-2 {
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-orb {
+    background:
+        radial-gradient(circle at 50% 50%, rgba(40, 40, 40, 0.78), rgba(5, 5, 5, 0.98) 68%),
+        linear-gradient(145deg, #181818, #242424 52%, #080808);
+    box-shadow:
+        inset -30px -34px 74px rgba(0, 0, 0, 0.62),
+        inset 18px 18px 42px rgba(255, 255, 255, 0.055),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+        0 24px 70px rgba(0, 0, 0, 0.52),
+        0 0 54px rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-orb::before {
+    background: conic-gradient(
+        from 10deg,
+        transparent 0deg,
+        rgba(255, 255, 255, 0.58) 48deg,
+        rgba(170, 170, 170, 0.18) 104deg,
+        rgba(235, 235, 235, 0.48) 166deg,
+        rgba(125, 125, 125, 0.18) 216deg,
+        rgba(255, 255, 255, 0.42) 286deg,
+        transparent 360deg
+    );
+    filter: blur(18px);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-orb::after {
+    background:
+        radial-gradient(circle at 28% 26%, rgba(255, 255, 255, 0.5), transparent 10%),
+        radial-gradient(circle at 37% 34%, rgba(235, 235, 235, 0.42), transparent 26%),
+        radial-gradient(circle at 70% 42%, rgba(170, 170, 170, 0.4), transparent 28%),
+        radial-gradient(circle at 50% 75%, rgba(215, 215, 215, 0.32), transparent 30%),
+        radial-gradient(circle at 48% 52%, rgba(255, 255, 255, 0.05), transparent 54%);
+    filter: blur(5px);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-plasma-1 {
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.82), rgba(155, 155, 155, 0.26) 50%, transparent 72%);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-plasma-2 {
+    background: radial-gradient(circle, rgba(205, 205, 205, 0.76), rgba(120, 120, 120, 0.22) 52%, transparent 74%);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-plasma-3 {
+    background: radial-gradient(circle, rgba(175, 175, 175, 0.44), rgba(95, 95, 95, 0.2) 50%, transparent 73%);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-core {
+    background:
+        radial-gradient(circle at 42% 38%, rgba(255, 255, 255, 0.64), rgba(255, 255, 255, 0.1) 16%, transparent 32%),
+        radial-gradient(circle, rgba(210, 210, 210, 0.22), rgba(120, 120, 120, 0.1) 56%, transparent 72%);
+    box-shadow: inset 0 0 28px rgba(255, 255, 255, 0.08), 0 0 26px rgba(255, 255, 255, 0.16);
+}
+
+html[data-theme="monochrome"] .veyro-voice-orb__image {
+    filter: grayscale(1) saturate(0);
+}
+
+html[data-theme="monochrome"] .voice-mode-panel .veyro-voice-orb {
+    background: transparent;
+    box-shadow: none;
+}
+
+/* Login and registration inherit the saved theme before first paint. */
+html[data-theme="monochrome"] .login-page {
+    --auth-accent: #eeeeee;
+    --auth-text: #f7f7f7;
+    --auth-muted: #a5a5a5;
+    --auth-border: rgba(255, 255, 255, 0.14);
+    --auth-highlight: rgba(255, 255, 255, 0.07);
+    --auth-panel: rgba(12, 12, 12, 0.96);
+    --auth-surface: rgba(24, 24, 24, 0.98);
+    --auth-field: rgba(255, 255, 255, 0.065);
+    --auth-field-hover: rgba(255, 255, 255, 0.1);
+    --auth-shadow: 0 26px 68px rgba(0, 0, 0, 0.5);
+    background:
+        radial-gradient(52rem 38rem at 90% -12%, rgba(255, 255, 255, 0.055), transparent 64%),
+        radial-gradient(42rem 32rem at -10% 108%, rgba(255, 255, 255, 0.03), transparent 66%),
+        linear-gradient(135deg, #050505 0%, #151515 52%, #080808 100%);
+}
+
+html[data-theme="monochrome"] .login-page .login-card {
+    border-color: var(--auth-border);
+    background:
+        linear-gradient(145deg, rgba(255, 255, 255, 0.055), transparent 45%),
+        var(--auth-surface);
+}
+
+html[data-theme="monochrome"] .login-page .input-box:focus-within {
+    border-color: #eeeeee;
+    background: var(--auth-field-hover);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="monochrome"] .login-page :is(
+    .login-btn,
+    .auth-primary-button,
+    input[type="checkbox"]
+) {
+    accent-color: #eeeeee;
+    border-color: rgba(255, 255, 255, 0.25);
+    background: #eeeeee;
+    color: #090909;
+    box-shadow: none;
+}
+
+html[data-theme="monochrome"] .login-page :is(
+    .login-options a,
+    .register-link a,
+    .legal-links a,
+    .register-consent-label a,
+    .terms-consent a,
+    .auth-signal-status
+) {
+    color: #d0d0d0;
+}
+
+html[data-theme="monochrome"] .login-page :is(
+    .error-message,
+    .auth-error,
+    .register-error
+) {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: #292929;
+    color: #eeeeee;
+}
+
+html[data-theme="monochrome"] .auth-signal-orb {
+    background: radial-gradient(circle at 34% 30%, #ffffff 0 5%, #cfcfcf 20%, #767676 62%, #171717 100%);
+    box-shadow: 0 18px 54px rgba(255, 255, 255, 0.08);
+}
